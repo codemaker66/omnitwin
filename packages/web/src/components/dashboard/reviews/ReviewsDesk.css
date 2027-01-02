@@ -50,11 +50,11 @@
   border-radius: 3px;
   background: var(--enq-sheet);
 }
-.rev-plan__facts { display: grid; gap: 10px; min-width: 0; }
+.rev-plan__facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .rev-plan__version { margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; }
-.rev-plan__items { display: grid; gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
+.rev-plan__items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
 .rev-plan__items > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.rev-plan__items dt { overflow: hidden; color: var(--enq-forest-ink); font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.rev-plan__items dt { min-width: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .rev-plan__items dd { margin: 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 300; }
 .rev-plan:only-child, .rev-plan:not(:has(.rev-plan__thumb)) { grid-template-columns: minmax(0, 1fr); }
 .rev-plan__retry { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

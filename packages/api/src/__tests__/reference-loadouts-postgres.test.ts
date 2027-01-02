@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ReferenceLoadoutRowSchema } from "@omnitwin/types";
@@ -108,6 +109,51 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     const renamed = await server.inject({ method: "PATCH", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${row.id}`, headers, payload: { name: "Dinner reset" } });
     expect(renamed.statusCode, renamed.body).toBe(200);
     expect(ReferenceLoadoutRowSchema.parse(renamed.json<{ data: unknown }>().data)).toMatchObject({ id: row.id, name: "Dinner reset" });
+  });
+
+  // The page makes the id: an answer that was lost is asked for again with the same press.
+  it("answers the same press again with the loadout it made, once, also when both arrive at once", async () => {
+    const { venueId, spaceId, otherSpaceId, userId } = await seedRoom();
+    const headers = staffHeaders(userId, venueId);
+    const send = (id: string, room = spaceId, venue = { id: venueId, headers }, name = "Wedding reset") =>
+      server.inject({ method: "POST", url: `/venues/${venue.id}/spaces/${room}/loadouts`, headers: venue.headers, payload: { id, name, description: "Top table by the door" } });
+    const id = randomUUID();
+    const both = await Promise.all([send(id), send(id)]);
+    expect(both.map(({ statusCode }) => statusCode).sort()).toEqual([200, 201]);
+    for (const answer of both) expect(ReferenceLoadoutRowSchema.parse(answer.json<{ data: unknown }>().data)).toMatchObject({ id, name: "Wedding reset", description: "Top table by the door" });
+
+    // As it stands now, when a colleague has changed it since.
+    expect((await server.inject({ method: "PATCH", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${id}`, headers, payload: { description: "Top table by the windows" } })).statusCode).toBe(200);
+    const again = await send(id);
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json<{ data: { description: string } }>().data.description).toBe("Top table by the windows");
+    expect(await db.select({ id: schema.referenceLoadouts.id }).from(schema.referenceLoadouts).where(eq(schema.referenceLoadouts.venueId, venueId))).toEqual([{ id }]);
+
+    // Another room's, and another venue's, is refused and says nothing of the one there is.
+    const elsewhere = await seedRoom();
+    const refused = [await send(id, otherSpaceId), await send(id, elsewhere.spaceId, { id: elsewhere.venueId, headers: staffHeaders(elsewhere.userId, elsewhere.venueId) })];
+    for (const answer of refused) {
+      expect(answer.statusCode).toBe(409);
+      expect(answer.json()).toEqual({ error: "This loadout could not be made. Try again.", code: "LOADOUT_ID_TAKEN" });
+    }
+
+    // Deleted since: it does not come back without a word.
+    expect((await server.inject({ method: "DELETE", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${id}`, headers })).statusCode).toBeLessThan(300);
+    const gone = await send(id);
+    expect(gone.statusCode).toBe(409);
+    expect(gone.json()).toEqual({ error: "This loadout was made, and has been deleted since. Create makes it again.", code: "LOADOUT_DELETED" });
+  });
+
+  it("refuses an id that is not one before anything is made", async () => {
+    const { venueId, spaceId, userId } = await seedRoom();
+    for (const id of ["wedding-reset", ""]) {
+      const answer = await server.inject({
+        method: "POST", url: `/venues/${venueId}/spaces/${spaceId}/loadouts`, headers: staffHeaders(userId, venueId), payload: { id, name: "Wedding reset" },
+      });
+      expect(answer.statusCode, answer.body).toBe(400);
+      expect(answer.json<{ code: string }>().code).toBe("VALIDATION_ERROR");
+    }
+    expect(await db.select({ id: schema.referenceLoadouts.id }).from(schema.referenceLoadouts).where(eq(schema.referenceLoadouts.venueId, venueId))).toEqual([]);
   });
 
   it("lists each loadout in the room with its own photo count and first photo as cover", async () => {

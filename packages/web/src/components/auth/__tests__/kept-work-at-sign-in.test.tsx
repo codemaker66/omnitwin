@@ -4,11 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client.js";
 import { keepIssueWhileSending } from "../../../lib/event-day-kept.js";
 import { enqueueEventDayObservation, enqueueEventDayTaskStatus, listPendingEventDayOps } from "../../../lib/event-day-offline-queue.js";
+import { readNightRows } from "../../../lib/night-kept.js";
 import { enqueueProgress, listPendingProgress } from "../../../lib/progress-sync-queue.js";
-// Read here already, so that no case waits for the shell to load it.
+// Read here already, so that no case waits for the shell to load them.
+import "../../../lib/night-outbox.js";
 import "../../../lib/send-kept-work.js";
 import { emptyDeviceStores } from "../../../test/device-store.js";
 import { ELAINE, GRAHAM, signIn, workOf } from "../../../test/floor-people.js";
+import { keepClose } from "../../../test/night-rows.js";
+import { nightVenue } from "../../../test/night-venue.js";
 import { forgetKnownVenueNames, PersistentStaffShell } from "../../dashboard/DashboardLayout.js";
 
 // ---------------------------------------------------------------------------
@@ -21,7 +25,10 @@ import { forgetKnownVenueNames, PersistentStaffShell } from "../../dashboard/Das
 
 vi.mock("../../../lib/idb-cache.js", async (importOriginal) =>
   (await import("../../../test/device-store.js")).withDeviceStores(await importOriginal()));
-const api = vi.hoisted(() => ({ status: vi.fn(), issue: vi.fn(), observe: vi.fn(), venue: vi.fn(), unreadCount: vi.fn() }));
+const api = vi.hoisted(() => ({ status: vi.fn(), issue: vi.fn(), observe: vi.fn(), venue: vi.fn(), unreadCount: vi.fn(), closeNight: vi.fn() }));
+vi.mock("../../../api/night-close.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/night-close.js")>(), closeNight: api.closeNight,
+}));
 vi.mock("../../../api/event-day-ops.js", () => ({ updateOpsTaskStatus: api.status, createEventDayIssue: api.issue }));
 vi.mock("../../../api/observations.js", () => ({ recordVenueObservation: api.observe }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: api.venue }));
@@ -77,17 +84,48 @@ describe("what a person left on this device goes when they sign in here", () => 
     expect(api.issue.mock.calls).toEqual([[EVENT, ISSUE]]);
   });
 
-  it("sends her checks too, wherever in the staff pages she lands", async () => {
+  /** The sheets' shared checks, with none on them yet: what is written to them. */
+  function sheets(): readonly unknown[] {
     const writes: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => {
       if (init?.method === "PATCH") writes.push(JSON.parse(typeof init.body === "string" ? init.body : "{}"));
       return Promise.resolve(new Response(JSON.stringify({ data: { checked: {} } }), { status: 200 }));
     }));
+    return writes;
+  }
+
+  it("sends her checks too, wherever in the staff pages she lands", async () => {
+    const writes = sheets();
     await enqueueProgress(id("16"), "table", true, null, workOf(ELAINE));
+    const [kept] = await listPendingProgress();
     signIn(ELAINE);
     open("/dashboard");
     await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
-    expect(writes).toEqual([{ rowKey: "table", checked: true }]);
+    expect(writes).toEqual([{ rowKey: "table", checked: true, pressedAt: kept?.queuedAt }]);
+  });
+
+  it("leaves her checks to the Day Board, which sends them itself", async () => {
+    const writes = sheets();
+    await enqueueProgress(id("16"), "table", true, null, workOf(ELAINE));
+    await enqueueEventDayTaskStatus(TASK, STATUS, workOf(ELAINE));
+    signIn(ELAINE);
+    open("/hallkeeper/today");
+    // What the shell does send has gone: it has been through what waits.
+    await waitFor(async () => { expect(await kinds()).toEqual([]); });
+    await settle();
+    expect(writes).toEqual([]);
+    expect(await listPendingProgress()).toHaveLength(1);
+  });
+
+  it("sends the close she left on a night, also where her sign-in lands on the dashboard, and leaves a colleague's", async () => {
+    const venue = nightVenue(ELAINE);
+    api.closeNight.mockReset().mockImplementation(venue.sender.close);
+    await keepClose(ELAINE, "her-close");
+    await keepClose(GRAHAM, "his-close");
+    signIn(ELAINE);
+    open("/dashboard");
+    await waitFor(async () => { expect((await readNightRows()).map((row) => row.authorUserId)).toEqual([GRAHAM.id]); });
+    expect(venue.arrived).toEqual(["close"]);
   });
 
   it.each([

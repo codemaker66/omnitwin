@@ -2,7 +2,7 @@
 
 Every printed hallkeeper sheet states in words which version it is and when it
 was printed, and carries a QR code that opens a no-sign-in page answering one
-question: is this copy current? This is fix-first item 16 of the October 2026
+question: is the layout on this copy current, and do its hours still stand? This is fix-first item 16 of the October 2026
 upgrade brief (`final__judge.json`,
 `adjudicate__living-record.json`).
 
@@ -217,6 +217,13 @@ compared, and to ask the duty manager. Neither the paper nor the check says
 WHAT changed. Nothing on an open sheet or the reviews desk says that the hours
 have moved since a copy was printed.
 
+How many the room is set for is not compared. It is read from the event as the
+sheet is opened or printed ([below](#how-many-the-room-is-set-for)), so it too
+can change while the version stays, and a copy carries no mark of it. The check
+therefore vouches for the layout and the hours alone: its headline is "This is
+the current layout.", the words beside the code say "layout", and it says that
+the number of guests was not compared and to ask the duty manager.
+
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").
 When the request cannot reach the server it says "Can't check: no signal" and
@@ -232,6 +239,55 @@ a minute or more, and every two minutes while it stays in view. The asking in
 view is silent: the answer stands until the next one, and nothing is read
 aloud unless it changes. When a later ask fails, or two minutes pass with no
 answer to it, the page stops saying what it said before.
+
+## How many the room is set for
+
+A sheet says the event's numbers, not the count its drawing was made with. They
+are read with the hours, at every read, from the event of the booking that gives
+the sheet its hours (`resolveSheetDiary` in
+`services/hallkeeper-sheet-v2-data.ts`; the day's PDF, each booking's own
+event), and served as one key beside `timing`, `eventNumbers`. No approved
+snapshot, source hash or version holds them, so an approved sheet keeps its
+bytes when they change. An event of another venue, one deleted and one no longer
+going ahead give none, and a layout that serves two events says the number of
+the one it is read for, never a sum. The number guaranteed is about money and is
+not sent. How many a room is set for is the venue's own working number: somebody
+from outside the venue who owns the layout is given none, let in to the event or
+not, and their sheet has the layout's own.
+
+The words come from one function, `guestsOnSheet` in
+`packages/types/src/sheet-guests.ts`, on the page, both printed copies, the
+day's cover and the handoff pack:
+
+| What is known | The words |
+| --- | --- |
+| Set for, and expected where it differs | `Set for 130 · 126 expected` |
+| Expected alone | `126 expected` |
+| Neither, and the layout has a count | `Layout for 120` |
+| Nothing | `Guests not set`, never 0 |
+| The sheet is told of no event's number, and the layout has none | `No number on this layout` |
+
+Where the approved layout was drawn for another number than the room is set for,
+or, while nobody has said what to set for, more are expected than were drawn,
+the sheet says "This layout was approved with 120. Set what is drawn, and ask
+the duty manager." It says so at the head of the setup's own page too, which may
+be handed out alone. It does not say whether the chairs drawn are enough. An
+event has one number for all its rooms, so a room drawn for part of it says this
+too. A layout that was saved without a number says nothing of the kind: there is
+nothing to hold the event's number against. The premises lines take the largest
+number on the sheet and say whose it is
+([note](martyns-law-readiness.md)).
+
+The handoff pack is a stored document: it says "Guests when this pack was made",
+its digest covers those words, and a pack already made keeps what it said. An
+open page shows a new number once the sheet is read again.
+
+A page from before the key drops it and reads as it did; a page beside an API
+that does not send it says "120 guests", as it did.
+
+The sheet, the cover and their footers say a day's year when they are printed in
+another year than the day they are for (`paperDay` in
+`packages/types/src/paper-day.ts`).
 
 ## Scope and limits
 
@@ -261,7 +317,11 @@ answer to it, the page stops saying what it said before.
   unauthenticated scan returns only state and version; guessed links all get
   the same `unknown`.
 - `packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts`: the line on every
-  page and the QR target.
+  page, the QR target and how many the room is set for.
+- `packages/types/src/__tests__/sheet-guests.test.ts` and
+  `packages/api/src/__tests__/sheet-set-for-postgres.test.ts` (platform
+  PostgreSQL gate): the words, and whose number a sheet gives when it changes
+  after approval, is taken away, or the event is another venue's or cancelled.
 - `packages/web/src/pages/__tests__/SheetCheckPage.test.tsx`,
   `src/__tests__/sheet-check-sw.test.ts`, and the print cases in
   `src/pages/__tests__/HallkeeperPage.test.tsx`.
