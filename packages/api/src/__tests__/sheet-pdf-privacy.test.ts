@@ -6,6 +6,7 @@ import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types
 import type { Database } from "../db/client.js";
 import type { configurationSheetSnapshots } from "../db/schema.js";
 import type { SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
+import { NO_LINE_CHANGES } from "../services/sheet-line-changes.js";
 
 // ---------------------------------------------------------------------------
 // Hallkeeper sheet PDFs never leave through a public bucket.
@@ -166,6 +167,8 @@ describe("GET /hallkeeper/:configId/sheet — signed-in rendering only", () => {
     assemble.mockResolvedValue({
       authPivot: { venueId: VENUE_ID, configUserId: null },
       payload: SHEET,
+      eventNumbers: null,
+      lineChanges: NO_LINE_CHANGES, gangwayDecisions: [],
       issue: { snapshotId: SNAPSHOT_ID, version: 1, sourceHash: SOURCE_HASH },
     });
   });

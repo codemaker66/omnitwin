@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { DepositRequestView, ProposalEvent, ProposalTemplate } from "@omnitwin/types";
+import {
+  RecordPaymentSchema, RecordSignatureSchema, ReversePaymentSchema, WithdrawSignatureSchema, agreementStands, depositDue, depositStandsAt, paymentTotals,
+  type DepositRequestView, type DeskAgreement, type DeskDeposit, type PaymentMovement, type ProposalAgreement, type ProposalEvent, type ProposalTemplate,
+  type RecordedPayment, type RecordedSignature, type StaffContractVersion, type StaffContractView,
+} from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry, StaffProposalVersion } from "../src/api/proposals.js";
 import {
   collectAccessibilityAudit,
@@ -41,6 +45,19 @@ const GROUPS: Readonly<Record<string, readonly string[]>> = {
   closed: ["declined", "withdrawn", "expired", "archived"],
 };
 
+/** The accepted proposal's contract, prepared from the venue's own terms as the client accepted. */
+const GALA_CONTRACT: StaffContractVersion = {
+  id: "00000000-0000-4000-8000-00000000c101", version: 1, proposalVersion: 1, documentHash: "c".repeat(64), createdAt: "2026-10-03T12:00:00.000Z",
+  createdByLabel: null, signature: null,
+  document: {
+    schemaVersion: "venviewer.contract.v1", contractVersion: 1, preparedAt: "2026-10-03T12:00:00.000Z",
+    venue: { name: "Trades Hall Glasgow", address: "85 Glassford Street" }, client: { name: "Ada Client", email: "ada@example.test" },
+    proposal: { title: "Autumn gala proposal", version: 1, versionHash: "a".repeat(64) },
+    event: { eventDate: "2026-12-05", guestCount: 180, occasion: "gala", roomName: null, roomSlug: null }, quote: null,
+    terms: "1. A deposit of 25% of the hire fee secures the date.",
+  },
+};
+
 interface Emulator {
   readonly proposals: Map<string, DeskProposal>;
   readonly versions: Map<string, StaffProposalVersion[]>;
@@ -50,6 +67,9 @@ interface Emulator {
   /** Each move asked for, as sent. While `losesAnswers`, a move is made and
    *  its answer never arrives, as when the connection drops on the way back. */
   readonly moves: { readonly id: string; readonly body: unknown }[];
+  /** Each acceptance written down for the client, as sent. The first answer
+   *  is lost while `losesAnswers`, as when the connection drops once. */
+  readonly acceptances: { readonly id: string; readonly body: unknown }[];
   losesAnswers: boolean;
   /** The venue's price list, as the pricing route answers it now. */
   prices: Record<string, unknown>[];
@@ -63,6 +83,12 @@ interface Emulator {
   readonly aiAsks: { readonly id: string; readonly body: unknown }[];
   /** Deposit requests by proposal, newest first, as the deposit routes keep them. */
   readonly deposits: Map<string, DepositRequestView[]>;
+  /** What the venue wrote down itself, by proposal, newest first; and the key each press came with. */
+  readonly payments: Map<string, RecordedPayment[]>;
+  readonly paymentKeys: string[];
+  /** Signatures the venue wrote down on the accepted proposal's contract, newest first; and the key each press came with. */
+  signatures: readonly RecordedSignature[];
+  readonly signatureKeys: string[];
 }
 
 function proposal(id: string, title: string, status: string, extra: Partial<DeskProposal> = {}): DeskProposal {
@@ -150,6 +176,7 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
     quotes: [],
     links: [],
     moves: [],
+    acceptances: [],
     losesAnswers: false,
     prices: [...(world.prices ?? [])],
     templates: new Map((world.templates ?? []).map((template) => [template.id, template])),
@@ -157,6 +184,44 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
     ai: world.ai === undefined ? null : [...world.ai],
     aiAsks: [],
     deposits: new Map(),
+    payments: new Map(),
+    paymentKeys: [],
+    signatures: [],
+    signatureKeys: [],
+  };
+
+  // Where the accepted proposal's contract stands, by the API's own rule.
+  const agreementOf = (row: DeskProposal): DeskAgreement | null => {
+    if (row.status !== "accepted") return null;
+    const standing = emulator.signatures.find((signature) => signature.takenBack === null) ?? null;
+    return agreementStands({ priced: true, termsKept: true, latest: { version: GALA_CONTRACT.version, forAcceptedVersion: true, onLink: true }, signature: standing });
+  };
+  const contractView = (row: DeskProposal): StaffContractView => ({
+    acceptedVersion: row.sentVersion, clientEmail: "ada@example.test", versions: row.id === GALA ? [GALA_CONTRACT] : [],
+  });
+  const agreementView = (row: DeskProposal): ProposalAgreement => {
+    const agreement = agreementOf(row);
+    return {
+      today: NOW.toISOString().slice(0, 10), agreement, venueTerms: GALA_CONTRACT.document.terms, recorded: [...emulator.signatures],
+      toRecord: agreement?.toSign === true ? { contractVersion: GALA_CONTRACT.version, documentHash: GALA_CONTRACT.documentHash, signerName: "Ada Client" } : null,
+    };
+  };
+
+  // Payments the venue took itself, as their routes keep them: one deposit
+  // stands where Stripe's reports and these records put it.
+  const movementsOf = (id: string, requestId: string | null): PaymentMovement[] => (emulator.payments.get(id) ?? [])
+    .filter((payment) => requestId === null || payment.depositRequestId === requestId)
+    .map((payment) => ({ direction: payment.direction, amountMinor: payment.amountMinor, takenBack: payment.takenBack !== null })).reverse();
+  const depositsOf = (id: string): DepositRequestView[] => (emulator.deposits.get(id) ?? [])
+    .map((one) => ({ ...one, state: depositStandsAt({ cancelled: one.cancelledAt !== null, amountMinor: one.amountMinor }, one.payments, movementsOf(id, one.id)) }));
+  const deskDeposit = (row: DeskProposal): DeskDeposit | null => {
+    if (row.status !== "accepted") return null;
+    const asked = depositsOf(row.id).find((one) => one.cancelledAt === null);
+    const { heldMinor } = paymentTotals(movementsOf(row.id, asked?.id ?? null));
+    // No quote to take one from, and nothing held: its row says nothing of a deposit.
+    if (asked === undefined && heldMinor <= 0 && (row.latestTotalMinor ?? 0) <= 0) return null;
+    if (asked === undefined) return { state: "not_asked", amountMinor: null, heldMinor, currency: "GBP", toCome: heldMinor <= 0 };
+    return { state: asked.state, amountMinor: asked.amountMinor, heldMinor, currency: "GBP", toCome: depositDue(asked) !== null };
   };
 
   // Templates as the route keeps them: one live template per name whatever
@@ -181,16 +246,23 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
   };
 
   const desk = (url: URL): Record<string, unknown> => {
-    const all = [...emulator.proposals.values()];
+    const all = [...emulator.proposals.values()].map((row) => ({ ...row, deposit: deskDeposit(row), agreement: agreementOf(row) }));
     const group = url.searchParams.get("group");
+    const toCome = url.searchParams.get("deposit") === "to_come";
+    const unsigned = url.searchParams.get("agreement") === "unsigned";
     const listed = all
-      .filter((row) => group === null || (GROUPS[group] ?? []).includes(row.status))
+      .filter((row) => (group === null || (GROUPS[group] ?? []).includes(row.status)) && (!toCome || row.deposit?.toCome === true)
+        && (!unsigned || row.agreement?.toSign === true))
       .sort((a, b) => (RANK[a.status] ?? 4) - (RANK[b.status] ?? 4) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     const statusCounts: Record<string, number> = {};
     for (const row of all) statusCounts[row.status] = (statusCounts[row.status] ?? 0) + 1;
     const limit = Number(url.searchParams.get("limit") ?? "50");
     const offset = Number(url.searchParams.get("offset") ?? "0");
-    return { data: listed.slice(offset, offset + limit), meta: { total: listed.length, limit, offset }, statusCounts };
+    return {
+      data: listed.slice(offset, offset + limit), meta: { total: listed.length, limit, offset }, statusCounts,
+      depositsToCome: all.filter((row) => row.deposit?.toCome === true).length,
+      agreementsUnsigned: all.filter((row) => row.agreement?.toSign === true).length,
+    };
   };
 
   await page.route(`${API}/**`, (route) => {
@@ -394,6 +466,35 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
         else void route.fulfill({ json: { data: next } });
         return;
       }
+      if (rest === "/acceptance" && method === "POST") {
+        // As the route: the same press again is answered as the first was,
+        // and an acceptance never falls on a version sent since.
+        const body = request.postDataJSON() as { version: number; clientRecordId: string | null; acceptedBy: string; how: string; acceptedOn: string; note: string | null };
+        const before = emulator.acceptances.at(-1);
+        emulator.acceptances.push({ id, body });
+        const again = before?.id === id && JSON.stringify(before.body) === JSON.stringify(body);
+        if (current.status !== "sent" && !again) {
+          void route.fulfill({ status: 409, json: { error: "The proposal has changed", code: "PROPOSAL_STATUS_CHANGED" } });
+          return;
+        }
+        if (!again && body.version !== current.sentVersion) {
+          void route.fulfill({ status: 409, json: { error: "Another version has been sent since", code: "PROPOSAL_VERSION_CHANGED" } });
+          return;
+        }
+        const next: DeskProposal = { ...current, status: "accepted", updatedAt: NOW.toISOString() };
+        emulator.proposals.set(id, next);
+        if (!again) {
+          emulator.history.set(id, [...(emulator.history.get(id) ?? []), {
+            id: "00000000-0000-4000-8000-00000000dacc", proposalId: id, fromStatus: "sent", toStatus: "accepted", changedBy: STAFF_ID, changedByName: "Catherine Tait", note: body.note,
+            createdAt: NOW.toISOString(), acceptedHow: body.how, acceptedOn: body.acceptedOn,
+          }]);
+        }
+        if (emulator.losesAnswers) {
+          emulator.losesAnswers = false;
+          void route.abort("connectionreset");
+        } else void route.fulfill({ json: { data: next } });
+        return;
+      }
       if (rest === "/message-draft" && method === "POST") {
         // As the route: only while the proposal is in hand, with a provider,
         // and with something to draw on; the draft is written from the
@@ -430,15 +531,68 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
         } } });
         return;
       }
-      // No contract prepared on the desk here; the client's email is held.
+      // The accepted one has its contract; the client's email is held. A
+      // signature given away from their link is kept beside it.
       if (rest === "/contract" && method === "GET") {
-        void route.fulfill({ json: { data: { acceptedVersion: current.sentVersion, clientEmail: "ada@example.test", versions: [] } } });
+        void route.fulfill({ json: { data: contractView(current) } });
+        return;
+      }
+      if (rest === "/agreement" && method === "GET") {
+        void route.fulfill({ json: { data: { ...agreementView(current), contract: contractView(current) } } });
+        return;
+      }
+      if (rest === "/contract/signature" && method === "POST") {
+        const { documentHash: _shown, ...body } = RecordSignatureSchema.parse(request.postDataJSON());
+        emulator.signatureKeys.push(request.headers()["idempotency-key"] ?? "none");
+        const made: RecordedSignature = {
+          id: `00000000-0000-4000-8000-0000000b${String(emulator.signatures.length + 1).padStart(4, "0")}`, ...body, noteRemoved: false,
+          recordedBy: "Catherine Tait", recordedAt: NOW.toISOString(), takenBack: null,
+        };
+        emulator.signatures = [made, ...emulator.signatures];
+        void route.fulfill({ status: 201, json: { data: { signature: made, view: agreementView(current) } } });
+        return;
+      }
+      const signatureBack = /^\/contract\/signature\/([0-9a-f-]{36})\/withdrawal$/u.exec(rest);
+      if (signatureBack !== null && method === "POST") {
+        const { reason, note } = WithdrawSignatureSchema.parse(request.postDataJSON());
+        emulator.signatures = emulator.signatures.map((one) => one.id !== signatureBack[1] ? one
+          : { ...one, takenBack: { reason, note, noteRemoved: false, by: "Catherine Tait", at: NOW.toISOString() } });
+        void route.fulfill({ status: 201, json: { data: { signature: emulator.signatures.find((one) => one.id === signatureBack[1]), view: agreementView(current) } } });
         return;
       }
       // Deposits as the routes keep them: one in force, figured from the
       // accepted version's total (a half penny rounding up), withdrawn while unpaid.
       if (rest === "/deposit" && method === "GET") {
-        void route.fulfill({ json: { data: { availability: "test", requests: emulator.deposits.get(id) ?? [] } } });
+        void route.fulfill({ json: { data: { availability: "test", requests: depositsOf(id) } } });
+        return;
+      }
+      if (rest === "/payments" && method === "GET") {
+        const payments = emulator.payments.get(id) ?? [];
+        void route.fulfill({ json: { data: {
+          today: NOW.toISOString().slice(0, 10), open: current.status === "accepted", acceptedTotalMinor: current.latestTotalMinor ?? 0, currency: "GBP",
+          ...paymentTotals(movementsOf(id, null)), payments,
+        } } });
+        return;
+      }
+      if (rest === "/payments" && method === "POST") {
+        const { confirmed: _yes, ...body } = RecordPaymentSchema.parse(request.postDataJSON());
+        emulator.paymentKeys.push(request.headers()["idempotency-key"] ?? "none");
+        const payments = emulator.payments.get(id) ?? [];
+        const made: RecordedPayment = {
+          id: `00000000-0000-4000-8000-0000000a${String(payments.length + 1).padStart(4, "0")}`, ...body, currency: "GBP", wordsRemoved: false,
+          recordedBy: "Catherine Tait", recordedAt: NOW.toISOString(), takenBack: null,
+        };
+        emulator.payments.set(id, [made, ...payments]);
+        void route.fulfill({ status: 201, json: { data: { payment: made, cardPage: "none" } } });
+        return;
+      }
+      const takenBack = /^\/payments\/([0-9a-f-]{36})\/reversal$/u.exec(rest);
+      if (takenBack !== null && method === "POST") {
+        const { reason, note } = ReversePaymentSchema.parse(request.postDataJSON());
+        const payments = (emulator.payments.get(id) ?? []).map((one) => one.id !== takenBack[1] ? one
+          : { ...one, takenBack: { reason, note, wordsRemoved: false, by: "Catherine Tait", at: NOW.toISOString() } });
+        emulator.payments.set(id, payments);
+        void route.fulfill({ status: 201, json: { data: { payment: payments.find((one) => one.id === takenBack[1]), cardPage: "none" } } });
         return;
       }
       if (rest === "/deposit" && method === "POST") {
@@ -544,8 +698,9 @@ test.describe("Proposals desk", () => {
     await expect.poll(() => groups(page)).toEqual(["Drafts", "With the client"]);
 
     // They ring to accept it: recorded from the keyboard for the version they
-    // were sent. The answer is lost on its way back, and the desk looks for
-    // what was done rather than call it a failure.
+    // were sent, with who said so, how and when. The answer is lost on its way
+    // back, and the desk asks whose acceptance stands rather than call it a
+    // failure or claim another's.
     emulator.losesAnswers = true;
     await panel.getByRole("button", { name: "Record their answer…" }).focus();
     await page.keyboard.press("Enter");
@@ -555,15 +710,26 @@ test.describe("Proposals desk", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
     await expect(answer.getByRole("radio", { name: "They accept it" })).toBeChecked();
-    await expect(answer.getByTestId("answer-consequence")).toContainText("Version 2 is marked accepted, with no name against it");
+    await expect(answer.getByTestId("answer-consequence")).toContainText("Version 2 is marked accepted, and their link says that the venue recorded it, with this name, way and day.");
     await page.keyboard.press("Tab");
+    await expect(answer.getByRole("textbox", { name: "Who accepted it" })).toBeFocused();
+    await expect(answer.getByRole("textbox", { name: "Who accepted it" })).toHaveValue("Elaine Crawford");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(answer.getByRole("radio", { name: "By phone" })).toBeChecked();
+    await expect(answer.getByLabel("The day they accepted")).toHaveValue("2026-10-06");
+    await answer.getByRole("textbox", { name: "Note for the team, if one helps" }).focus();
     await page.keyboard.type("Rang on Tuesday morning.");
     await page.keyboard.press("Tab");
+    await expect(answer.getByRole("button", { name: "Record that Elaine Crawford accepted version 2 by phone on 6 October" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(panel.getByText("Accepted", { exact: true }).first()).toBeVisible();
     await expect(panel.getByRole("heading", { level: 2, name: "Crawford wedding proposal" })).toBeFocused();
     await expect(panel.getByRole("alert")).toHaveCount(0);
-    expect(emulator.moves).toEqual([{ id: CRAWFORD, body: { status: "accepted", note: "Rang on Tuesday morning.", version: 2 } }]);
+    const written = { id: CRAWFORD, body: { version: 2, clientRecordId: null, acceptedBy: "Elaine Crawford", how: "phone", acceptedOn: "2026-10-06", note: "Rang on Tuesday morning." } };
+    expect(emulator.acceptances).toEqual([written, written]);
+    expect(emulator.moves).toEqual([]);
+    await expect(panel.getByText("Accepted by phone on 6 October 2026, recorded by Catherine Tait.")).toBeVisible();
     await expect.poll(() => groups(page)).toEqual(["Drafts", "With the client", "Accepted"]);
   });
 
@@ -588,6 +754,10 @@ test.describe("Proposals desk", () => {
   });
 
   test("on an accepted proposal the booker asks for a deposit from the accepted quote, sees it waiting, and withdraws it (Plan 19 L5)", async ({ page }) => {
+    // Then it comes in by bank transfer: from the list of those with none on
+    // record, choosing the row opens the form filled in, and one more press
+    // writes it down. A record that was wrong is taken back, and stays. The
+    // contract they signed on paper is written down in the same two presses.
     const emulator = await openDesk(page, 1440, 900, { accepted: true });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
@@ -609,9 +779,88 @@ test.describe("Proposals desk", () => {
     });
     expectAccessibilityAuditClean(result);
 
+    // The deposit came by bank transfer. Nothing is typed.
+    await page.getByRole("button", { name: "Deposit not on record, 1" }).click();
+    await expect(page).toHaveURL(/deposit=to_come/u);
+    await expect(proposalRow(page, "Crawford wedding proposal")).toHaveCount(0);
+    await expect(proposalRow(page, "Autumn gala proposal")).toContainText("£625 deposit due");
+    await proposalRow(page, "Autumn gala proposal").click();
+    const payments = panel.getByTestId("recorded-payments");
+    const record = payments.getByRole("button", { name: "Record £625.00 received" });
+    await expect(record).toBeVisible();
+    await record.click();
+    await expect(payments.getByTestId("payment-said")).toHaveText("£625.00 received is on record.");
+    await expect(deposit.getByTestId("deposit-state")).toHaveText("Paid: £625.00 received by bank transfer on Tue 6 Oct 2026.");
+    await expect(deposit.getByRole("button", { name: "Withdraw the request" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "No deposit is missing" })).toBeVisible();
+    expect(emulator.payments.get(GALA)).toHaveLength(1);
+    expect(emulator.paymentKeys[0]).toMatch(/^[0-9a-f-]{36}$/u);
+
+    // It was written on the wrong booking: taken back, it counts for nothing and still shows.
+    await payments.getByRole("button", { name: /^Take this record back:/u }).click();
+    await payments.getByRole("radio", { name: "It belongs to another booking" }).check();
+    await payments.getByRole("button", { name: "Take the record back" }).click();
+    await expect(deposit.getByTestId("deposit-state")).toHaveText("Waiting for the client. They have not opened the payment page.");
+    await expect(payments.getByRole("listitem")).toContainText("£625.00 received");
+
     await deposit.getByRole("button", { name: "Withdraw the request" }).click();
     await expect(deposit.getByLabel("Percentage", { exact: true })).toBeVisible();
     await expect(deposit.getByText("Earlier requests (1)")).toBeVisible();
+
+    // A colleague asks for it anew while a payment is being typed, and the read that says so is slow: the form ticks
+    // nothing for somebody who was never shown the deposit, and asks what the money was for before it sends anything.
+    const withdrawn = emulator.deposits.get(GALA) ?? [];
+    const again = withdrawn.slice(0, 1).map((one) => ({ ...one, id: "00000000-0000-4000-8000-0000000d0009", cancelledAt: null }));
+    let answer = (): void => undefined;
+    const slow = new Promise<void>((done) => { answer = done; });
+    await page.route(`${API}/proposals/${GALA}/deposit`, async (route) => { await slow; await route.fallback(); });
+    await payments.getByRole("button", { name: "Record a payment" }).click();
+    await payments.getByTestId("payment-amount").fill("625");
+    emulator.deposits.set(GALA, [...again, ...withdrawn]);
+    answer();
+    const forDeposit = payments.getByRole("radio", { name: "The deposit of £625.00" });
+    await expect(forDeposit).not.toBeChecked();
+    await expect(payments.getByRole("radio", { name: "Something else on this booking" })).not.toBeChecked();
+    await record.click();
+    await expect(payments.getByRole("alert")).toHaveText("Say what this money was for.");
+    await forDeposit.check();
+    await record.click();
+    await expect(deposit.getByTestId("deposit-state")).toHaveText("Paid: £625.00 received by bank transfer on Tue 6 Oct 2026.");
+
+    // The signed contract came in the post: from those not signed, the row opens the form with nothing left to type.
+    await page.getByRole("button", { name: "Agreement not signed, 1" }).click();
+    await expect(page).toHaveURL(/agreement=unsigned/u);
+    await expect(page).not.toHaveURL(/deposit=/u);
+    await expect(proposalRow(page, "Crawford wedding proposal")).toHaveCount(0);
+    await expect(proposalRow(page, "Autumn gala proposal")).toContainText("agreement waiting for the client");
+    await proposalRow(page, "Autumn gala proposal").click();
+    const signatures = panel.getByTestId("recorded-signatures");
+    await expect(signatures.getByTestId("signature-consequence")).toBeVisible();
+    const formAudit = await collectAccessibilityAudit(page, {
+      name: "proposals desk with a signature being recorded", path: `/dashboard?view=proposals&proposal=${GALA}&agreement=unsigned`, problems, maxFocusSteps: 16,
+    });
+    expectAccessibilityAuditClean(formAudit);
+    await signatures.getByRole("button", { name: "Record it as signed on paper on 6 October by Ada Client" }).click();
+    await expect(signatures.getByTestId("signature-said")).toHaveText("It is on record.");
+    await expect(panel.getByTestId("contract-signature")).toHaveText("Signed on paper on 6 October by Ada Client, recorded by the venue.");
+    await expect(page.getByRole("heading", { name: "No agreement is waiting to be signed" })).toBeVisible();
+    expect(emulator.signatures).toHaveLength(1);
+    expect(emulator.signatureKeys[0]).toMatch(/^[0-9a-f-]{36}$/u);
+
+    // It was somebody else's: taken back, it stays in the list and the contract waits again.
+    await signatures.getByRole("button", { name: /^Take this signature back:/u }).click();
+    await signatures.getByRole("radio", { name: "It belongs to another agreement" }).check();
+    await signatures.getByRole("button", { name: "Take the signature back" }).click();
+    await expect(signatures.getByRole("listitem")).toContainText("Taken back by Catherine Tait");
+    await expect(proposalRow(page, "Autumn gala proposal")).toContainText("agreement waiting for the client");
+
+    // On a phone the same form fits the width, and its button is a full touch target.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signatures.getByRole("button", { name: "Record a signature" }).click();
+    const record390 = signatures.getByRole("button", { name: "Record it as signed on paper on 6 October by Ada Client" });
+    await expect(record390).toBeVisible();
+    expect((await record390.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 
   test("Preview as the client shows the latest version as the client's page draws it, and no client route is called", async ({ page }) => {
@@ -1148,7 +1397,10 @@ test.describe("Proposals desk", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await proposalRow(page, "Spring gala proposal").click();
     await expect(page.getByRole("heading", { level: 2, name: "Spring gala proposal" })).toBeFocused();
-    await expect(page.getByRole("heading", { level: 1, name: "Proposals" })).toHaveCount(0);
+    // The ledger's own heading goes with it; the page keeps its name, said by
+    // the workspace's unseen heading alone.
+    await expect(page.locator("main h1:not([data-workspace-heading])")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Proposals" })).toHaveAttribute("data-workspace-heading", "true");
     await expect(page.getByText("Write the first version below, then send it.")).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -1157,6 +1409,12 @@ test.describe("Proposals desk", () => {
 
     // An answer given by phone is recorded here too, down to the narrowest.
     await proposalRow(page, "Merchants' dinner proposal").click();
+    await page.getByRole("button", { name: "Mark it accepted…" }).click();
+    await expect(page.getByRole("radio", { name: "They accept it" })).toBeChecked();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${String(width)} px`).toBeLessThanOrEqual(0);
+    }
     await page.getByRole("button", { name: "Record their answer…" }).click();
     await page.getByRole("radio", { name: "They want changes" }).check();
     await expect(page.getByTestId("answer-consequence")).toContainText("their link shows version 1, on hold");

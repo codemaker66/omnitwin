@@ -27,7 +27,7 @@ import { ruleSaveError } from "../pricing-rule-window.js";
 import { changeRecord } from "../record-changes.js";
 import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
 import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
-import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
+import { notChangedWords, notSavedWords, withoutBesideWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
@@ -52,6 +52,7 @@ import {
   lastChangeLine,
   moneyWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   roomName,
   seenOf,
@@ -294,7 +295,7 @@ export function PricingDesk(): ReactElement {
       setPanelError(text);
       return;
     }
-    const away = `${about}: ${text}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
+    const away = `${about}: ${withoutBesideWords(text)}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
     tell({ kind: "failed", text: away }, away);
   };
 
@@ -336,6 +337,9 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
+  /** The changes to a rate sent from here whose answers never came, by rate. */
+  const unanswered = useRef<ReadonlyMap<string, readonly UpdatePricingRuleInput[]>>(new Map());
+
   /** Kept with the words, so that a desk left and come back to knows of a save
    *  still on its way. Words saved or let go meanwhile are not brought back. */
   const markSending = (form: "rate" | "competitor" | "figure", record: string, sending: boolean): void => {
@@ -361,13 +365,25 @@ export function PricingDesk(): ReactElement {
     const changed = changeOf(standing ?? form.initial, body, draft);
     const shown = form.ruleId === null ? undefined : ruleById(form.ruleId);
     const change: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
+    /** A change to a rate. What stands in its way may be this person's own
+     *  earlier press, whose answer never came: it then goes once more, over it. */
+    const update = async (ruleId: string): Promise<PricingRule> => {
+      try {
+        return await pricingApi.updatePricingRule(venueId, ruleId, change);
+      } catch (error: unknown) {
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        if (refused === null || refused.rule === null || !putThereByOwn(refused.rule, refused.fields, unanswered.current.get(ruleId) ?? [])) throw error;
+        return await pricingApi.updatePricingRule(venueId, ruleId, { ...change, seen: seenOf(refused.rule, changed) });
+      }
+    };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, change)
+      ? update(form.ruleId)
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     let end: PricingEnd = { list: "rates", from, saved: null };
     write
       .then((saved) => {
         end = { list: "rates", from, saved };
+        unanswered.current = new Map([...unanswered.current].filter(([id]) => id !== saved.id));
         keepWords(person, "rate", record, null);
         tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
         showSaved(saved);
@@ -388,6 +404,9 @@ export function PricingDesk(): ReactElement {
           return;
         }
         const unsure = error instanceof ApiError && answerUnknown(error);
+        if (form.ruleId !== null && answerUnknown(error)) {
+          unanswered.current = new Map([...unanswered.current, [form.ruleId, [...unanswered.current.get(form.ruleId) ?? [], changed]]]);
+        }
         notDone(from, about, unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
         // Read again too when the rate was changed elsewhere in a way the
         // answer could not show, or has gone from the list.
@@ -802,10 +821,10 @@ export function PricingDesk(): ReactElement {
                 const shown = stage.count === null ? "" : stage.count.toLocaleString("en-GB");
                 return (
                   <button key={stage.filter} type="button" className="enq-stage" aria-pressed={filter === stage.filter}
-                    aria-label={stage.count === null ? stage.label : `${stage.label}, ${shown}`}
                     onClick={() => { setFilter(stage.filter); }}>
-                    <span className="enq-stage__count" aria-hidden="true">{shown}</span>
-                    <span className="enq-stage__label" aria-hidden="true">{stage.label}</span>
+                    {/* Named by what it shows: "24 In use". */}
+                    <span className="enq-stage__count">{shown}</span>{" "}
+                    <span className="enq-stage__label">{stage.label}</span>
                   </button>
                 );
               })}
@@ -1078,22 +1097,25 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
                 <li key={rule.id}>
                   <button type="button" className="enq-row pdk-row" data-row-key={`rate:${rule.id}`}
                     aria-current={openId === rule.id ? "true" : undefined}
-                    aria-label={`${rule.name}, ${priceWords(rule)}, ${timeWords(rule)}, ${datesWords(rule)}. ${change}.`}
                     onClick={() => { onOpen(rule); }}>
-                    <span className={`pdk-time${tile.until === null ? " pdk-time--any" : ""}`} aria-hidden="true">
+                    {/* Named by what a person would say to pick it out: the rate,
+                        where and when, its price, then its hours in full. The
+                        hours' tile and the last change's line are for the eye. */}
+                    <span className={`pdk-time${tile.until === null ? " pdk-time--any" : ""}`} aria-hidden="true" data-unspoken>
                       <span className="pdk-time__from">{tile.from}</span>
                       <span className="pdk-time__until">{tile.until === null ? "time" : `to ${tile.until}`}</span>
                     </span>
-                    <span className="enq-row__main" aria-hidden="true">
+                    <span className="enq-row__main">
                       <span className="enq-row__title">{rule.name}</span>
-                      <span className="enq-row__meta">{roomName(rule.spaceId, rooms)} · {datesWords(rule)}</span>
-                      <span className="pdk-row__change">{change}</span>
+                      {" "}<span className="enq-row__meta">{roomName(rule.spaceId, rooms)} · {datesWords(rule)}</span>
+                      <span className="pdk-row__change" aria-hidden="true" data-unspoken>{change}</span>
                     </span>
-                    <span className="enq-row__side" aria-hidden="true">
-                      <span className="pdk-price">{priceWords(rule)}</span>
-                      {filter === "paused" && <span className="enq-chip pdk-chip" data-state="paused">Not in use</span>}
-                      {filter === "retired" && <span className="enq-chip pdk-chip" data-state="retired">Retired</span>}
+                    <span className="enq-row__side">
+                      {" "}<span className="pdk-price">{priceWords(rule)}</span>
+                      {filter === "paused" && <>{" "}<span className="enq-chip pdk-chip" data-state="paused">Not in use</span></>}
+                      {filter === "retired" && <>{" "}<span className="enq-chip pdk-chip" data-state="retired">Retired</span></>}
                     </span>
+                    <span className="vv-sr-only">, {timeWords(rule)}</span>
                   </button>
                 </li>
               );
@@ -1157,22 +1179,24 @@ function AdviceList({ read, openKey, onRetry, onOpen }: {
                 <li key={item.key}>
                   <button type="button" className="enq-row pdk-row" data-row-key={`advice:${item.key}`}
                     aria-current={openKey === item.key ? "true" : undefined}
-                    aria-label={`${dayWords(item.date)}, ${item.ruleName}. ${adviceKindWords(item)}${range === null ? "" : `, ${range}`}. ${now}.`}
                     onClick={() => { onOpen(item); }}>
+                    {/* Named by the rate, the suggestion and its kind, then the whole
+                        day, which the short tile is for the eye. */}
                     {tile === null ? <span className="enq-date" aria-hidden="true" /> : (
-                      <span className="enq-date" aria-hidden="true">
+                      <span className="enq-date" aria-hidden="true" data-unspoken>
                         <span className="enq-date__weekday">{tile.weekday}</span>
                         <span className="enq-date__day">{tile.day}</span>
                         <span className="enq-date__month">{tile.month}</span>
                       </span>
                     )}
-                    <span className="enq-row__main" aria-hidden="true">
+                    <span className="enq-row__main">
                       <span className="enq-row__title">{item.ruleName}</span>
-                      <span className="enq-row__meta">{now}{range === null ? "" : ` · suggested ${range}`}</span>
+                      {" "}<span className="enq-row__meta">{now}{range === null ? "" : ` · suggested ${range}`}</span>
                     </span>
-                    <span className="enq-row__side" aria-hidden="true">
-                      <span className="enq-chip pdk-chip" data-kind={item.kind}>{adviceKindWords(item)}</span>
+                    <span className="enq-row__side">
+                      {" "}<span className="enq-chip pdk-chip" data-kind={item.kind}>{adviceKindWords(item)}</span>
                     </span>
+                    <span className="vv-sr-only">, {dayWords(item.date)}</span>
                   </button>
                 </li>
               );

@@ -154,6 +154,12 @@ export const ReviewHistoryEntrySchema = z.object({
   changedByName: z.string().nullable(),
   /** Free-text context — required for reject / changes_requested, optional elsewhere. */
   note: z.string().nullable(),
+  /**
+   * The version that this move was about: the newest that there was when it was
+   * made. Null where a version that it may have been about is no longer kept,
+   * and absent from an API that does not tell.
+   */
+  version: z.number().int().positive().nullish(),
   createdAt: z.iso.datetime(),
 });
 export type ReviewHistoryEntry = z.infer<typeof ReviewHistoryEntrySchema>;

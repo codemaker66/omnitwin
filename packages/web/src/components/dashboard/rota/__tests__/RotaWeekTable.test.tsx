@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { StaffUnavailabilitySchema, type RotaShift, type StaffUnavailability } from "@omnitwin/types";
 import { RotaDayList, RotaWeekTable } from "../RotaWeekTable.js";
 import { JAMIE, MORAG, UNFILLED_BAR, rotaWeek, shift } from "./rota-fixtures.js";
+import { nameOf } from "../../../../test/control-names.js";
 
 afterEach(() => { cleanup(); });
 
@@ -52,7 +53,7 @@ describe("a shift that runs past midnight", () => {
     };
     list("2026-10-05");
     expect(screen.getByRole("button", { name: /^Until 02:00 on Monday 5 October/u })).toBeTruthy();
-    expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label")?.split(", ")[1])).toEqual([
+    expect(screen.getAllByRole("tab").map((tab) => nameOf(tab, "tab").split(", ")[1])).toEqual([
       "1 shift", "0 shifts", "0 shifts", "0 shifts", "0 shifts", "1 shift", "0 shifts"]);
     list("2026-10-10");
     expect(screen.getByRole("button", { name: /^Unfilled, Saturday 10 October/u })).toBeTruthy();

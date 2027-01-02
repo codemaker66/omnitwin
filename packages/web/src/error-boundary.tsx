@@ -90,7 +90,9 @@ export function RecoveryScreen({ error, kind = classifyError(error) }: {
     ? "Check your internet connection, then try again."
     : "This page stopped because of a fault on our side. Reload it to carry on. Anything you had not saved may need entering again.";
   const cta = kind === "network" ? "Try again" : "Reload Page";
+  // It stands in for the whole page, so it is the page's main landmark.
   return (
+    <main>
     <div
       role="alert"
       data-testid={`error-boundary-${kind}`}
@@ -116,5 +118,6 @@ export function RecoveryScreen({ error, kind = classifyError(error) }: {
         {cta}
       </button>
     </div>
+    </main>
   );
 }

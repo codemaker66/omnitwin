@@ -9,7 +9,7 @@ import { ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, eventDateParts, eventLead, venueCalendarDate, venueYear } from "./enquiries/enquiry-desk-format.js";
 import { ClientPanel } from "./clients/ClientPanel.js";
 import {
-  enquiryStateWords, groupResults, groupStartingPoints, initials, PEOPLE_MAY_REPEAT, peopleMayRepeat, rowLabel, sameClient, standsFor,
+  enquiryStateWords, groupResults, groupStartingPoints, initials, PEOPLE_MAY_REPEAT, peopleMayRepeat, rowAside, rowLabel, sameClient, standsFor,
   type ClientRef, type ResultGroup, type ResultRow,
 } from "./clients/clients-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
@@ -119,16 +119,34 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
   }, [query, attempt]);
 
   // Before anything is typed: whose events come next, and who was last in
-  // touch. Asked again when the venue's day turns, for "Coming up" goes by it;
-  // what is on screen stands until the new lists come, and if they do not.
-  const today = venueCalendarDate(new Date(nowMs).toISOString());
+  // touch. Asked again when the venue's day turns, for "Coming up" goes by it,
+  // and then once a minute until that day's lists have come: the read may fail
+  // (a laptop that wakes with no connection), or reach a server whose clock is
+  // a moment behind this one and still lists last night's event. What is on
+  // screen stands until then.
+  const today = venueCalendarDate(new Date(nowMs).toISOString()) ?? "";
+  const listedFor = useRef<string | null>(null);
+  // The read on its way. A minute that passes meanwhile leaves it alone, so
+  // that a slow line is waited for; one asked for an earlier day is let go.
+  const asking = useRef<{ readonly day: string } | null>(null);
+  useEffect(() => () => { asking.current = null; }, []);
   useEffect(() => {
-    let current = true;
+    if (listedFor.current === today || asking.current?.day === today) return;
+    const ask = { day: today };
+    asking.current = ask;
     Promise.all([clientsApi.getUpcomingClients(), clientsApi.getRecentEnquiries()])
-      .then(([upcoming, recent]) => { if (current) setStart({ status: "ready", upcoming, recent }); })
-      .catch(() => { if (current) setStart((shown) => (shown.status === "ready" ? shown : { status: "error" })); });
-    return () => { current = false; };
-  }, [today]);
+      .then(([upcoming, recent]) => {
+        if (asking.current !== ask) return;
+        asking.current = null;
+        if (upcoming.every(({ preferredDate }) => preferredDate === null || preferredDate >= today)) listedFor.current = today;
+        setStart({ status: "ready", upcoming, recent });
+      })
+      .catch(() => {
+        if (asking.current !== ask) return;
+        asking.current = null;
+        setStart((shown) => (shown.status === "ready" ? shown : { status: "error" }));
+      });
+  }, [today, nowMs]);
 
   // "/" finds the search from anywhere on the desk, as in the mail and
   // calendar tools a booker already uses.
@@ -392,12 +410,12 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
   const passed = "date" in row && eventLead(row.date, nowMs) === "date has passed";
   const tile = row.kind === "deal" || row.kind === "enquiry" ? (
     date === null ? (
-      <span className="enq-date enq-date--open" aria-hidden="true">
+      <span className="enq-date enq-date--open" aria-hidden="true" data-unspoken>
         <span className="enq-date__weekday">Date</span>
         <span className="enq-date__day">TBC</span>
       </span>
     ) : (
-      <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true">
+      <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true" data-unspoken>
         <span className="enq-date__weekday">{date.weekday}</span>
         <span className="enq-date__day">{date.day}</span>
         <span className="enq-date__month">{date.month}{Number(date.year) === year ? "" : ` ’${date.year.slice(2)}`}</span>
@@ -406,29 +424,32 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
   ) : row.kind === "account" ? (
     <span className="cl-tile" aria-hidden="true"><Building2 size={20} strokeWidth={1.5} /></span>
   ) : row.kind === "proposal" ? (
-    <span className="cl-tile cl-tile--proposal" aria-hidden="true"><FileText size={18} strokeWidth={1.5} />{row.version > 0 && <span>v{row.version}</span>}</span>
+    <span className="cl-tile cl-tile--proposal" aria-hidden="true" data-unspoken><FileText size={18} strokeWidth={1.5} />{row.version > 0 && <span>v{row.version}</span>}</span>
   ) : row.kind === "layout" ? (
     <span className="cl-tile" aria-hidden="true"><LayoutGrid size={20} strokeWidth={1.5} /></span>
   ) : (
-    <span className="cl-tile cl-tile--person" aria-hidden="true">{initials(row.title)}</span>
+    <span className="cl-tile cl-tile--person" aria-hidden="true" data-unspoken>{initials(row.title)}</span>
   );
   const body = (
     <>
       {tile}
-      <span className="enq-row__main" aria-hidden="true">
+      {/* Named by what a person would say to pick it out: the name, its facts
+          and stage, then what kind of thing it is and the event's whole date.
+          The tile (initials, a short date, a version) is for the eye alone. */}
+      <span className="enq-row__main">
         <span className="enq-row__title">{row.title}</span>
-        {row.detail !== "" && <span className="enq-row__meta">{row.detail}</span>}
+        {row.detail !== "" && <>{" "}<span className="enq-row__meta">{row.detail}</span></>}
       </span>
-      <span className="enq-row__side" aria-hidden="true">
-        {row.kind === "enquiry" && <span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span>}
-        {row.kind === "layout" && row.opens && <ArrowUpRight size={16} />}
+      <span className="enq-row__side">
+        {row.kind === "enquiry" && <>{" "}<span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span></>}
+        {row.kind === "layout" && row.opens && <ArrowUpRight aria-hidden="true" size={16} />}
       </span>
+      <span className="vv-sr-only">{rowAside(row)}</span>
     </>
   );
   if (row.kind === "layout" && row.opens) {
     return (
-      <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}
-        aria-label={rowLabel(row)}>
+      <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}>
         {body}
       </a>
     );
@@ -437,7 +458,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
     return <div className="enq-row cl-row cl-row--still" aria-label={rowLabel(row)} role="group">{body}</div>;
   }
   return (
-    <button type="button" className="enq-row cl-row" data-row-key={row.key} aria-label={rowLabel(row)}
+    <button type="button" className="enq-row cl-row" data-row-key={row.key}
       aria-current={open ? "true" : undefined} onClick={() => { onActivate(row); }}>
       {body}
     </button>

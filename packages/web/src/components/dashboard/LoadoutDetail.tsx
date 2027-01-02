@@ -796,13 +796,13 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                 {/* Punch list #37: move up/down buttons for reordering */}
                 <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
                   <button type="button" disabled={idx === 0 || busy}
-                    aria-label={`Move ${p.filename} up`}
+                    aria-label={`Move up ${p.filename}`}
                     onClick={() => { handleMove(p.id, "up"); }}
                     style={{ fontSize: 12, color: idx === 0 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === 0 || busy ? "default" : "pointer", padding: 0 }}>
                     Move Up
                   </button>
                   <button type="button" disabled={idx === loadout.photos.length - 1 || busy}
-                    aria-label={`Move ${p.filename} down`}
+                    aria-label={`Move down ${p.filename}`}
                     onClick={() => { handleMove(p.id, "down"); }}
                     style={{ fontSize: 12, color: idx === loadout.photos.length - 1 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === loadout.photos.length - 1 || busy ? "default" : "pointer", padding: 0 }}>
                     Move Down

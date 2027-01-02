@@ -6,6 +6,7 @@ import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
 import { forgetAllDeskWords, unsavedWordsNamed } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
+import { rowTitled } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The Enquiries desk while something is still on its way: a note being
@@ -28,7 +29,8 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -39,6 +41,8 @@ vi.mock("../../../api/enquiries.js", () => ({
 }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
 vi.mock("../../../api/crm.js", () => ({ createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown => selector({ addToast: mocks.addToast }),
 }));
@@ -114,9 +118,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const row = (n: number): HTMLElement => screen.getByRole("button", { name: new RegExp(`^Client ${String(n)},`, "u") });
+const row = (n: number): HTMLElement => screen.getByRole("button", { name: rowTitled(`Client ${String(n)}`) });
 async function open(n: number): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^Client ${String(n)},`, "u") }));
+  fireEvent.click(await screen.findByRole("button", { name: rowTitled(`Client ${String(n)}`) }));
   return panel(n);
 }
 const panel = (n: number): HTMLElement => screen.getByRole("region", { name: `Client ${String(n)}` });
@@ -251,7 +255,7 @@ describe("a colleague's change landing in the list", () => {
     await late.answer(page([enquiry(1), enquiry(2), enquiry(3)]));
     expect(chip()).toBe("Approved");
     expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Client 1,/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: rowTitled("Client 1") })).toBeNull();
     expect(row(2)).toBeDefined();
     expect(screen.getByTestId("enquiry-list-count").textContent).toMatch(/^Showing all 2 /u);
   });
@@ -543,7 +547,7 @@ describe("a desk left open", () => {
     await comeBack(2 * MINUTE);
     expect(mocks.listEnquiryPage).toHaveBeenCalledTimes(1);
     await comeBack(6 * MINUTE);
-    expect(await screen.findByRole("button", { name: /^Client 7,/u })).toBeDefined();
+    expect(await screen.findByRole("button", { name: rowTitled("Client 7") })).toBeDefined();
     expect(screen.queryByRole("heading", { name: "All caught up" })).toBeNull();
     expect(mocks.listEnquiryPage).toHaveBeenCalledTimes(2);
   });
@@ -567,7 +571,7 @@ describe("a desk left open", () => {
     // Come back to again, it tries again.
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(1), enquiry(2)]));
     await comeBack(MINUTE);
-    await waitFor(() => { expect(screen.queryByRole("button", { name: /^Client 3,/u })).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: rowTitled("Client 3") })).toBeNull(); });
     expect(note().value).toBe(FULL);
   });
 });

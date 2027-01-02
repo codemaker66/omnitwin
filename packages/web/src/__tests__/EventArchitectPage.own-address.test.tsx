@@ -679,7 +679,7 @@ describe("a choice stays with its own comparison", () => {
   }
 
   function expectSelectButtons(state: "enabled" | "disabled"): void {
-    const buttons = screen.getAllByRole<HTMLButtonElement>("button", { name: /^Select (?:Comfort first|Balanced|Capacity first)$/u });
+    const buttons = screen.getAllByRole<HTMLButtonElement>("button", { name: /^Use this layout : (?:Comfort first|Balanced|Capacity first)$/u });
     expect(buttons.map((button) => button.disabled)).toEqual(Array.from({ length: 3 }, () => state === "disabled"));
   }
 
@@ -687,7 +687,7 @@ describe("a choice stays with its own comparison", () => {
     return screen.queryByRole("link", { name: /Open in planner/u })?.getAttribute("href") ?? null;
   }
 
-  /** Comparison A opened at its address, "Select Balanced" pressed in it, and comparison B generated before the answer. */
+  /** Comparison A opened at its address, "Use this layout : Balanced" pressed in it, and comparison B generated before the answer. */
   async function chooseInTheFirstThenGenerate(a: PersistedEventArchitectRun, b: PersistedEventArchitectRun): Promise<ReturnType<typeof held<EventArchitectCandidateSelection>>> {
     const answer = held<EventArchitectCandidateSelection>();
     mockGetEventArchitectRun.mockResolvedValueOnce(a);
@@ -695,7 +695,7 @@ describe("a choice stays with its own comparison", () => {
     mockCreateEventArchitectRun.mockResolvedValue(b);
     renderPage(addressOf(a));
     await screen.findByText(runLine(a));
-    press("Select Balanced");
+    press("Use this layout : Balanced");
     expect(screen.getByText("Saving exact snapshot")).toBeTruthy();
     await generateFor("40");
     await screen.findByText(runLine(b));
@@ -716,7 +716,7 @@ describe("a choice stays with its own comparison", () => {
     expect(own.candidateId).not.toBe(choiceIn(a).candidateId);
     expect(own.plannerPath).not.toBe(choiceIn(a).plannerPath);
     mockSelectEventArchitectCandidate.mockResolvedValueOnce(own);
-    press("Select Balanced");
+    press("Use this layout : Balanced");
     await waitFor(() => { expect(plannerLink()).toBe(own.plannerPath); });
     expect(mockSelectEventArchitectCandidate).toHaveBeenCalledTimes(2);
     expect(mockSelectEventArchitectCandidate).toHaveBeenLastCalledWith(own.candidateId, expect.objectContaining({ expectedRequestDigest: b.run.requestDigest }));
@@ -736,7 +736,7 @@ describe("a choice stays with its own comparison", () => {
     const first = await chooseInTheFirstThenGenerate(a, b);
     const second = held<EventArchitectCandidateSelection>();
     mockSelectEventArchitectCandidate.mockReturnValueOnce(second.promise);
-    press("Select Balanced");
+    press("Use this layout : Balanced");
     expect(screen.getByText("Saving exact snapshot")).toBeTruthy();
     await first.land(choiceIn(a));
     expect(screen.getByText("Saving exact snapshot")).toBeTruthy();
@@ -756,7 +756,7 @@ describe("a choice stays with its own comparison", () => {
     press("Back");
     await screen.findByText(runLine(a));
     expect(plannerLink()).toBe(choiceIn(a).plannerPath);
-    expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Selected : Balanced" })).toHaveProperty("disabled", true);
   });
 
   it("goes on showing a choice being saved when its comparison is opened again before the answer", async () => {
@@ -780,7 +780,7 @@ describe("a choice stays with its own comparison", () => {
     await screen.findByText(runLine(a));
     expect(screen.queryByText(CHOICE_FAILED)).toBeNull();
     mockSelectEventArchitectCandidate.mockRejectedValueOnce(UNREACHABLE);
-    press("Select Balanced");
+    press("Use this layout : Balanced");
     expect(await screen.findByText(CHOICE_FAILED)).toBeTruthy();
     expect(mockSelectEventArchitectCandidate.mock.calls[1]).toEqual(mockSelectEventArchitectCandidate.mock.calls[0]);
     // Generate takes the words away, as it always did.
@@ -799,7 +799,7 @@ describe("a choice stays with its own comparison", () => {
     renderPage(addressOf(a), "/event-architect");
     await generateFor("30");
     await screen.findByText(runLine(a));
-    press("Select Balanced");
+    press("Use this layout : Balanced");
     await screen.findByText(CHOICE_FAILED);
     await generateFor("40");
     await screen.findByText(runLine(b));
@@ -820,7 +820,7 @@ describe("a choice stays with its own comparison", () => {
     await screen.findByText(runLine(a));
     // It is chosen, so it is not said to be on its way as well.
     expect(screen.queryByText("Saving exact snapshot")).toBeNull();
-    expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Selected : Balanced" })).toHaveProperty("disabled", true);
     await answer.fail(UNREACHABLE);
     expect(plannerLink()).toBe(choiceIn(a).plannerPath);
     expect(screen.queryByText(CHOICE_FAILED)).toBeNull();

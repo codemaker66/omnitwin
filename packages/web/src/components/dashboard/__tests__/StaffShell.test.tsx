@@ -14,12 +14,13 @@ import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
 // drawing a second header.
 // ---------------------------------------------------------------------------
 
-const mocks = vi.hoisted(() => ({ venue: vi.fn(), unreadCount: vi.fn(), signOut: vi.fn(), search: vi.fn() }));
+const mocks = vi.hoisted(() => ({ venue: vi.fn(), unreadCount: vi.fn(), signOut: vi.fn(), search: vi.fn(), nights: vi.fn() }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: mocks.signOut }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 // What is typed in Find also asks the venue's clients; here none answer.
 vi.mock("../../../api/clients.js", () => ({ searchClients: mocks.search }));
+vi.mock("../../../api/night-close.js", () => ({ listNights: mocks.nights }));
 // The bypass keeps the shell's live inbox channel shut (no socket server
 // here); the second flag is what a harness with a real API would raise.
 vi.mock("../../../lib/e2e-auth-bypass.js", () => ({ isE2EAuthBypassEnabled: () => true, isE2ELiveSocketEnabled: () => false }));
@@ -131,6 +132,7 @@ beforeEach(() => {
   mocks.venue.mockResolvedValue({ id: "venue-a", name: "Trade's Hall of Glasgow" });
   mocks.unreadCount.mockResolvedValue(3);
   mocks.search.mockResolvedValue(NO_CLIENTS);
+  mocks.nights.mockResolvedValue({ nights: [], more: false, toLookThrough: 0 });
   useAuthStore.setState({ user: staff, isAuthenticated: true, isLoading: false, error: null, accessStatus: "ready" });
 });
 
@@ -202,6 +204,48 @@ describe("the persistent staff shell", () => {
     // The page's view reached the header (the workspace is named after it), and Find keeps the keys.
     expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Enquiries");
     expect(document.activeElement).toBe(field);
+  });
+
+  it("leaves a menu open that was opened while the page's code was still on its way, and puts it away when the view changes", async () => {
+    let arrive: (page: { default: typeof DeskWithAQuestion }) => void = () => undefined;
+    const Late = lazy(() => new Promise<{ default: typeof DeskWithAQuestion }>((resolve) => { arrive = resolve; }));
+    openDesk(<Late />);
+    const more = await screen.findByRole("button", { name: "More" });
+    fireEvent.click(more);
+    expect(screen.getByRole("button", { name: "Pipeline" })).toBeTruthy();
+    await act(async () => { arrive({ default: DeskWithAQuestion }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { name: "The desk" })).toBeTruthy();
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Enquiries" }).getAttribute("aria-current")).toBe("page"); });
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the pipeline behind" }));
+    await waitFor(() => { expect(more.getAttribute("aria-expanded")).toBe("false"); });
+  });
+
+  it.each(["More", /^FC Fiona Coordinator /u])("leaves the keyboard in the menu %s when the page arrives under it, so that the menu stays open", async (name) => {
+    let arrive: (page: { default: typeof Desk }) => void = () => undefined;
+    const Late = lazy(() => new Promise<{ default: typeof Desk }>((resolve) => { arrive = resolve; }));
+    openDesk(<Late />);
+    const button = await screen.findByRole("button", { name });
+    // A press gives the button the keyboard, as in every browser but Safari.
+    button.focus();
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { arrive({ default: Desk }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { name: "The desk" })).toBeTruthy();
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Enquiries", hidden: true }).getAttribute("aria-current")).toBe("page"); });
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("gives the arriving page the keyboard where no menu is open", async () => {
+    let arrive: (page: { default: typeof Desk }) => void = () => undefined;
+    const Late = lazy(() => new Promise<{ default: typeof Desk }>((resolve) => { arrive = resolve; }));
+    openDesk(<Late />);
+    (await screen.findByRole("button", { name: "More" })).focus();
+    await act(async () => { arrive({ default: Desk }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { name: "The desk" })).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
   });
 
   it("gives focus back to the Find button when Find closes after the page arrived under it, and leaves it there (T-748)", async () => {

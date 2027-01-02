@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { getAuthToken } from "../api/client.js";
 import { API_URL } from "../config/env.js";
 
@@ -29,4 +30,30 @@ export async function progressHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token !== null) headers["Authorization"] = `Bearer ${token}`;
   return headers;
+}
+
+const WriteAnswerSchema = z.object({ data: z.object({
+  eventId: z.uuid().nullable().optional(),
+  checkedAt: z.string().optional(),
+  quantity: z.number().nullable().optional(),
+}) });
+
+/** What the server says of a tick it took. */
+export interface TakenTick {
+  /** Where it keeps it: an event, or none (null); undefined when it does not
+   *  say (an API older than ticks per event). */
+  readonly place: string | null | undefined;
+  /** For a check: the one that stands on the row now, and how many pieces it
+   *  was given to. Somebody else's, where theirs was there first or came after
+   *  this one was pressed. Absent from an API that does not say. */
+  readonly stands?: { readonly at: string; readonly quantity: number | undefined };
+}
+
+export async function landedIn(res: Response): Promise<TakenTick> {
+  try {
+    const { data } = WriteAnswerSchema.parse(await res.json());
+    return { place: data.eventId, ...(data.checkedAt === undefined ? {} : { stands: { at: data.checkedAt, quantity: data.quantity ?? undefined } }) };
+  } catch {
+    return { place: undefined };
+  }
 }

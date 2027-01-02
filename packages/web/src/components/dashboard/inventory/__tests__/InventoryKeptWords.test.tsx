@@ -321,7 +321,7 @@ describe("an internal request", () => {
     mocks.assess.mockResolvedValue({ ...short(20), remedies: [old] });
     mocks.remedy.mockResolvedValue(old);
     show();
-    await open("Review internal request · Chiavari chair");
+    await open("Review request · Chiavari chair, internal");
     await open("Prepare fresh request");
     expect(field("Reason for request")).toBe("Cover the dinner");
     expect(field("Requested quantity")).toBe("20");
@@ -334,7 +334,7 @@ describe("an internal request", () => {
     mocks.assess.mockResolvedValue({ ...short(20), remedies: [old] });
     mocks.remedy.mockResolvedValue(old);
     show();
-    await open("Review internal request · Chiavari chair");
+    await open("Review request · Chiavari chair, internal");
     await open("Prepare fresh request");
     type("Requested quantity", "24");
     press("Close review dialog");

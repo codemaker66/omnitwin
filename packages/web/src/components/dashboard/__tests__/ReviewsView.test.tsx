@@ -5,6 +5,7 @@ import type { ActiveReviewer, PendingReviewEntry, ReviewHistoryEntry, SnapshotEn
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { ReviewsView } from "../ReviewsView.js";
+import { nameOf, namesMissingTheirWords, namesMissingTheirWordsAmong } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The Layout reviews desk (roadmap X2): the queue in three stages beside a
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   getAvailableTransitions: vi.fn(),
   getLatestSnapshot: vi.fn(),
   getReviewHistory: vi.fn(),
+  getReviewGangways: vi.fn(),
   listPendingReviews: vi.fn(),
   rejectLayout: vi.fn(),
   requestChanges: vi.fn(),
@@ -49,6 +51,9 @@ vi.mock("../../../api/configuration-reviews.js", async (importOriginal) => ({
   startReview: mocks.startReview,
   withdrawReview: mocks.withdrawReview,
 }));
+
+// The tight gangways have a suite of their own (ReviewGangways.test.tsx): these layouts have none.
+vi.mock("../../../api/review-gangways.js", () => ({ getReviewGangways: mocks.getReviewGangways, decideGangways: vi.fn() }));
 
 vi.mock("../../../hooks/use-review-viewers.js", () => ({
   useReviewViewers: () => ({ viewers: mocks.viewers }),
@@ -181,7 +186,7 @@ function wideDesk(): void {
 
 function row(name: string): HTMLElement {
   const found = document.querySelectorAll<HTMLButtonElement>("button[data-review-id]");
-  const match = [...found].find((button) => button.getAttribute("aria-label")?.startsWith(`${name},`) === true);
+  const match = [...found].find((button) => button.querySelector(".enq-row__title")?.textContent === name);
   if (match === undefined) throw new Error(`No queue row for ${name}`);
   return match;
 }
@@ -212,6 +217,7 @@ beforeEach(() => {
   mocks.getReviewHistory.mockResolvedValue([historyEntry()]);
   mocks.getAvailableTransitions.mockResolvedValue(TO_START);
   mocks.getLatestSnapshot.mockResolvedValue(snapshotEnvelope());
+  mocks.getReviewGangways.mockResolvedValue(null);
   mocks.approveLayout.mockResolvedValue({ reviewStatus: "approved", notificationPolicy: "team_requested", snapshot: snapshotEnvelope() });
   wideDesk();
 });
@@ -238,21 +244,22 @@ describe("the queue", () => {
     await findRow("Reception Room review pack");
     const headings = [...document.querySelectorAll(".enq-group")].map((heading) => heading.textContent);
     expect(headings).toEqual(["To start, 2", "In review, 1", "With planner, 1"]);
-    const order = [...document.querySelectorAll("button[data-review-id]")].map((button) => button.getAttribute("aria-label")?.split(",")[0]);
+    const order = [...document.querySelectorAll("button[data-review-id]")].map((button) => button.querySelector(".enq-row__title")?.textContent);
     expect(order).toEqual(["Reception Room review pack", "Late submission", "Hogmanay ball", "Burns supper"]);
 
-    expect(row("Late submission").getAttribute("aria-label"))
-      .toBe("Late submission, To start, event Sat 3 Oct 2026, Reception Room, 120 guests, Planned by Fiona Grant, submitted 30 minutes ago");
-    expect(row("Burns supper").getAttribute("aria-label")).toContain("no event date yet");
-    expect(row("Burns supper").getAttribute("aria-label")).toContain("changes asked for 2 days ago");
+    // Named by the layout, its facts, its stage and how long it has waited
+    // there (the age said once), then the event's whole date.
+    expect(nameOf(row("Late submission")))
+      .toBe("Late submission Reception Room · 120 guests · Planned by Fiona Grant To start , submitted 30 minutes ago, Saturday 3 October 2026");
+    expect(nameOf(row("Burns supper"))).toMatch(/^Burns supper .*, changes asked for 2 days ago, date to be confirmed$/u);
     // The event's date leads each row; a year is shown only when it is not this one.
     expect(within(row("Hogmanay ball")).getByText("31").closest(".enq-date")?.textContent).toBe("Fri31Dec ’27");
     // The wait is copper where it waits on the venue, and plain where it waits on the planner.
     expect(row("Late submission").querySelector(".rev-row__wait")).not.toBeNull();
     expect(row("Burns supper").querySelector(".rev-row__wait")).toBeNull();
 
-    expect(screen.getByRole("button", { name: "To start, 2" }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("button", { name: "All, 4" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "2 To start" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "4 All" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("reviews-summary").textContent)
       .toBe("2 layouts to start are waiting for a reviewer; the longest-waiting was submitted yesterday. 1 layout in review waits for a decision. 1 layout with its planner for changes.");
   });
@@ -264,10 +271,10 @@ describe("the queue", () => {
     ]);
     render(<ReviewsView />);
     await findRow("Reception Room review pack");
-    fireEvent.click(screen.getByRole("button", { name: "In review, 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "1 In review" }));
     expect(document.querySelectorAll("button[data-review-id]")).toHaveLength(1);
     expect(row("Hogmanay ball")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "With planner, 0" }));
+    fireEvent.click(screen.getByRole("button", { name: "0 With planner" }));
     expect(screen.getByRole("heading", { name: "None at this stage" })).toBeDefined();
   });
 
@@ -669,8 +676,8 @@ describe("decisions say who hears, and what happened", () => {
 
     await waitFor(() => { expect(mocks.requestChanges).toHaveBeenCalledWith(CONFIG_ID, "Widen the aisle by the stage.", SNAPSHOT_ID); });
     expect(await screen.findByText("Back with Fiona Grant for changes. It returns to To start when it is submitted again.")).toBeDefined();
-    expect(row("Reception Room review pack").getAttribute("aria-label")).toContain("With planner");
-    expect(screen.getByRole("button", { name: "With planner, 1" })).toBeDefined();
+    expect(nameOf(row("Reception Room review pack"))).toContain("With planner");
+    expect(screen.getByRole("button", { name: "1 With planner" })).toBeDefined();
   });
 
   it("offers a rehearsal plan's quiet approval as a plain choice, and says what it does", async () => {
@@ -1357,7 +1364,7 @@ describe("a queue asked for before what the desk has learnt since", () => {
     const older = holdTheNextRead();
     lookAtTheTab();
     await pressOnceOpen("Start review");
-    const label = (): string | null => row("Reception Room review pack").getAttribute("aria-label");
+    const label = (): string => nameOf(row("Reception Room review pack"));
     await waitFor(() => { expect(label()).toContain("In review"); });
     // The next steps are still being read: nothing but the desk's own memory keeps the row right.
     const newer = holdTheNextRead();
@@ -1442,10 +1449,10 @@ describe("which venue a layout is for", () => {
     signIn(SEES_EVERY_VENUE);
     render(<ReviewsView />);
     await findRow("Reception Room review pack");
-    expect(rowOf(CONFIG_ID).getAttribute("aria-label"))
-      .toBe("Reception Room review pack, To start, event Sat 3 Oct 2026, North Hall, Reception Room, 120 guests, submitted 3 hours ago");
-    expect(rowOf(SECOND_ID).getAttribute("aria-label"))
-      .toBe("Reception Room review pack, To start, event Sat 3 Oct 2026, South Hall, Reception Room, 120 guests, submitted 3 hours ago");
+    expect(nameOf(rowOf(CONFIG_ID)))
+      .toBe("Reception Room review pack North Hall · Reception Room · 120 guests To start , submitted 3 hours ago, Saturday 3 October 2026");
+    expect(nameOf(rowOf(SECOND_ID)))
+      .toBe("Reception Room review pack South Hall · Reception Room · 120 guests To start , submitted 3 hours ago, Saturday 3 October 2026");
     expect(rowOf(SECOND_ID).querySelector(".enq-row__meta")?.textContent).toBe("South Hall · Reception Room · 120 guests");
     // The one that has waited longest is offered beside the queue, and names its venue too.
     expect(screen.getByText("Sat 3 Oct 2026 · North Hall · Reception Room · 120 guests")).toBeDefined();
@@ -1507,8 +1514,8 @@ describe("which venue a layout is for", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     signIn(SEES_EVERY_VENUE);
     render(<ReviewsView />);
-    expect((await findRow("Reception Room review pack")).getAttribute("aria-label"))
-      .toBe("Reception Room review pack, In review, event Sat 3 Oct 2026, Reception Room, 120 guests, review started 3 hours ago");
+    expect(nameOf(await findRow("Reception Room review pack")))
+      .toBe("Reception Room review pack Reception Room · 120 guests In review , review started 3 hours ago, Saturday 3 October 2026");
     await openReview();
     expect(screen.getByRole("heading", { level: 2, name: "Reception Room review pack" }).previousElementSibling?.textContent)
       .toBe("Layout review · submitted 3 hours ago");
@@ -1556,8 +1563,8 @@ describe("which venue a layout is for", () => {
     render(<ReviewsView />);
     // Nowhere in the document: neither in what is shown nor in what is only read aloud.
     const nowhere = (): void => { expect(document.documentElement.outerHTML).not.toContain("North Hall"); };
-    expect((await findRow("Reception Room review pack")).getAttribute("aria-label"))
-      .toBe("Reception Room review pack, In review, event Sat 3 Oct 2026, Reception Room, 120 guests, review started 3 hours ago");
+    expect(nameOf(await findRow("Reception Room review pack")))
+      .toBe("Reception Room review pack Reception Room · 120 guests In review , review started 3 hours ago, Saturday 3 October 2026");
     nowhere();
     await openReview();
     expect(await screen.findByText("Approving emails your hallkeepers. You will see who hears before anything is sent.")).toBeDefined();
@@ -1863,5 +1870,18 @@ describe("a failed decision that answers after the person has gone", () => {
     await failApproval();
     expect(shown()).toEqual([FAILED]);
     expect(mocks.notices?.getState().toasts.map((toast) => toast.person)).toEqual([REVIEWER.id]);
+  });
+});
+
+describe("ReviewsView names each control by the words it shows", () => {
+  it("calls each stage by its count and stage, and each layout by what its row shows, in their order", async () => {
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview(),
+      pendingReview({ id: SECOND_ID, name: "Hogmanay ball", reviewStatus: "under_review" }),
+    ]);
+    render(<ReviewsView />);
+    await findRow("Reception Room review pack");
+    expect(namesMissingTheirWords(screen.getByRole("group", { name: "Show layouts by stage" }))).toEqual([]);
+    expect(namesMissingTheirWordsAmong([...document.querySelectorAll<HTMLElement>("button[data-review-id]")])).toEqual([]);
   });
 });

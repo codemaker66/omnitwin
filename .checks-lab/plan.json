@@ -1,0 +1,127 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/clients-desk.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/floor-work-its-author.spec.ts e2e/guest-numbers.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/pipeline-desk.spec.ts e2e/proposals-desk.spec.ts e2e/ready-to-confirm.spec.ts e2e/reviews-desk.spec.ts e2e/staff-review.spec.ts e2e/venue-inventory-live.spec.ts e2e/venue-inventory-reservations-live.spec.ts e2e/venue-inventory-style-live.spec.ts e2e/write-down.spec.ts src/__tests__/EventArchitectPage.own-address.test.tsx src/__tests__/EventArchitectPage.test.tsx src/__tests__/error-boundary.test.tsx src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/auth/__tests__/sign-out-kept-work.test.tsx src/components/dashboard/AdminPanel.tsx src/components/dashboard/ClientsDesk.tsx src/components/dashboard/DashboardLayout.tsx src/components/dashboard/ExecutiveAnalyticsView.tsx src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/LoadoutsView.tsx src/components/dashboard/StuckWork.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/ClientsDesk.test.tsx src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx src/components/dashboard/__tests__/DashboardLayout.names.test.tsx src/components/dashboard/__tests__/DashboardLayout.page-heading.test.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx src/components/dashboard/__tests__/EnquiriesNextSheets.test.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/ExecutiveAnalyticsView.test.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ReviewGangways.test.tsx src/components/dashboard/__tests__/ReviewsView.test.tsx src/components/dashboard/__tests__/StaffShell.test.tsx src/components/dashboard/__tests__/StuckWork.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/changeovers/ChangeoverSettings.tsx src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx src/components/dashboard/clients/clients-desk-format.ts src/components/dashboard/enquiries/CallIntake.tsx src/components/dashboard/enquiries/EnquiryLedger.tsx src/components/dashboard/enquiries/EnquiryStages.tsx src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/inventory/InventoryDemandEvidence.tsx src/components/dashboard/inventory/InventoryPanel.tsx src/components/dashboard/inventory/InventoryPicture.tsx src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx src/components/dashboard/inventory/__tests__/InventoryKeptWords.test.tsx src/components/dashboard/inventory/__tests__/InventoryPanel.test.tsx src/components/dashboard/pipeline/PipelineLedger.tsx src/components/dashboard/pipeline/PipelineStages.tsx src/components/dashboard/pricing/CompetitorWatch.tsx src/components/dashboard/pricing/PricingDesk.tsx src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/reviews/ReviewLedger.tsx src/components/dashboard/reviews/ReviewStages.tsx src/components/dashboard/rota/RotaWeekTable.tsx src/components/dashboard/rota/__tests__/RotaView.test.tsx src/components/dashboard/rota/__tests__/RotaWeekTable.test.tsx src/components/events/ClientEventSchedule.test.tsx src/components/events/ClientEventSchedule.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/error-boundary.tsx src/pages/ClientEventPage.tsx src/pages/EventArchitectPage.tsx src/pages/EventDayOpsPage.tsx src/pages/RoomsHomePage.tsx src/pages/__tests__/RoomsHomePage.test.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BoardAgenda.tsx src/pages/diary/components/BoardGrid.tsx src/pages/diary/components/BoardOverview.tsx src/pages/diary/components/BoardPanels.tsx src/pages/diary/components/__tests__/BoardAgenda.test.tsx src/pages/diary/components/__tests__/BoardGrid.test.tsx src/pages/diary/components/__tests__/BoardOverview.test.tsx src/pages/hallkeeper/DayBoardBuilding.tsx src/pages/hallkeeper/__tests__/DayBoardBuilding.test.tsx src/pages/hallkeeper/night/NightClose.tsx src/pages/hallkeeper/night/__tests__/NightClose.test.tsx src/test/control-names.test.ts src/test/control-names.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-staff.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-staff.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-staff.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/clients-desk.spec.ts e2e/close-the-night.spec.ts e2e/day-board-rooms-in-place.spec.ts e2e/day-board.spec.ts e2e/diary-live.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/enquiry-letter.spec.ts e2e/event-day-offline.spec.ts e2e/find-anything.spec.ts e2e/floor-work-its-author.spec.ts e2e/front-door-first-screen.spec.ts e2e/front-door-responsive.spec.ts e2e/guest-numbers.spec.ts e2e/hallkeeper.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/living-timetable-offline-steps.spec.ts e2e/living-timetable-slot.spec.ts e2e/living-timetable-three-identities.spec.ts e2e/mission-control.spec.ts e2e/navigation.spec.ts e2e/ops-handoff-print.spec.ts e2e/pipeline-desk.spec.ts e2e/planner-submit.spec.ts e2e/proposals-desk.spec.ts e2e/public-config-flow.spec.ts e2e/ready-to-confirm.spec.ts e2e/reviews-desk.spec.ts e2e/sspp-hardening.spec.ts e2e/staff-review.spec.ts e2e/staff-shell.spec.ts e2e/venue-inventory-live.spec.ts e2e/venue-inventory-reservations-live.spec.ts e2e/venue-inventory-style-live.spec.ts e2e/write-down.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "heading-the-workspace-s-name-is-a-heading-beside-the-view-s-own",
+          "heading-a-page-without-one-of-its-own-has-none",
+          "heading-a-heading-that-comes-later-is-not-seen",
+          "find-a-narrow-window-takes-the-word-out-of-the-name",
+          "account-a-narrow-window-takes-the-person-out-of-the-name",
+          "account-the-button-is-called-something-that-it-does-not-show",
+          "enquiry-the-whole-date-is-not-said",
+          "enquiry-what-may-not-know-stands-for-is-not-said",
+          "enquiry-a-date-that-has-passed-is-said-as-any-other",
+          "stage-the-count-is-drawn-and-not-said",
+          "deal-the-next-step-is-not-said",
+          "deal-one-that-is-closed-has-a-next-step",
+          "client-a-layout-that-cannot-be-opened-is-said-to-open",
+          "client-what-a-row-is-goes-unsaid",
+          "rate-its-hours-are-not-said",
+          "advice-its-day-is-not-said",
+          "other-venue-the-package-of-its-figure-is-not-said",
+          "review-how-long-it-has-waited-is-said-twice",
+          "rota-a-day-s-shifts-are-not-said",
+          "stock-a-button-names-the-item-twice",
+          "stock-the-button-is-called-something-that-it-does-not-show",
+          "diary-ready-goes-unsaid-where-the-block-is-too-narrow",
+          "diary-the-time-goes-unsaid-where-the-block-is-too-narrow",
+          "diary-the-room-is-not-said",
+          "diary-a-conflict-goes-unsaid-where-the-block-is-too-narrow",
+          "diary-a-narrow-block-has-no-title-in-its-name",
+          "agenda-the-hours-of-a-booking-are-not-said",
+          "agenda-what-pressing-a-day-does-is-not-said",
+          "week-for-whom-a-booking-is-goes-unsaid",
+          "slip-what-pressing-the-date-does-is-not-said",
+          "setup-the-bar-says-no-number",
+          "phases-the-event-s-page-skips-a-level",
+          "rooms-the-rail-cannot-be-reached-with-the-keyboard",
+          "small-take-off-is-called-something-else",
+          "small-use-that-is-called-something-else",
+          "small-move-down-is-called-something-else"
+        ]
+      }
+    }
+  }
+}

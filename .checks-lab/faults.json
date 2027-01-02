@@ -1,0 +1,182 @@
+{
+ "heading-the-workspace-s-name-is-a-heading-beside-the-view-s-own": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "          {viewHasHeading ? null : <h1 className=\"vv-sr-only\" data-workspace-heading>{workspaceName}</h1>}",
+  "to": "          {<h1 className=\"vv-sr-only\" data-workspace-heading>{workspaceName}</h1>}"
+ },
+ "heading-a-page-without-one-of-its-own-has-none": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "          {viewHasHeading ? null : <h1 className=\"vv-sr-only\" data-workspace-heading>{workspaceName}</h1>}",
+  "to": "          {null}"
+ },
+ "heading-a-heading-that-comes-later-is-not-seen": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "    watch.observe(main, { childList: true, subtree: true, characterData: true });\n",
+  "to": ""
+ },
+ "find-a-narrow-window-takes-the-word-out-of-the-name": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.css",
+  "from": "  /* Off the screen, not out of the name: the button is still called \"Find\". */\n  .dashboard-layout-find-label {\n    position: absolute;",
+  "to": "  /* Off the screen, not out of the name: the button is still called \"Find\". */\n  .dashboard-layout-find-label {\n    display: none; position: absolute;"
+ },
+ "account-a-narrow-window-takes-the-person-out-of-the-name": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.css",
+  "from": "  .dashboard-layout-account-name {\n    position: absolute;",
+  "to": "  .dashboard-layout-account-name {\n    display: none; position: absolute;"
+ },
+ "account-the-button-is-called-something-that-it-does-not-show": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "              aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}\n",
+  "to": "              aria-label={`Account: ${user?.name ?? \"Signed in\"}`} aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}\n"
+ },
+ "enquiry-the-whole-date-is-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryLedger.tsx",
+  "from": "      {request === null && <span className=\"vv-sr-only\">, {spokenEventDate(enquiry.preferredDate, nowMs)}</span>}\n",
+  "to": ""
+ },
+ "enquiry-what-may-not-know-stands-for-is-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryLedger.tsx",
+  "from": "      {untold && <span className=\"vv-sr-only\">, they may not have been told what was decided</span>}\n",
+  "to": ""
+ },
+ "enquiry-a-date-that-has-passed-is-said-as-any-other": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-desk-format.ts",
+  "from": "  return eventLead(preferredDate, nowMs) === \"date has passed\" ? `${date}, the date has passed` : date;",
+  "to": "  return date;"
+ },
+ "stage-the-count-is-drawn-and-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryStages.tsx",
+  "from": "<span className={`enq-stage__count${count !== null && count > 0 ? \" enq-stage__count--has\" : \"\"}`}>",
+  "to": "<span aria-hidden=\"true\" className={`enq-stage__count${count !== null && count > 0 ? \" enq-stage__count--has\" : \"\"}`}>"
+ },
+ "deal-the-next-step-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pipeline/PipelineLedger.tsx",
+  "from": "{isClosed(deal.stage) ? \"\" : `, next: ${deal.nextAction}`}",
+  "to": ""
+ },
+ "deal-one-that-is-closed-has-a-next-step": {
+  "file": "packages/web/src/components/dashboard/pipeline/PipelineLedger.tsx",
+  "from": "{isClosed(deal.stage) ? \"\" : `, next: ${deal.nextAction}`}",
+  "to": "{`, next: ${deal.nextAction}`}"
+ },
+ "client-a-layout-that-cannot-be-opened-is-said-to-open": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "  return row.kind === \"layout\" && row.opens ? ",
+  "to": "  return row.kind === \"layout\" ? "
+ },
+ "client-what-a-row-is-goes-unsaid": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "      <span className=\"vv-sr-only\">{rowAside(row)}</span>\n",
+  "to": ""
+ },
+ "rate-its-hours-are-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "                    <span className=\"vv-sr-only\">, {timeWords(rule)}</span>\n",
+  "to": ""
+ },
+ "advice-its-day-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "                    <span className=\"vv-sr-only\">, {dayWords(item.date)}</span>\n",
+  "to": ""
+ },
+ "other-venue-the-package-of-its-figure-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/CompetitorWatch.tsx",
+  "from": "{[latest?.packageName ?? null, ",
+  "to": "{[null, "
+ },
+ "review-how-long-it-has-waited-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewLedger.tsx",
+  "from": "          : <span className={`enq-row__age${waitsOnVenue ? \" rev-row__wait\" : \"\"}`} aria-hidden=\"true\" data-unspoken>{age}</span>)}",
+  "to": "          : <span className={`enq-row__age${waitsOnVenue ? \" rev-row__wait\" : \"\"}`}>{age}</span>)}"
+ },
+ "rota-a-day-s-shifts-are-not-said": {
+  "file": "packages/web/src/components/dashboard/rota/RotaWeekTable.tsx",
+  "from": ", {String(count)} {count === 1 ? \"shift\" : \"shifts\"}</span>",
+  "to": "</span>"
+ },
+ "stock-a-button-names-the-item-twice": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryPanel.tsx",
+  "from": "assetId={item.catalogue.id} inNamedControl />",
+  "to": "assetId={item.catalogue.id} />"
+ },
+ "stock-the-button-is-called-something-that-it-does-not-show": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryPanel.tsx",
+  "from": "\"Record stock\" : \"Correct stock\"} for ${selected.catalogue.name}`}",
+  "to": "\"Record\" : \"Adjust\"} ${selected.catalogue.name}`}"
+ },
+ "diary-ready-goes-unsaid-where-the-block-is-too-narrow": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "    !ready || showsReady ? null : BOARD_COPY.ready.mark,\n",
+  "to": ""
+ },
+ "diary-the-time-goes-unsaid-where-the-block-is-too-narrow": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "    showsTime ? null : timeLabel,\n",
+  "to": ""
+ },
+ "diary-the-room-is-not-said": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "    roomName,\n    showsClient",
+  "to": "    showsClient"
+ },
+ "diary-a-conflict-goes-unsaid-where-the-block-is-too-narrow": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "      {severity === undefined || showsTime ? null : <span className=\"vv-sr-only\">, {severity === \"blocking\" ? \"Conflict\" : \"Review\"}</span>}\n",
+  "to": ""
+ },
+ "diary-a-narrow-block-has-no-title-in-its-name": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "<span className={showsTitle ? \"diary-block-title\" : \"vv-sr-only\"}>{block.entry.title}</span>{\" \"}",
+  "to": "{showsTitle ? <span className=\"diary-block-title\">{block.entry.title}</span> : null}{\" \"}"
+ },
+ "agenda-the-hours-of-a-booking-are-not-said": {
+  "file": "packages/web/src/pages/diary/components/BoardAgenda.tsx",
+  "from": "                    {[timeLabel, day.label, severity",
+  "to": "                    {[day.label, severity"
+ },
+ "agenda-what-pressing-a-day-does-is-not-said": {
+  "file": "packages/web/src/pages/diary/components/BoardAgenda.tsx",
+  "from": "aria-describedby={`${moreId}-day-${String(day.startMs)}`}\n",
+  "to": "\n"
+ },
+ "week-for-whom-a-booking-is-goes-unsaid": {
+  "file": "packages/web/src/pages/diary/components/BoardOverview.tsx",
+  "from": "                    {[client, guests, continuation",
+  "to": "                    {[guests, continuation"
+ },
+ "slip-what-pressing-the-date-does-is-not-said": {
+  "file": "packages/web/src/pages/diary/components/BoardPanels.tsx",
+  "from": "      aria-describedby={moreId}\n",
+  "to": ""
+ },
+ "setup-the-bar-says-no-number": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "aria-valuenow={disabled ? undefined : done}",
+  "to": "aria-valuenow={undefined}"
+ },
+ "phases-the-event-s-page-skips-a-level": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "<ClientEventPhases data={data} headingLevel={2} />",
+  "to": "<ClientEventPhases data={data} />"
+ },
+ "rooms-the-rail-cannot-be-reached-with-the-keyboard": {
+  "file": "packages/web/src/pages/RoomsHomePage.tsx",
+  "from": "tabIndex={0} role=\"group\" aria-labelledby=\"rooms-rail-title\"",
+  "to": "role=\"group\" aria-labelledby=\"rooms-rail-title\""
+ },
+ "small-take-off-is-called-something-else": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardBuilding.tsx",
+  "from": "aria-label={`Take off ${name}`}",
+  "to": "aria-label={`Take ${name} off`}"
+ },
+ "small-use-that-is-called-something-else": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "`Use that, what the note says for",
+  "to": "`Use what the note says for"
+ },
+ "small-move-down-is-called-something-else": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "`Move down ${p.filename}`",
+  "to": "`Move ${p.filename} down`"
+ }
+}

@@ -852,3 +852,34 @@ describe("RoomsHomePage", () => {
     expect(links).toContain("/fresh");
   });
 });
+
+describe("the rooms rail", () => {
+  // It scrolls sideways where the rooms outrun the window; a keyboard has to
+  // be able to stop on it for the arrow keys to scroll it.
+  it("is one stop for the keyboard, named by its own heading", () => {
+    mount();
+    const rail = screen.getByRole("group", { name: "More rooms" });
+    expect(rail.classList.contains("rooms__track")).toBe(true);
+    expect(rail.tabIndex).toBe(0);
+    // Said once: the section around it carries no second name.
+    expect(screen.queryByRole("region", { name: "More rooms" })).toBeNull();
+  });
+});
+
+describe("the wedding rates", () => {
+  // Each rate is a term with its price, in a group of its own: what the rule
+  // engine asks of a definition list, and how a screen reader reads it. The
+  // season's years are the heading that names the list.
+  it("are lists of terms with their prices, each list named by its years", () => {
+    mount();
+    const lists = [...document.querySelectorAll(".fr-rates dl")];
+    expect(lists.length).toBeGreaterThan(0);
+    for (const list of lists) {
+      expect([...list.children].map((child) => child.tagName)).toEqual([...list.children].map(() => "DIV"));
+      expect(document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent).toMatch(/\d{4}/u);
+      for (const rate of list.querySelectorAll(".fr-rate")) {
+        expect([...rate.children].map((child) => child.tagName)).toEqual(["DT", "DD"]);
+      }
+    }
+  });
+});

@@ -2,8 +2,9 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from "
 import { occasionLabel } from "@omnitwin/types";
 import type { PipelineOpportunity } from "../../../api/crm.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
-import { eventDateLong, eventDateParts, eventLead } from "../enquiries/enquiry-desk-format.js";
-import { dealStageWords, dueIsPressing, dueWords, groupByDue, isClosed } from "./pipeline-desk-format.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { eventDateParts, eventLead, spokenEventDate } from "../enquiries/enquiry-desk-format.js";
+import { dueIsPressing, dueWords, groupByDue, isClosed } from "./pipeline-desk-format.js";
 import { DealStageChip } from "./PipelineStages.js";
 
 // ---------------------------------------------------------------------------
@@ -32,10 +33,11 @@ const MOVE_KEYS: Readonly<Record<string, (index: number, last: number) => number
 
 /** "Grand Hall wedding · Ailsa Henderson · 160 guests · £18,400" as its parts. */
 export function dealDetails(deal: PipelineOpportunity): string[] {
+  const guests = statedGuestCount(deal.guestCount);
   return [
     deal.contactName,
     occasionLabel(deal.eventType),
-    deal.guestCount === null ? null : `${deal.guestCount.toLocaleString("en-GB")} ${deal.guestCount === 1 ? "guest" : "guests"}`,
+    guests === null ? null : `${guests.toLocaleString("en-GB")} ${guests === 1 ? "guest" : "guests"}`,
     deal.estimatedValueMinor > 0 ? formatMinorAsCurrency(deal.estimatedValueMinor, deal.currency).replace(/\.00$/u, "") : null,
   ].filter((part): part is string => part !== null);
 }
@@ -99,13 +101,6 @@ function DealRow({ deal, selected, tabbable, nowMs, year, onOpen, onFocus }: Dea
   const details = dealDetails(deal);
   const due = dueWords(deal, nowMs);
   const pressing = dueIsPressing(deal, nowMs);
-  const label = [
-    deal.title,
-    dealStageWords(deal.stage),
-    date === null ? "no event date yet" : `event ${eventDateLong(deal.preferredDate) ?? date.full}${passed ? ", date has passed" : ""}`,
-    ...details,
-    isClosed(deal.stage) ? due : `${due.charAt(0).toLowerCase()}${due.slice(1)}: ${deal.nextAction}`,
-  ].join(", ");
 
   return (
     <button
@@ -115,32 +110,36 @@ function DealRow({ deal, selected, tabbable, nowMs, year, onOpen, onFocus }: Dea
       data-deal-id={deal.id}
       data-testid={`opportunity-${deal.id}`}
       aria-current={selected ? "true" : undefined}
-      aria-label={label}
       tabIndex={tabbable ? 0 : -1}
       onClick={() => { onOpen(deal); }}
       onFocus={() => { onFocus(deal.id); }}
     >
+      {/* Named by what a person would say to pick it out, in this order: the
+          deal, its facts and worth, its stage and when its step is due, then
+          the event's whole date and what the step is. The date tile and the
+          step's line, both said at the end, are for the eye alone. */}
       {date === null ? (
-        <span className="enq-date enq-date--open" aria-hidden="true">
+        <span className="enq-date enq-date--open" aria-hidden="true" data-unspoken>
           <span className="enq-date__weekday">Date</span>
           <span className="enq-date__day">TBC</span>
         </span>
       ) : (
-        <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true">
+        <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true" data-unspoken>
           <span className="enq-date__weekday">{date.weekday}</span>
           <span className="enq-date__day">{date.day}</span>
           <span className="enq-date__month">{date.month}{Number(date.year) === year ? "" : ` ’${date.year.slice(2)}`}</span>
         </span>
       )}
-      <span className="enq-row__main" aria-hidden="true">
+      <span className="enq-row__main">
         <span className="enq-row__title">{deal.title}</span>
-        <span className="enq-row__meta">{details.join(" · ")}</span>
-        {!isClosed(deal.stage) && <span className="pl-row__next">{deal.nextAction}</span>}
+        {" "}<span className="enq-row__meta">{details.join(" · ")}</span>
+        {!isClosed(deal.stage) && <span className="pl-row__next" aria-hidden="true" data-unspoken>{deal.nextAction}</span>}
       </span>
-      <span className="enq-row__side" aria-hidden="true">
-        <DealStageChip stage={deal.stage} />
-        <span className={`enq-row__age${pressing ? " pl-row__due" : ""}`}>{due}</span>
+      <span className="enq-row__side">
+        {" "}<DealStageChip stage={deal.stage} />
+        {" "}<span className={`enq-row__age${pressing ? " pl-row__due" : ""}`}>{due}</span>
       </span>
+      <span className="vv-sr-only">, {spokenEventDate(deal.preferredDate, nowMs)}{isClosed(deal.stage) ? "" : `, next: ${deal.nextAction}`}</span>
     </button>
   );
 }

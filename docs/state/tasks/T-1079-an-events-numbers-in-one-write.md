@@ -55,9 +55,10 @@ the guest count, which is the expected number, and neither shows nor changes the
 
 ## Open
 
-- No page asks for the three numbers yet. The desks and the event's own page come next, saying before a Save what will follow and
-  who will be asked.
-- No price, sheet or handoff pack reads the guaranteed or the set-for number yet. A quote is worked from the enquiry's number and a
-  proposal from the deal's, else the enquiry's, so both follow the expected number from now on. The event sheet and the handoff
-  pack go on printing the layout's own count, which a new number does not change. Each reads its own of the three next.
+- The desks and the event's own page ask for the three numbers, and change them, since
+  [T-1081](T-1081-guest-numbers-changed-where-they-are-read.md).
+- Proposals go by the number guaranteed since [T-1085](T-1085-a-price-goes-by-the-number-guaranteed.md). A quote on an enquiry is
+  still worked from the number expected.
+- No sheet or handoff pack reads the guaranteed or the set-for number yet: both go on printing the layout's own count, which a new
+  number does not change.
 - Each department's own acknowledgement, and a day by which the client has to say.
