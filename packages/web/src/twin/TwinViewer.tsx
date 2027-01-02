@@ -1617,12 +1617,10 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     return url.toString();
   }, [mode, walk.currentId]);
 
-  // The Usher, as one function rather than two copies. The minimap and the
-  // quick-action rail must behave identically — a room reached by naming it
-  // should glide exactly as a room reached by pointing at it — and the fallback
-  // ladder below is subtle enough that two hand-maintained versions would drift.
-  // The decision itself is planUsherRide (travel-route.ts), pure and tested on
-  // its own: a pick during a glide rides on from where that glide lands.
+  // The Usher: a room picked in the Rooms panel is reached along the real
+  // corridors, not by a jump. The decision is planUsherRide (travel-route.ts),
+  // pure and tested on its own: a pick during a glide rides on from where that
+  // glide lands.
   const usherTo = useCallback(
     (id: string): void => {
       const plan = planUsherRide(
@@ -1764,7 +1762,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
               }}
             />
             <TravelControls
-              enabled
               hopping={hopping}
               currentNode={currentNode}
               neighbors={walk.neighbors}

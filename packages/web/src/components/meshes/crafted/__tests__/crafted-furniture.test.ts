@@ -20,7 +20,7 @@ import { craftedMaterial } from "../crafted-materials.js";
 import { instantiateCraftedModel, mergeCraftedParts } from "../crafted-model.js";
 import { clearCraftedGeometryCache, createCraftedFurniture } from "../crafted-registry.js";
 import { casterGeometry } from "../crafted-shadow.js";
-import { damaskFigure, damaskFigureField } from "../crafted-textures.js";
+import { damaskFigure, damaskFigureField } from "../crafted-texture-recipes.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 function assetFor(slug: string): CanonicalAsset {
@@ -331,12 +331,12 @@ describe("crafted furniture", () => {
     const model = build(slug);
     try {
       const seen = meshesOf(model.object).filter((mesh) => !isCaster(mesh)).flatMap(materialsOf);
-      const looks = (): (readonly [string | null, number, boolean])[] => seen.map((material) => [
-        "color" in material && material.color instanceof Color ? material.color.getHexString() : null, material.opacity, material.transparent,
+      const looks = (): (readonly [string | null, number, boolean, boolean])[] => seen.map((material) => [
+        "color" in material && material.color instanceof Color ? material.color.getHexString() : null, material.opacity, material.transparent, material.depthWrite,
       ]);
       const before = looks();
       model.setAppearance(0.5, "#33cc66");
-      expect(looks()).toEqual(before.map(([, opacity]) => ["33cc66", opacity / 2, true]));
+      expect(looks()).toEqual(before.map(([, opacity]) => ["33cc66", opacity / 2, true, false]));
       model.setAppearance(1);
       expect(looks()).toEqual(before);
     } finally {

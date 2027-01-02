@@ -2,7 +2,7 @@ import { findUnsupportedProposalClaim } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
 import { allQuickActionCopy } from "../quick-actions-copy.js";
 import { allRoomDossierCopy } from "../room-dossier-copy.js";
-import { lookUpRoom, ROOM_DISPLAY_NAMES, VERIFIED_ROOM_NODES } from "../twin-rooms.js";
+import { lookUpRoom, VERIFIED_ROOM_NODES } from "../twin-rooms.js";
 
 // -----------------------------------------------------------------------------
 // The claim guard, applied to the shell panels.
@@ -31,17 +31,6 @@ describe("shell copy passes the claim guard", () => {
   it("finds no unsupported certainty claim in the room dossier", () => {
     for (const line of allRoomDossierCopy()) {
       expect(findUnsupportedProposalClaim(line)).toBeNull();
-    }
-  });
-
-  // A sweep list that drifts from what the component renders is worse than no
-  // sweep: it reports green over copy nobody checked. This pins the list to the
-  // only thing that can vary — the room names — so a sixth room added to
-  // twin-rooms cannot silently ship an unswept label.
-  it("sweeps a walk label for every room the rail can name", () => {
-    const swept = allQuickActionCopy();
-    for (const name of Object.values(ROOM_DISPLAY_NAMES)) {
-      expect(swept.some((line) => line.includes(name))).toBe(true);
     }
   });
 

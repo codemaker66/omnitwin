@@ -1,0 +1,25 @@
+{
+ "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+ "files": {
+  "packages/web/src/twin/TwinViewer.tsx": "then-TwinViewer.txt",
+  "packages/web/src/twin/__tests__/DollhouseStage.test.tsx": null,
+  "packages/web/src/twin/__tests__/dollhouse-cutaway.test.ts": null,
+  "packages/web/src/twin/__tests__/dollhouse-peel.test.ts": null,
+  "packages/web/src/twin/__tests__/dollhouse-shell.test.ts": null,
+  "packages/web/src/twin/dollhouse-cutaway.ts": null,
+  "packages/web/src/twin/dollhouse-peel.ts": null,
+  "packages/web/src/twin/dollhouse-shell.ts": "then-dollhouse-shell.txt",
+  "packages/web/src/twin/shell/QuickActions.tsx": null,
+  "packages/web/src/twin/shell/RoomSelector.tsx": null,
+  "packages/web/src/twin/shell/__tests__/QuickActions.test.tsx": null,
+  "packages/web/src/twin/shell/__tests__/RoomSelector.test.tsx": null,
+  "packages/web/src/twin/shell/__tests__/shell-copy-claims.test.ts": null,
+  "packages/web/src/twin/shell/quick-actions-copy.ts": null,
+  "packages/web/src/twin/shell/quick-actions.css": null,
+  "packages/web/src/twin/shell/room-selector-copy.ts": null,
+  "packages/web/src/twin/tour/TourControls.tsx": null,
+  "packages/web/src/twin/tour/__tests__/TourControls.test.tsx": "then-TourControls-test.txt",
+  "packages/web/src/twin/tour/__tests__/tour-model.test.ts": "then-tour-model-test.txt",
+  "packages/web/src/twin/tour/tour-model.ts": "then-tour-model.txt"
+ }
+}

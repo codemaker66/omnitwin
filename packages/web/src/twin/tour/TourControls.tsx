@@ -10,7 +10,6 @@ import {
 import type { TwinNavEdge } from "@omnitwin/types";
 import { prefersReducedMotion } from "../reduced-motion.js";
 import { ROOM_DISPLAY_NAMES } from "../shell/twin-rooms.js";
-import { HOP_SPRING } from "../useTwinWalk.js";
 import {
   TOUR_ENDED_NOTE,
   TOUR_GROUP_LABEL,
@@ -27,7 +26,6 @@ import {
 } from "./tour-copy.js";
 import {
   advanceStop,
-  hopDurationMs,
   resolveTourLeg,
   retreatStop,
   tourDurationMs,
@@ -268,17 +266,15 @@ export function TourControls({
   const stop: TourStop | undefined = tour.stops[index];
   const arrived = !travelling && stop !== undefined && currentNodeId === stop.nodeId;
 
-  const hopMs = useMemo(() => hopDurationMs(HOP_SPRING.stiffness, HOP_SPRING.damping), []);
-
   // Only ever read before the first play, so the Dijkstra runs happen while the
   // visitor is standing still, never during a walk.
   const lengthMinutes = useMemo(() => {
     if (started || total === 0) {
       return 0;
     }
-    const ms = tourDurationMs(tour, currentNodeId, edges, { hopMs, instant: reduceMotion });
+    const ms = tourDurationMs(tour, currentNodeId, edges, { instant: reduceMotion });
     return Math.max(1, Math.round(ms / 60_000));
-  }, [started, total, tour, currentNodeId, edges, hopMs, reduceMotion]);
+  }, [started, total, tour, currentNodeId, edges, reduceMotion]);
 
   /** Move the tour to a stop. Starting the tour IS going to a stop, so every
    *  entry point — play, next, previous, a marker — funnels through here. */

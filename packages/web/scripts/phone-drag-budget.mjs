@@ -334,7 +334,6 @@ try {
     if ((message.type() === "error" || message.type() === "warning") && result.console.length < 40) result.console.push(`${message.type()}: ${message.text().slice(0, 220)}`);
   });
   await stub(page);
-  await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
   if (KEEP_CODE_ALL) await page.addInitScript(() => { window.__budgetKeepAll = true; });
   await page.addInitScript(instrument);
   // "What are you planning?" is asked over an empty floor and would take the finger: this device is told not to ask.

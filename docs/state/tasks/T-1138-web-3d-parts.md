@@ -1,6 +1,6 @@
 # T-1138: code of the web app's 3D parts that nothing uses
 
-- Status: In review. The first request, together with T-1142 and the last part of T-1139, is live (#878, live since 29 December 2026, 18:49 UTC). What the reading named beside it follows in two more; their section stands at the end.
+- Status: In review. The first request, together with T-1142 and the last part of T-1139, is live (#878, live since 29 December 2026, 18:49 UTC). Of the two that follow it, the first is live as well (#912, live since 1 January 2027, 15:33 UTC) and this is the second; their section stands at the end.
 - Impact: 1. Effort: small. Dependencies: none. No change to what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026. The owner said yes on 28 December to taking out what it proved is not needed, in small
   steps, with the site looking and working the same.
@@ -106,7 +106,7 @@ To see a file again: `git show 0e673c0af27c005383ecb3abd6c4ff4eaa21e67b:<path>`.
 
 ## The next part: what the reading named beside the first 81 places
 
-- Status: In review, in two pull requests: the first adds this section, the second goes on from it.
+- Status: In review, in two pull requests: the first is live, the second is this one.
 - Impact: 1. Effort: medium. Dependencies: the first part, T-1142 and T-1143, which changed the same files. No migration, no setting.
 - What the site shows or does stays the same.
 
@@ -272,7 +272,62 @@ Two checks come. The picture that goes with a guest's plan is made of the scene 
 - The runner counts 270 cases before and 262 after in the eight test files it changes. Four of the eight that go asked functions that go with them; the other four
   gave the argument as "true".
 
+### One commit of T-1139 that travels with the second request: 832 lines net
+
+It belongs to the step that took out pages, helpers and stores of the web app. Twelve of its files lie in a folder of the 3D code or import three or React Three, so the
+rule asks for the check on a real graphics card, and it comes with this change. 22 files, 861 lines out and 29 in.
+
+| What went | Lines out, about | Why |
+| --- | --- | --- |
+| a door from the showroom to the planner (`compose-link.ts`), with its test | 512 | no page opened it; only its own test asked it |
+| the store of the old catalogue drawer | 107 | no screen could open it, so the camera and the command deck asked a value that was always "closed"; the furniture panel keeps its own state |
+| helpers on the window of two development pages | 65 | no script, browser test or note calls them |
+| the camera's edge scrolling, and 17 of 20 names that `CameraRig.tsx` handed on | 42 | nothing called it; three names stay for a page that another change works on |
+| banners and notes about code that has gone, in the camera and the selection | 43 | comments; two that say why something is done stay |
+| the selection box's two corners in screen points | 26 | stored and not read: the box is drawn from its two points on the floor, and the pieces in it are chosen from the pointer's places, which the selection keeps itself |
+| a flag beside the browser's own menu in the selection | 12 | both of its answers ended the function in the same way |
+| two scene cases on how a room arrives | 27 | the room hook's own cases ask both; one break in the hook turned two of them red |
+| two camera settings that repeat the library's defaults, a waiting frame round a model that does not make it wait, a device class set by hand | 20 | the case that read the two settings now asks that nothing switches them off; no setting offers the device class |
+
+- The runner counts 191 cases before and 164 after in the nine test files; 15 of the 27 stood in the file that went whole.
+- Small breaks in the code that stays, one at a time: the two floor points of the selection box, Enter in the catalogue and the room's arrival each turned a case red.
+  One went unnoticed, before as well as after: no case asks that a right click keeps the browser's own menu away from the plan.
+- `docs/engineering/surveyed-rooms.md` names the helpers of the development page that are left.
+
+### The last small findings of the web app, the part that draws: 226 lines net, in 45 files
+
+It belongs to T-1139's last part and travels with this change, because 30 of its files draw with three.js or belong to those that do. 340 lines go and 114 come back.
+
+| What goes | Why nobody sees it |
+| --- | --- |
+| The scan decoders could be called off by a signal | The one caller, their worker, never gave one. A scan is called off by ending its worker, and a case holds that |
+| The tour's way to read its address under a router of a kind that the app does not have | The app has one router. Six test files of the tour name another kind, and there the rendered address is read, as before when the history did not say |
+| The number beside the ink's own opacity | It was written with the material's in one line and read once; a new room has a new material, which begins at 0 |
+| The dispose of a geometry that never reached a card | It is made and dropped in the decoder's worker, where there is no renderer to listen |
+| The gilt of the cut hall as a setting of three looks | The same colour in all three |
+| Functions that only called another: a piece's scale, the changed pieces of a shared layout, a colour, a turn of a chair's back, the root of an island | The other one is called |
+| A function that copied the ornaments' materials field by field, to leave out empty ones | None is ever empty: every material is written out in place |
+| Values with one reader or none: an argument for a scan's address that was thrown away, a size of the density patches for when there is no replay, a second name of the cutaway's planes, two names of one limit, a line of words from before the viewer | Each caller was read |
+| Options of the room's set-up show for a second direction | There is one direction, and it gives what the type now asks for |
+| Five cases that looked for words in the source of the lazy pages and of the packing, and one on the height of a panel that nobody draws | The lazy pages' own test runs them; the packing's other cases ask for the packages' names more strictly, and the check of the built site asks for the files themselves |
+
+- 93 small faults were put into the code that stays beside the cuts of this part and of the one before, one at a time, and the test files beside it were run against each; 65 turned a test red. The other 28 were noticed by no case of those files, before the cut or after it. For two of them, in the scale of a piece, a case that reads the source from the disk still counts the calls.
+- Two living notes say how it is now: the one on native splats and the one on the tour's address.
+- The list of everything the tour can say has had a test of its own since T-1179, with an example for each function. The example of the line from before the viewer goes
+  with the line: 47 cases before, 46 after. The counts of cases further up were made before that test was there.
+- Left in, because it touches what is drawn or guards it: the drawn floor's buffer, the check of a tile that a worker hands over, the frame in which the cloth takes its place, the
+  planes of a cut, and what turns the scan's axes into the room's.
+
 ### Checked
+
+On GitHub's machines, on one tree with every finished step of the clear-up, these commits among them:
+
+- The whole suite of the web app: 24,589 cases in 1,258 files pass, 46 skip themselves there.
+- `scripts/check.sh`: the lint of what changed, the types, and the tests that the changes touch.
+- The lint and the types of every package, and the browser cases: 435 pass, 54 skip themselves there.
+- Everything runs again in the pull request's own CI, and with it the check on a real graphics card.
+
+The second request, commits 5 to 10:
 
 On GitHub's machines, on one tree with every finished step of the clear-up, these commits among them:
 

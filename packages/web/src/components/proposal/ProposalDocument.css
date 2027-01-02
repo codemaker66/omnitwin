@@ -153,7 +153,7 @@
 .pd-thread__who strong { color: var(--reg-text-1); font-weight: 600; }
 .pd-thread__body { margin: 0; color: var(--reg-text-1); font: 400 17px / 1.5 var(--house-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* Fields on ivory. */
+/* Fields, on ivory and on forest: the register gives the colours. */
 .pd-field { display: grid; gap: 6px; color: var(--reg-text-2); font-size: 14px; }
 .pd-field input, .pd-field textarea {
   box-sizing: border-box;
@@ -208,8 +208,6 @@
 .pd-decision__consequence { margin: 10px 0 0; color: var(--reg-text-2); font-size: 14px; line-height: 1.5; }
 .pd-decision__step { display: grid; gap: 12px; padding: 18px 0; border-top: 1px solid var(--reg-rule); }
 .pd-decision__step:first-of-type { border-top: 0; padding-top: 0; }
-.pd-decision .pd-field { color: var(--reg-text-2); }
-.pd-decision .pd-field input, .pd-decision .pd-field textarea { border-color: var(--reg-edge); background: var(--reg-raised); color: var(--reg-text-1); }
 .pd-decision__error { margin: 0; color: var(--reg-alert); font-size: 14px; line-height: 1.5; }
 .pd-decision__hint { margin: 0; color: var(--reg-text-2); font-size: 14px; line-height: 1.5; }
 .pd-decision__notice { margin: 0; color: var(--reg-text-1); font-size: 15px; line-height: 1.5; }

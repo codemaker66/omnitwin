@@ -1,0 +1,232 @@
+[
+ {
+  "name": "the rail stands there although there is no plan to see",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts",
+   "src/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "  if (onSeeThePlan === undefined) {\n    return null;\n  }\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "  if (chipCount === 0) {\n    return null;\n  }\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the button does nothing",
+  "tests": [
+   "src/twin/shell/__tests__/QuickActions.test.tsx",
+   "src/twin/shell/__tests__/shell-copy-claims.test.ts",
+   "src/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "        onClick={onSeeThePlan}\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/QuickActions.tsx",
+   "from": "      onClick={onClick}\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "the button opens the building model instead of the plan",
+  "tests": [
+   "src/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "                  setMode(\"plan\");\n",
+   "to": "                  setMode(\"dollhouse\");\n"
+  },
+  "then": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "                  setMode(\"plan\");\n",
+   "to": "                  setMode(\"dollhouse\");\n"
+  }
+ },
+ {
+  "name": "the button shows although the capture has no model",
+  "tests": [
+   "src/__tests__/TwinPage.test.tsx",
+   "src/twin/__tests__/TwinViewer.activity.test.tsx",
+   "src/twin/__tests__/TwinViewer.usher.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "            hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");",
+   "to": "            hasMesh || !hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");"
+  },
+  "then": {
+   "file": "src/twin/TwinViewer.tsx",
+   "from": "            hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");",
+   "to": "            hasMesh || !hasMesh\n              ? () => {\n                  setWarmMesh(true);\n                  setMode(\"plan\");"
+  }
+ },
+ {
+  "name": "the place in the picture is never read, so no torn piece goes",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  const uv = geometry.hasAttribute(\"uv\") ? geometry.getAttribute(\"uv\") : null;\n",
+   "to": "  const uv = geometry.hasAttribute(\"uv\") ? null : geometry.getAttribute(\"uv\");\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "  const uv = isAttributeReader(uvCandidate) ? uvCandidate : null;\n",
+   "to": "  const uv = isAttributeReader(uvCandidate) ? null : null;\n"
+  }
+ },
+ {
+  "name": "the height of each corner is written down wrong (torn pieces)",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    points[v * 3 + 1] = y;\n",
+   "to": "    points[v * 3 + 1] = x;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "    points[v * 3 + 1] = y;\n",
+   "to": "    points[v * 3 + 1] = x;\n"
+  }
+ },
+ {
+  "name": "corners that lie on each other are not joined (torn pieces)",
+  "tests": [
+   "src/twin/__tests__/dollhouse-shell.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "      welded[v] = first;\n",
+   "to": "      welded[v] = v;\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-shell.ts",
+   "from": "      welded[v] = first;\n",
+   "to": "      welded[v] = v;\n"
+  }
+ },
+ {
+  "name": "a list of corners is always written in 16 bits, also for a piece of more than 65,535 corners",
+  "tests": [
+   "src/twin/__tests__/dollhouse-peel.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "    geometry.setIndex([...open, ...capped]);\n",
+   "to": "    geometry.setIndex(new (index.constructor as new (list: Uint16Array, size: number) => typeof index)(Uint16Array.from([...open, ...capped]), 1));\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-peel.ts",
+   "from": "  return source instanceof Uint16Array ? new Uint16Array(length) : new Uint32Array(length);\n",
+   "to": "  return new Uint16Array(length);\n"
+  }
+ },
+ {
+  "name": "the two planes change places",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = [...planes];\n",
+   "to": "    cloned.clippingPlanes = [...planes].reverse();\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = clippingPlanes;\n",
+   "to": "    cloned.clippingPlanes = clippingPlanes.reverse();\n"
+  }
+ },
+ {
+  "name": "the material keeps the very list it was handed, not a list of its own",
+  "tests": [
+   "src/twin/__tests__/dollhouse-cutaway.test.ts",
+   "src/twin/__tests__/DollhouseStage.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = [...planes];\n",
+   "to": "    cloned.clippingPlanes = planes as Plane[];\n"
+  },
+  "then": {
+   "file": "src/twin/dollhouse-cutaway.ts",
+   "from": "    cloned.clippingPlanes = clippingPlanes;\n",
+   "to": "    cloned.clippingPlanes = planes as Plane[];\n"
+  }
+ },
+ {
+  "name": "the walk calls itself arrived much earlier and nobody works the 686 ms out again",
+  "tests": [
+   "src/twin/tour/__tests__/tour-model.test.ts",
+   "src/twin/tour/__tests__/TourControls.test.tsx",
+   "src/twin/__tests__/useTwinWalk.test.ts"
+  ],
+  "now": {
+   "file": "src/twin/useTwinWalk.ts",
+   "from": "const HOP_ARRIVE_VALUE = 0.995;",
+   "to": "const HOP_ARRIVE_VALUE = 0.9;"
+  },
+  "then": {
+   "file": "src/twin/useTwinWalk.ts",
+   "from": "const HOP_ARRIVE_VALUE = 0.995;",
+   "to": "const HOP_ARRIVE_VALUE = 0.9;"
+  }
+ },
+ {
+  "name": "the strip on a phone cuts nothing off any more (strong contrast: the focus ring may reach out of it)",
+  "tests": [
+   "src/twin/shell/__tests__/RoomSelector.test.tsx",
+   "src/twin/shell/__tests__/QuickActions.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/shell/quick-actions.css",
+   "from": "    overflow: hidden;\n    padding",
+   "to": "    padding"
+  },
+  "then": {
+   "file": "src/twin/shell/quick-actions.css",
+   "from": "    overflow-x: auto;\n    overflow-y: hidden;\n",
+   "to": ""
+  }
+ },
+ {
+  "name": "in strong contrast the fade stays on the strip",
+  "tests": [
+   "src/twin/shell/__tests__/RoomSelector.test.tsx",
+   "src/twin/shell/__tests__/QuickActions.test.tsx"
+  ],
+  "now": {
+   "file": "src/twin/shell/quick-actions.css",
+   "from": "    -webkit-mask-image: none;\n    mask-image: none;\n",
+   "to": ""
+  },
+  "then": {
+   "file": "src/twin/shell/quick-actions.css",
+   "from": "    -webkit-mask-image: none;\n    mask-image: none;\n",
+   "to": ""
+  }
+ }
+]

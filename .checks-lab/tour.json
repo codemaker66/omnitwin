@@ -1,0 +1,154 @@
+{
+ "tile": "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=",
+ "manifest": {
+  "schema": "twin/0",
+  "venueSlug": "trades-hall",
+  "name": "Trades Hall Glasgow",
+  "capture": {
+   "kind": "matterport-e57",
+   "scanCount": 5
+  },
+  "tier": "ops-grade-2cm",
+  "upAxis": "z",
+  "units": "m",
+  "imagery": "equirect",
+  "faces": [
+   "front",
+   "back",
+   "left",
+   "right",
+   "up",
+   "down"
+  ],
+  "lods": [
+   512,
+   4096,
+   8192
+  ],
+  "generatedAt": "2026-07-02T12:00:00.000Z",
+  "nodes": [
+   {
+    "id": "scan_028",
+    "index": 0,
+    "pose": {
+     "q": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "t": [
+      5,
+      0,
+      1.5
+     ]
+    },
+    "floor": 0,
+    "roomSlug": null
+   },
+   {
+    "id": "scan_046",
+    "index": 1,
+    "pose": {
+     "q": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "t": [
+      9,
+      0,
+      1.5
+     ]
+    },
+    "floor": 0,
+    "roomSlug": null
+   },
+   {
+    "id": "scan_058",
+    "index": 2,
+    "pose": {
+     "q": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "t": [
+      5,
+      -3.5,
+      1.5
+     ]
+    },
+    "floor": 0,
+    "roomSlug": null
+   },
+   {
+    "id": "scan_105",
+    "index": 3,
+    "pose": {
+     "q": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "t": [
+      0,
+      -3.5,
+      -2
+     ]
+    },
+    "floor": -1,
+    "roomSlug": null
+   },
+   {
+    "id": "scan_126",
+    "index": 4,
+    "pose": {
+     "q": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "t": [
+      3,
+      -3.5,
+      -2
+     ]
+    },
+    "floor": -1,
+    "roomSlug": null
+   }
+  ],
+  "edges": [
+   {
+    "a": "scan_028",
+    "b": "scan_046",
+    "distanceM": 4
+   },
+   {
+    "a": "scan_028",
+    "b": "scan_058",
+    "distanceM": 3.5
+   },
+   {
+    "a": "scan_058",
+    "b": "scan_105",
+    "distanceM": 5
+   },
+   {
+    "a": "scan_105",
+    "b": "scan_126",
+    "distanceM": 3
+   }
+  ],
+  "mesh": {
+   "path": "mesh/dollhouse.glb",
+   "bytes": 7158232,
+   "sourceName": "trades-hall-web.glb"
+  }
+ }
+}

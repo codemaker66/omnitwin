@@ -1,0 +1,100 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "states",
+     "dir": ".",
+     "run": "LAB_MINUTES=16 bash .checks-lab/states.sh rows-tour.json tour"
+    },
+    {
+     "name": "small",
+     "dir": ".",
+     "run": "bash .checks-lab/small.sh"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": [
+      {
+       "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+       "paths": [
+        "packages/web/src/twin/dollhouse-cutaway.ts",
+        "packages/web/src/twin/dollhouse-peel.ts",
+        "packages/web/src/twin/shell/quick-actions-copy.ts",
+        "packages/web/src/twin/shell/quick-actions.css",
+        "packages/web/src/twin/shell/QuickActions.tsx",
+        "packages/web/src/twin/shell/room-selector-copy.ts",
+        "packages/web/src/twin/shell/RoomSelector.tsx",
+        "packages/web/src/twin/tour/TourControls.tsx"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/twin/TwinViewer.tsx": "then-TwinViewer.txt",
+        "packages/web/src/twin/dollhouse-shell.ts": "then-dollhouse-shell.txt",
+        "packages/web/src/twin/tour/tour-model.ts": "then-tour-model.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "hud",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh hud"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "site-after",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh after"
+    },
+    {
+     "name": "site-before",
+     "dir": ".",
+     "run": "bash .checks-lab/build.sh before",
+     "old": [
+      {
+       "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+       "paths": [
+        "packages/web/src/twin/dollhouse-cutaway.ts",
+        "packages/web/src/twin/dollhouse-peel.ts",
+        "packages/web/src/twin/shell/quick-actions-copy.ts",
+        "packages/web/src/twin/shell/quick-actions.css",
+        "packages/web/src/twin/shell/QuickActions.tsx",
+        "packages/web/src/twin/shell/room-selector-copy.ts",
+        "packages/web/src/twin/shell/RoomSelector.tsx",
+        "packages/web/src/twin/tour/TourControls.tsx"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/twin/TwinViewer.tsx": "then-TwinViewer.txt",
+        "packages/web/src/twin/dollhouse-shell.ts": "then-dollhouse-shell.txt",
+        "packages/web/src/twin/tour/tour-model.ts": "then-tour-model.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "model",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh model"
+    }
+   ]
+  }
+ }
+}

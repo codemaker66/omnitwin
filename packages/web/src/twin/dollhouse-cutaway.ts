@@ -222,33 +222,9 @@ export function cloneSceneWithCutawayPlanes(
       return existing;
     }
     const cloned = material.clone();
-    const clippingPlanes = [...(cloned.clippingPlanes ?? [])];
-    const inheritedPlaneCount = clippingPlanes.length;
-    const replacedInheritedPlanes = new Set<number>();
-    for (const plane of planes) {
-      if (clippingPlanes.includes(plane)) {
-        continue;
-      }
-      const equalInheritedIndex = clippingPlanes.findIndex(
-        (existing, index) =>
-          index < inheritedPlaneCount &&
-          !replacedInheritedPlanes.has(index) &&
-          existing.equals(plane),
-      );
-      if (equalInheritedIndex !== -1) {
-        // Material.clone() clones its existing Plane values. Replace an equal
-        // clone with the supplied live plane so per-frame mutations reach the
-        // shader instead of leaving a frozen snapshot behind.
-        clippingPlanes[equalInheritedIndex] = plane;
-        replacedInheritedPlanes.add(equalInheritedIndex);
-      } else {
-        // Distinct supplied planes may intentionally begin with equal inert
-        // coefficients. Preserve both live identities so they can diverge on
-        // the first frame (for example, the vertical and floor cutaways).
-        clippingPlanes.push(plane);
-      }
-    }
-    cloned.clippingPlanes = clippingPlanes;
+    // The live planes themselves, not copies: what moves them each frame has to
+    // reach the shader.
+    cloned.clippingPlanes = [...planes];
     clones.set(material, cloned);
     return cloned;
   };

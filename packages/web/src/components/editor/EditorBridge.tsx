@@ -58,11 +58,6 @@ import { composeWithOverlay, isRemotePlacementKey, type RemoteOverlay } from "..
 // ---------------------------------------------------------------------------
 
 /**
- * Convert an EditorObject (from backend) to a PlacedItem (for the R3F scene).
- * The assetDefinitionId from the backend maps to catalogueItemId in the local
- * catalogue. For V1 we use the same string IDs.
- */
-/**
  * Convert a local `EditorObject` (store state) to a `PlacedItem` (scene state).
  *
  * The placement system is the R3F scene's source of truth — it owns

@@ -81,7 +81,7 @@ async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> 
   }, { seedRole: role, venueId: VENUE_ID });
 }
 
-function notificationFixture(readAt: string | null = null): Notification {
+function notificationFixture(): Notification {
   return {
     id: NOTIFICATION_ID,
     changeId: CHANGE_ID,
@@ -94,7 +94,7 @@ function notificationFixture(readAt: string | null = null): Notification {
     severity: "attention",
     actionPath: `/ops/events/${EVENT_ID}`,
     createdAt: NOW,
-    readAt,
+    readAt: null,
   };
 }
 
@@ -245,10 +245,6 @@ async function mockDashboardRoutes(page: Page): Promise<void> {
     });
   });
   await page.route(`${API}/notifications**`, (route) => {
-    if (route.request().method() === "PATCH") {
-      void route.fulfill({ json: { data: notificationFixture(NOW) } });
-      return;
-    }
     // The shell's nav chip reads /notifications/unread-count, as the API serves it.
     if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
       void route.fulfill({ json: { data: { unread: 1 } } });
@@ -294,12 +290,6 @@ async function mockProposalRoutes(page: Page): Promise<void> {
   await page.route(`${API}/proposal-share/${PROPOSAL_TOKEN}`, (route) => {
     void route.fulfill({ json: { data: publicProposalFixture() } });
   });
-  await page.route(`${API}/proposal-share/${PROPOSAL_TOKEN}/comment`, (route) => {
-    void route.fulfill({ json: { data: { kind: "comment", authorName: "Client", body: "Please adjust timing.", createdAt: NOW } } });
-  });
-  await page.route(`${API}/proposal-share/${PROPOSAL_TOKEN}/approve`, (route) => {
-    void route.fulfill({ json: { data: { status: "accepted" } } });
-  });
 }
 
 async function mockProposalUnavailableRoutes(page: Page): Promise<void> {
@@ -311,21 +301,6 @@ async function mockProposalUnavailableRoutes(page: Page): Promise<void> {
 async function mockSupplierRoutes(page: Page): Promise<void> {
   await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}`, (route) => {
     void route.fulfill({ json: { data: supplierPackFixture() } });
-  });
-  await page.route(`${API}/supplier-share/${SUPPLIER_TOKEN}/acknowledge`, (route) => {
-    void route.fulfill({
-      json: {
-        data: {
-          id: "00000000-0000-4000-8000-000000004060",
-          supplierShareId: "00000000-0000-4000-8000-000000004061",
-          status: "acknowledged",
-          acknowledgedByName: "Supplier Contact",
-          acknowledgedByEmail: "supplier@example.test",
-          note: null,
-          createdAt: NOW,
-        },
-      },
-    });
   });
 }
 

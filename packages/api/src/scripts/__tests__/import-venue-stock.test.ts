@@ -13,7 +13,6 @@ vi.mock("../../services/venue-inventory.js", async (original) => ({
 const {
   EquipmentIntakeSchema,
   SOURCE_TO_CATALOGUE_SLUG,
-  applyStockImport,
   deterministicUuid,
   importStock,
   parseCliOptions,
@@ -245,7 +244,7 @@ describe("writePlan", () => {
   });
 });
 
-describe("applyStockImport reporting", () => {
+describe("importStock reporting", () => {
   const chair = getCanonicalAssetBySlug("chiavari-chair");
   const table = getCanonicalAssetBySlug("round-table-6ft");
 
@@ -266,50 +265,19 @@ describe("applyStockImport reporting", () => {
 
   const keeper = () => Promise.resolve({ userId: ACTOR, role: "admin", venueId: VENUE } as const);
 
-  it("asks who is importing before every item, and stops at one they may no longer record", async () => {
-    writeVenueInventory.mockReset();
-    writeVenueInventory.mockResolvedValue(receipt(1));
-    const asked = vi.fn(keeper).mockImplementationOnce(keeper).mockRejectedValueOnce(new Error("cannot change its stock"));
-    const seen: string[] = [];
-    await expect(applyStockImport({} as never, asked, twoItemPlan(), (outcome) => { seen.push(outcome.catalogueSlug); }))
-      .rejects.toThrow("cannot change its stock");
-    expect(seen).toEqual([chair?.slug]);
-    expect(writeVenueInventory).toHaveBeenCalledTimes(1);
-  });
-
-  it("reports each receipt as it lands, not once at the end", async () => {
-    writeVenueInventory.mockReset();
-    writeVenueInventory.mockResolvedValueOnce(receipt(1)).mockResolvedValueOnce(receipt(1));
-    const seen: string[] = [];
-    const outcomes = await applyStockImport({} as never,
-      keeper, twoItemPlan(),
-      (outcome) => { seen.push(outcome.catalogueSlug); });
-    expect(outcomes).toHaveLength(2);
-    expect(seen).toEqual([chair?.slug, table?.slug]);
-  });
-
   // The realistic Friday failure: item two already has a hand-recorded count,
   // so it conflicts. The first receipt is written and must not be lost.
   it("has already reported the earlier receipts when a later item throws", async () => {
+    const said: string[] = [];
+    let saidBeforeTheSecond: readonly string[] = [];
     writeVenueInventory.mockReset();
-    writeVenueInventory
-      .mockResolvedValueOnce(receipt(1))
-      .mockRejectedValueOnce(new Error("INVENTORY_REVISION_CONFLICT"));
-    const seen: string[] = [];
-    await expect(applyStockImport({} as never,
-      keeper, twoItemPlan(),
-      (outcome) => { seen.push(outcome.catalogueSlug); })).rejects.toThrow(/REVISION_CONFLICT/u);
-    expect(seen).toEqual([chair?.slug]);
-  });
-
-  it("marks a replayed receipt as a replay rather than a fresh count", async () => {
-    writeVenueInventory.mockReset();
-    writeVenueInventory.mockResolvedValueOnce(receipt(3, true)).mockResolvedValueOnce(receipt(1));
-    const replays: boolean[] = [];
-    await applyStockImport({} as never,
-      keeper, twoItemPlan(),
-      (outcome) => { replays.push(outcome.replayed); });
-    expect(replays).toEqual([true, false]);
+    writeVenueInventory.mockResolvedValueOnce(receipt(1)).mockImplementationOnce(() => {
+      saidBeforeTheSecond = [...said];
+      return Promise.reject(new Error("INVENTORY_REVISION_CONFLICT"));
+    });
+    await expect(importStock({} as never, keeper, twoItemPlan(), "br-123", (line) => { said.push(line.trim()); }))
+      .rejects.toThrow(/REVISION_CONFLICT/u);
+    expect(saidBeforeTheSecond).toEqual([`[1/2] recorded ${chair?.slug ?? ""} at revision 1`]);
   });
 
   // A write and its receipt are one transaction, and an answer that never came
@@ -339,6 +307,8 @@ describe("applyStockImport reporting", () => {
     await expect(importStock({} as never, () => (remaining.shift() ?? barred)(), twoItemPlan(), "br-123", (line) => { said.push(line); }))
       .rejects.toThrow();
     expect(said.at(-1)?.trim()).toBe(words);
+    // Nothing is sent for an item whose account was refused.
+    expect(writeVenueInventory).toHaveBeenCalledTimes(answers.length);
   });
 
   it("says each receipt as it lands, and what the whole import recorded", async () => {

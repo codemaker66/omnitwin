@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   deriveRoomCamera,
-  roomAlignmentIsConfident,
   roomSplatBundle,
   roomSplatServedBytes,
   roomSplatServedSplats,
@@ -210,18 +209,14 @@ describe("deriveRoomCamera", () => {
   });
 });
 
-describe("roomAlignmentIsConfident", () => {
+describe("alignmentConfidence", () => {
   it("reports the rooms whose captures measured cleanly", () => {
-    expect(roomAlignmentIsConfident("reception-room")).toBe(true);
-    expect(roomAlignmentIsConfident("deacon-conveners-room")).toBe(true);
+    expect(roomSplatBundle("reception-room")?.alignmentConfidence).toBe("confident");
+    expect(roomSplatBundle("deacon-conveners-room")?.alignmentConfidence).toBe("confident");
   });
 
   it("withholds confidence from whole-floor captures pending review", () => {
-    expect(roomAlignmentIsConfident("robert-adam-room")).toBe(false);
-  });
-
-  it("is not confident about a room it has never heard of", () => {
-    expect(roomAlignmentIsConfident("no-such-room")).toBe(false);
+    expect(roomSplatBundle("robert-adam-room")?.alignmentConfidence).toBe("review");
   });
 });
 

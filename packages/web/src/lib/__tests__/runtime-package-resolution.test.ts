@@ -5,7 +5,7 @@ import {
   type AssetEvidenceStatus,
   type RuntimePackage,
 } from "@omnitwin/types";
-import { roomAlignmentIsConfident, roomSplatBundle } from "../../data/room-splat-bundles.js";
+import { roomSplatBundle } from "../../data/room-splat-bundles.js";
 import {
   decideRuntimeAsset,
   evidenceStatusLabel,
@@ -140,14 +140,14 @@ describe("runtimeRoomTargetFromSearchParams", () => {
 
 describe("decideRuntimeAsset", () => {
   it("carries only served staged environment sources and keeps registered env filenames ordinary", () => {
-    const staged = decideRuntimeAsset(null, null, { room: "grand-hall", allowStagedCapture: true });
+    const staged = decideRuntimeAsset(null, { room: "grand-hall", allowStagedCapture: true });
     expect(staged.source).toBe("staged");
     expect(staged.environmentUrls).toEqual(["/splats/trades-hall/grand-hall/env.sog"]);
     expect(staged.splatUrls).toHaveLength(12);
     expect(staged.splatUrls.filter((url) => !staged.environmentUrls.includes(url))).toHaveLength(11);
 
     const url = "https://assets.example/grand-hall/env.sog";
-    const registered = decideRuntimeAsset(null, makePackage({ assetUrl: url, assetFileName: "env.sog", assetFileExt: ".sog" }), {
+    const registered = decideRuntimeAsset(makePackage({ assetUrl: url, assetFileName: "env.sog", assetFileExt: ".sog" }), {
       room: "grand-hall", allowStagedCapture: true,
     });
     expect(registered.source).toBe("package");
@@ -156,21 +156,12 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("has no environment sources when capture is unavailable or staging is not enabled", () => {
-    expect(decideRuntimeAsset(null, null, { room: "grand-hall" }).environmentUrls).toEqual([]);
-    expect(decideRuntimeAsset(null, makePackage({ assetRuntimeStatus: "rejected" })).environmentUrls).toEqual([]);
-  });
-
-  it("ignores manual URLs and uses registered packages only", () => {
-    const decision = decideRuntimeAsset("https://manual.example/scene.ply", makePackage());
-    expect(decision.source).toBe("package");
-    expect(decision.splatUrl).toBe("https://assets.example/robert-adam-room/scene.ply");
-    expect(decision.splatUrls).toEqual(["https://assets.example/robert-adam-room/scene.ply"]);
-    expect(decision.isProceduralFallback).toBe(false);
-    expect(decision.evidenceStatus).toBe("machine_checked");
+    expect(decideRuntimeAsset(null, { room: "grand-hall" }).environmentUrls).toEqual([]);
+    expect(decideRuntimeAsset(makePackage({ assetRuntimeStatus: "rejected" })).environmentUrls).toEqual([]);
   });
 
   it("renders the usable registered package", () => {
-    const decision = decideRuntimeAsset(null, makePackage({ evidenceStatus: "human_reviewed" }));
+    const decision = decideRuntimeAsset(makePackage({ evidenceStatus: "human_reviewed" }));
     expect(decision.source).toBe("package");
     expect(decision.splatUrl).toBe("https://assets.example/robert-adam-room/scene.ply");
     expect(decision.splatUrls).toEqual(["https://assets.example/robert-adam-room/scene.ply"]);
@@ -179,7 +170,7 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("allows a registered SOG runtime package for XGRIDS output", () => {
-    const decision = decideRuntimeAsset(null, makePackage({
+    const decision = decideRuntimeAsset(makePackage({
       assetUrl: "https://assets.example/reception-room/data/3dgs/0_1_0.sog",
     }));
     expect(decision.source).toBe("package");
@@ -188,7 +179,7 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("prefers a validated SOG chunk set over the primary visual URL", () => {
-    const decision = decideRuntimeAsset(null, {
+    const decision = decideRuntimeAsset({
       ...makePackage({
         assetUrl: "https://assets.example/reception-room/data/3dgs/0_1_0.sog",
       }),
@@ -207,7 +198,7 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("uses the registered Reception Room SPZ visual chunks with unverified copy", () => {
-    const decision = decideRuntimeAsset(null, {
+    const decision = decideRuntimeAsset({
       ...makePackage({
         assetUrl: "https://assets.example/reception-room/lcc2-result-spz/data/3dgs/0_0.spz",
         evidenceStatus: "unverified",
@@ -233,7 +224,7 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("falls back when no runtime package exists", () => {
-    const decision = decideRuntimeAsset(null, null);
+    const decision = decideRuntimeAsset(null);
     expect(decision.source).toBe("none");
     expect(decision.splatUrl).toBeNull();
     expect(decision.splatUrls).toEqual([]);
@@ -242,24 +233,24 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("falls back when a package exists but object storage URL is unresolved", () => {
-    const decision = decideRuntimeAsset(null, makePackage({ assetUrl: null }));
+    const decision = decideRuntimeAsset(makePackage({ assetUrl: null }));
     expect(decision.source).toBe("none");
     expect(decision.splatUrl).toBeNull();
   });
 
   it("falls back for staged packages and staged primary assets", () => {
-    expect(decideRuntimeAsset(null, makePackage({ runtimeStatus: "draft" })).source).toBe("none");
-    expect(decideRuntimeAsset(null, makePackage({ assetRuntimeStatus: "staged" })).source).toBe("none");
+    expect(decideRuntimeAsset(makePackage({ runtimeStatus: "draft" })).source).toBe("none");
+    expect(decideRuntimeAsset(makePackage({ assetRuntimeStatus: "staged" })).source).toBe("none");
   });
 
   it("does not treat fixture/demo URLs as package runtime assets", () => {
-    const decision = decideRuntimeAsset(null, makePackage({
+    const decision = decideRuntimeAsset(makePackage({
       assetUrl: "https://assets.example/dev/splat-fixture/scene.ply",
     }));
     expect(decision.source).toBe("none");
     expect(decision.splatUrl).toBeNull();
 
-    const demoDecision = decideRuntimeAsset(null, makePackage({
+    const demoDecision = decideRuntimeAsset(makePackage({
       assetUrl: "https://assets.example/dev/demo/scene.ply",
     }));
     expect(demoDecision.source).toBe("none");
@@ -267,7 +258,7 @@ describe("decideRuntimeAsset", () => {
   });
 
   it("does not treat non-splat primary assets as package runtime assets", () => {
-    const decision = decideRuntimeAsset(null, makePackage({
+    const decision = decideRuntimeAsset(makePackage({
       assetKind: "mesh",
       assetUrl: "https://assets.example/mesh.glb",
     }));
@@ -286,23 +277,23 @@ describe("evidenceStatusLabel", () => {
 
 describe("plannerRuntimeChipLabel", () => {
   it("uses the atelier fallback copy when no captured layer resolves", () => {
-    expect(plannerRuntimeChipLabel(decideRuntimeAsset(null, null))).toBe(
+    expect(plannerRuntimeChipLabel(decideRuntimeAsset(null))).toBe(
       "Captured visual layer not yet available — planning on reviewed geometry",
     );
   });
 
   it("uses the atelier fallback copy when a package exists but is unusable", () => {
-    const staged = decideRuntimeAsset(null, makePackage({ assetRuntimeStatus: "staged" }));
+    const staged = decideRuntimeAsset(makePackage({ assetRuntimeStatus: "staged" }));
     expect(plannerRuntimeChipLabel(staged)).toBe(
       "Captured visual layer not yet available — planning on reviewed geometry",
     );
   });
 
   it("surfaces the package evidence state when a captured layer is mounted", () => {
-    const unverified = decideRuntimeAsset(null, makePackage({ evidenceStatus: "unverified" }));
+    const unverified = decideRuntimeAsset(makePackage({ evidenceStatus: "unverified" }));
     expect(plannerRuntimeChipLabel(unverified)).toBe("Runtime asset loaded, not yet verified/signed.");
 
-    const reviewed = decideRuntimeAsset(null, makePackage({ evidenceStatus: "human_reviewed" }));
+    const reviewed = decideRuntimeAsset(makePackage({ evidenceStatus: "human_reviewed" }));
     expect(plannerRuntimeChipLabel(reviewed)).toBe("Runtime asset loaded, human reviewed.");
   });
 });
@@ -342,7 +333,7 @@ describe("runtimeAssetViewTransformForRoom", () => {
   it("does not claim a reviewed alignment for a whole-floor capture", () => {
     // Robert Adam is a building scan in which the room is only a part, so the
     // derived frame must not read as confirmed.
-    expect(roomAlignmentIsConfident("robert-adam-room")).toBe(false);
+    expect(roomSplatBundle("robert-adam-room")?.alignmentConfidence).toBe("review");
   });
 });
 

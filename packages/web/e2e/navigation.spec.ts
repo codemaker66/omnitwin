@@ -8,10 +8,6 @@ import { devices, test, expect, type Page } from "@playwright/test";
 //
 // Verifies that routes load correctly and key UI elements are present.
 // These tests don't require authentication.
-//
-// Note: "/" redirects to "/editor" which shows SpacePicker (no canvas).
-// Tests that need the 3D editor navigate to /editor/:configId with a
-// mocked config-load response so the Canvas mounts.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";

@@ -15,10 +15,8 @@ vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.sub
 const { FreshEnquiry, eventDateRefusal, guestCountFrom } = await import("../FreshEnquiry.js");
 const {
   FRESH_ENQUIRY_CRAFT_PREFIX,
-  FRESH_ENQUIRY_DATE_AFTER_LAST,
   FRESH_ENQUIRY_DATE_BEFORE_TODAY,
   FRESH_ENQUIRY_DATE_LABEL,
-  FRESH_ENQUIRY_DATE_NOT_A_DATE,
   FRESH_ENQUIRY_EMAIL_INVALID,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
   FRESH_ENQUIRY_SENDING,
@@ -1160,14 +1158,6 @@ describe("FreshEnquiry — a date from today", () => {
     expect(described?.textContent, "the reason beside the field").toBe(reason);
     expect(screen.getByRole("alert").textContent, "the reason said once, at Send").toBe(reason);
   }
-
-  it("names its three refusals apart, each in the owner's words", () => {
-    expect([FRESH_ENQUIRY_DATE_BEFORE_TODAY, FRESH_ENQUIRY_DATE_AFTER_LAST, FRESH_ENQUIRY_DATE_NOT_A_DATE]).toEqual([
-      "Choose a date from today onwards.",
-      "Choose a year with four digits.",
-      "Choose a date from the calendar.",
-    ]);
-  });
 
   it("holds Send for a date before the guest's own today, and takes focus to the date with the reason", () => {
     // 22:30 on 30 April in California, 05:30 on 1 May in UTC.

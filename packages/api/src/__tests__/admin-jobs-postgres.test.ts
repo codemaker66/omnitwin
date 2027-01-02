@@ -9,7 +9,7 @@ import type { Database } from "../db/client.js";
 import { validateEnv } from "../env.js";
 import { adminJobsRoutes } from "../routes/admin-jobs.js";
 import { recordingJobAlerts } from "../services/jobs/alerts.js";
-import { buildJobRegistry, defineJobKind, ManualRetryRefused, type JobLogger } from "../services/jobs/kinds.js";
+import { buildJobRegistry, defineJobKind, ManualRetryRefused, type JobLogger, type JobTransaction, type ManualRetryAsk } from "../services/jobs/kinds.js";
 import { buildJobKinds } from "../services/jobs/runtime.js";
 import { JobRetryPreparationError, retryDeadJob } from "../services/jobs/store.js";
 import { installJobWorker } from "../services/jobs/wake.js";
@@ -45,31 +45,29 @@ const venueKind = defineJobKind({
   handler: (): Promise<void> => Promise.resolve(),
 });
 
-/** Its preparation records itself in the tests-only table, inside the retry's transaction. */
-const preparedKind = defineJobKind({
-  kind: "test.prepared",
+/** A kind of the platform's own that is about nothing but its preparation for Try again. */
+const retryKind = (
+  kind: string,
+  onManualRetry: (tx: JobTransaction, payload: { readonly nonce: string }, asked: ManualRetryAsk) => Promise<void>,
+) => defineJobKind({
+  kind,
   version: 1,
   scope: "platform",
   timeoutMs: 1000,
   payload: z.object({ nonce: z.string() }).strict(),
   handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx, payload) => {
-    await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, 'prepared')`);
-  },
+  onManualRetry,
+});
+
+/** Its preparation records itself in the tests-only table, inside the retry's transaction. */
+const preparedKind = retryKind("test.prepared", async (tx, payload) => {
+  await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, 'prepared')`);
 });
 
 /** Its preparation writes, then throws: the write must go with the rest of the retry. */
-const failingKind = defineJobKind({
-  kind: "test.prep-fails",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx, payload) => {
-    await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, 'prepared')`);
-    throw new Error("The preparation failed");
-  },
+const failingKind = retryKind("test.prep-fails", async (tx, payload) => {
+  await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, 'prepared')`);
+  throw new Error("The preparation failed");
 });
 
 const PREPARATION_FAILED = {
@@ -80,107 +78,43 @@ const NOT_FOUND = { error: "There is no such job.", code: "JOB_NOT_FOUND" };
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** Its preparation fails in the kind's own parse of a stored payload, as a changed shape would. */
-const zodFailingKind = defineJobKind({
-  kind: "test.prep-zod",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: (_tx, payload) => {
-    z.number().parse(payload.nonce);
-    return Promise.resolve();
-  },
+const zodFailingKind = retryKind("test.prep-zod", (_tx, payload) => {
+  z.number().parse(payload.nonce);
+  return Promise.resolve();
 });
 
 /** Its preparation fails with a message that holds an address and a query parameter. */
-const addressFailingKind = defineJobKind({
-  kind: "test.prep-address",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: () => Promise.reject(new Error("could not write to someone@example.org?token=abc")),
-});
+const addressFailingKind = retryKind("test.prep-address", () => Promise.reject(new Error("could not write to someone@example.org?token=abc")));
 
 /** Its preparation records what the person confirmed, exactly as it was given it. */
-const askedKind = defineJobKind({
-  kind: "test.prep-asked",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx, payload, asked) => {
-    await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, ${JSON.stringify(asked)})`);
-  },
+const askedKind = retryKind("test.prep-asked", async (tx, payload, asked) => {
+  await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, ${JSON.stringify(asked)})`);
 });
 
 /** Its preparation writes, then refuses in its own words unless the person confirmed a second send. */
-const refusingKind = defineJobKind({
-  kind: "test.prep-refuses",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx, payload, asked) => {
-    await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, 'prepared')`);
-    if (!asked.confirmedSecondSend) throw new ManualRetryRefused("TEST_REFUSED", "Not like this.");
-  },
+const refusingKind = retryKind("test.prep-refuses", async (tx, payload, asked) => {
+  await tx.execute(sql`INSERT INTO job_test_effects (key, server) VALUES (${payload.nonce}, 'prepared')`);
+  if (!asked.confirmedSecondSend) throw new ManualRetryRefused("TEST_REFUSED", "Not like this.");
 });
 
 /** Its preparation updates a tests-only row, which a test holds from another connection. */
-const lockingKind = defineJobKind({
-  kind: "test.prep-locks",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx, payload) => {
-    await tx.execute(sql`UPDATE job_test_effects SET server = 'prepared' WHERE key = ${payload.nonce}`);
-  },
+const lockingKind = retryKind("test.prep-locks", async (tx, payload) => {
+  await tx.execute(sql`UPDATE job_test_effects SET server = 'prepared' WHERE key = ${payload.nonce}`);
 });
 
 /** Its preparation runs one statement past the server's limit, which it lowers for its own transaction. */
-const slowKind = defineJobKind({
-  kind: "test.prep-slow",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx) => {
-    await tx.execute(sql`SELECT set_config('statement_timeout', '50', true)`);
-    await tx.execute(sql`SELECT pg_sleep(1)`);
-  },
+const slowKind = retryKind("test.prep-slow", async (tx) => {
+  await tx.execute(sql`SELECT set_config('statement_timeout', '50', true)`);
+  await tx.execute(sql`SELECT pg_sleep(1)`);
 });
 
 /** Its preparation's own statement fails: it reads a table that is not there. */
-const missingTableKind = defineJobKind({
-  kind: "test.prep-missing-table",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: async (tx, payload) => {
-    await tx.execute(sql`SELECT 1 FROM a_table_that_is_not_there WHERE note = ${payload.nonce}`);
-  },
+const missingTableKind = retryKind("test.prep-missing-table", async (tx, payload) => {
+  await tx.execute(sql`SELECT 1 FROM a_table_that_is_not_there WHERE note = ${payload.nonce}`);
 });
 
 /** It refuses in words that hold an address. */
-const addressRefusingKind = defineJobKind({
-  kind: "test.prep-refuses-address",
-  version: 1,
-  scope: "platform",
-  timeoutMs: 1000,
-  payload: z.object({ nonce: z.string() }).strict(),
-  handler: (): Promise<void> => Promise.resolve(),
-  onManualRetry: () => Promise.reject(new ManualRetryRefused("TEST_REFUSED", "Not like this: someone@example.org asked first.")),
-});
+const addressRefusingKind = retryKind("test.prep-refuses-address", () => Promise.reject(new ManualRetryRefused("TEST_REFUSED", "Not like this: someone@example.org asked first.")));
 
 const JOB_BUSY = {
   error: "The server could not finish this in time, so nothing was changed. If the job is still listed in a moment, do it again.",

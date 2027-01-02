@@ -81,7 +81,7 @@ export const TWIN_ROOMS_FOOTNOTE = ROOM_TRUTH_PROVENANCE;
 /**
  * Every user-visible string this panel can render, for the copy-claim sweep.
  *
- * ENUMERATED, not sampled — the QuickActions principle. Because the room set is
+ * ENUMERATED, not sampled. Because the room set is
  * the frozen join and the comparison lines are composed from it, the full set of
  * renderable phrases is finite and knowable here, so the sweep covers the panel
  * exactly instead of covering one example and trusting the rest. That makes this

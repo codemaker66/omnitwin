@@ -6,7 +6,6 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  type Object3D,
 } from "three";
 import {
   DOLLHOUSE_SHELL_PRUNE,
@@ -218,18 +217,6 @@ describe("pruneDollhouseShell", () => {
     expect(second.islands.removed).toBe(0);
     expect(second.trianglesBefore).toBe(20);
     expect(second.trianglesAfter).toBe(20);
-  });
-
-  it("skips rather than throws when the root cannot supply world matrices", () => {
-    // What drei hands back in a test environment, and what crashed this module
-    // once: an object shaped like a scene with none of Object3D's methods on it.
-    const notAScene: Partial<Object3D> = { name: "stub" };
-
-    const report = pruneDollhouseShell(notAScene as Object3D);
-
-    expect(report.meshes).toBe(0);
-    expect(report.trianglesAfter).toBe(0);
-    expect(report.islands.removed).toBe(0);
   });
 });
 
