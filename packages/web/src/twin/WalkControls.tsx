@@ -147,12 +147,8 @@ const FOV_SETTLE_EPSILON = 0.01;
  * dragging right pulls the scene right so the camera yaws left (+yaw in
  * three's YXZ order); dragging down tilts the view up (+pitch).
  */
-export function dragToYawPitch(
-  dx: number,
-  dy: number,
-  sensitivity: number = LOOK_SENSITIVITY,
-): { dYaw: number; dPitch: number } {
-  return { dYaw: dx * sensitivity, dPitch: dy * sensitivity };
+export function dragToYawPitch(dx: number, dy: number): { dYaw: number; dPitch: number } {
+  return { dYaw: dx * LOOK_SENSITIVITY, dPitch: dy * LOOK_SENSITIVITY };
 }
 
 /** Clamp a pitch to ±85° in radians. */

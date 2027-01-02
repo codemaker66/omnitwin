@@ -23,7 +23,7 @@ import { dayTile, minutesInWeek, personFacts, personMeta, shiftDate, weekDatesTo
 // ---------------------------------------------------------------------------
 
 export interface RotaWeekActions {
-  readonly onOpenShift: ((shift: RotaShift, trigger: HTMLElement) => void) | null;
+  readonly onOpenShift: (shift: RotaShift, trigger: HTMLElement) => void;
   readonly onAdd: ((personId: string | null, date: string, trigger: HTMLElement) => void) | null;
   readonly onOpenPerson: ((personId: string, trigger: HTMLElement) => void) | null;
 }

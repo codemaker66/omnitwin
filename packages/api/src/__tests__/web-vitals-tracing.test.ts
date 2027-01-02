@@ -1,11 +1,10 @@
-import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { gunzipSync } from "node:zlib";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDbConnection, type DatabaseConnection } from "../db/client.js";
 import { initSentry } from "../observability/sentry.js";
 import { publicWebVitalsRoutes } from "../routes/public-web-vitals.js";
+import { itemsIn, openIngest, type Ingest } from "./helpers/sentry-ingest.js";
 
 // ---------------------------------------------------------------------------
 // API tracing leaves the page-speed reports out: a trace would carry the
@@ -19,19 +18,8 @@ import { publicWebVitalsRoutes } from "../routes/public-web-vitals.js";
 // with Do Not Track is answered before anything is held.
 // ---------------------------------------------------------------------------
 
-/** The transaction names in one envelope (newline-delimited JSON: the
- *  envelope's header, then each item's header and payload). */
-function transactionsIn(envelope: string): string[] {
-  const lines = envelope.split("\n").filter((line) => line.trim() !== "");
-  const names: string[] = [];
-  for (let index = 1; index + 1 < lines.length; index += 2) {
-    const header = JSON.parse(lines[index] ?? "{}") as { type?: unknown };
-    if (header.type !== "transaction") continue;
-    const payload = JSON.parse(lines[index + 1] ?? "{}") as { transaction?: unknown };
-    if (typeof payload.transaction === "string") names.push(payload.transaction);
-  }
-  return names;
-}
+/** The transaction names in one envelope. */
+const transactionsIn = (envelope: string): string[] => itemsIn<{ readonly transaction?: string }>([envelope], "transaction").map(({ event }) => event.transaction ?? "");
 
 describe("API tracing of the page-speed reports (the real SDK, route and server)", () => {
   const savedSwitch = process.env["WEB_VITALS_COLLECTION"];
@@ -39,32 +27,17 @@ describe("API tracing of the page-speed reports (the real SDK, route and server)
   /** Every transaction the SDK built, before its own filters ran: its name,
    *  and its parent span if it continued a trace. */
   const seen: { readonly name: string; readonly parent: unknown }[] = [];
-  let ingest: Server;
+  let ingest: Ingest;
   let connection: DatabaseConnection;
   let server: FastifyInstance;
   let base = "";
   let flush: (timeout: number) => Promise<boolean>;
 
   beforeAll(async () => {
-    ingest = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => { chunks.push(chunk); });
-      request.on("end", () => {
-        const body = Buffer.concat(chunks);
-        envelopes.push((request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8"));
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end("{}");
-      });
-    });
-    await new Promise<void>((resolve) => { ingest.listen(0, "127.0.0.1", resolve); });
-    const { port } = ingest.address() as AddressInfo;
-
-    // The SDK's transport honours http_proxy; the stand-in ingest is local.
-    vi.stubEnv("http_proxy", "");
-    vi.stubEnv("HTTP_PROXY", "");
+    ingest = await openIngest(envelopes);
     process.env["WEB_VITALS_COLLECTION"] = "on";
     // As index.ts: Sentry before Fastify, so its instrumentation sees the server.
-    await initSentry({ SENTRY_DSN: `http://public@127.0.0.1:${String(port)}/1`, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
+    await initSentry({ SENTRY_DSN: ingest.dsn, NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 1 });
     const Sentry = await import("@sentry/node");
     flush = Sentry.flush;
     Sentry.getClient()?.on("preprocessEvent", (event) => {
@@ -91,7 +64,7 @@ describe("API tracing of the page-speed reports (the real SDK, route and server)
     else process.env["WEB_VITALS_COLLECTION"] = savedSwitch;
     await server?.close();
     await connection?.close();
-    await new Promise<void>((resolve) => { ingest?.close(() => { resolve(); }); });
+    await ingest?.close();
   });
 
   it("names the route's transaction by its pattern and sends it nowhere, while the route beside it is sent", async () => {

@@ -69,7 +69,6 @@
 
 /* Seat shortfall: one action, what it will do, then what it did. */
 .seat-fix { display: grid; gap: 8px; }
-.seat-fix__statement { margin: 0; color: var(--house-text-1); font-size: 14.5px; font-weight: 600; line-height: 1.4; }
 .seat-fix__action { min-height: 44px; }
 .seat-fix__detail { margin: 0; color: var(--house-text-2); font-size: 13px; line-height: 1.45; }
 .seat-fix__done { margin: 0; color: var(--house-text-1); font-size: 14px; font-weight: 600; line-height: 1.4; }

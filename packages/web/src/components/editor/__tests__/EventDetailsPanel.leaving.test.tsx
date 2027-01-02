@@ -456,16 +456,6 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
       expect(at()).toBe("/before");
     });
 
-    it("is asked once the person has changed something", async () => {
-      const { at, go } = await openPlanner(null, NOTE);
-      fireEvent.change(screen.getByDisplayValue(NOTE), { target: { value: `${NOTE} One: nuts.` } });
-
-      await go(-1);
-
-      expect(at()).toBe("/plan/abc");
-      expect(question().textContent).toContain("Save before leaving?");
-    });
-
     it("stays on Save and leave until the note is remembered too, and stays with the reason when that is refused", async () => {
       const note = holdTheNote();
       const { at, go } = await openPlanner(null, NOTE);

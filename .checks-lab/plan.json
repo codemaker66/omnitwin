@@ -1,0 +1,110 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "check-sh",
+          "dir": ".",
+          "run": "bash .checks-lab/check-sh.sh"
+        },
+        {
+          "name": "every-type",
+          "dir": ".",
+          "run": "pnpm -r --no-bail typecheck"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "browser-1-to-4",
+          "dir": ".",
+          "run": "bash .checks-lab/browser-shards.sh 1 2 3 4"
+        },
+        {
+          "name": "workflow-scripts",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-tools.sh workflow-scripts"
+        },
+        {
+          "name": "review-pages",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-tools.sh review-pages"
+        },
+        {
+          "name": "lint-everything",
+          "dir": ".",
+          "run": "node .github/scripts/lint-in-parts.mjs"
+        },
+        {
+          "name": "web-tests-1-and-2",
+          "dir": ".",
+          "run": "bash .checks-lab/web-shards.sh 1 2"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-5-to-8",
+          "dir": ".",
+          "run": "bash .checks-lab/browser-shards.sh 5 6 7 8"
+        },
+        {
+          "name": "python-suites",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-tools.sh python"
+        },
+        {
+          "name": "packages-suites",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-tools.sh packages"
+        },
+        {
+          "name": "built-site",
+          "dir": ".",
+          "run": "bash .checks-lab/built-site.sh"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "api-tests-1-of-3",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-api.sh 1"
+        },
+        {
+          "name": "api-tests-2-of-3",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-api.sh 2"
+        },
+        {
+          "name": "api-tests-3-of-3",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-api.sh 3"
+        },
+        {
+          "name": "database-gates",
+          "dir": ".",
+          "run": "bash .checks-lab/ci-gates.sh"
+        },
+        {
+          "name": "foundry-suite",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/reconstruction-foundry run test"
+        },
+        {
+          "name": "small-app",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm --filter @omnitwin/reconstruction-foundry-cli build && node .checks-lab/small-app.mjs /tmp/small-app-source && node .checks-lab/other-commands.mjs"
+        },
+        {
+          "name": "web-tests-3-and-4",
+          "dir": ".",
+          "run": "bash .checks-lab/web-shards.sh 3 4"
+        }
+      ]
+    }
+  }
+}

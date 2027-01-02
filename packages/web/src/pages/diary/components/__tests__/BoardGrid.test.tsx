@@ -62,10 +62,10 @@ function dragOf(handlersFor: BoardDrag["handlersFor"], ghost: Ghost | null, acti
     : {
         phase: "dragging",
         ghost,
-        context: { blockId: activeBlockId, title: activeBlockId, mode: "pointer", originSpaceId: ROOM_A,
+        context: { blockId: activeBlockId, title: activeBlockId, originSpaceId: ROOM_A,
           originStartMs: ghost.startMs, originEndMs: ghost.endMs, isInk: false },
       };
-  return { state, ghost, activeBlockId, confirming: false, announcement: "", handlersFor, confirmDrop: noop, cancel: noop, liftedBlockId: null };
+  return { state, ghost, activeBlockId, announcement: "", handlersFor, confirmDrop: noop, cancel: noop, liftedBlockId: null };
 }
 
 function ghostAt(spaceId: string, startsAt: string, hours: number): Ghost {

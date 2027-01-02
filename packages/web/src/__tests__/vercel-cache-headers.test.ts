@@ -84,9 +84,9 @@ function publicFiles(directory = join(root, "public")): string[] {
 }
 
 describe("vercel.json static caching", () => {
-  it("caches versioned furniture models and hash-named voice clips immutably", () => {
-    expect(cacheControl("/models/furniture/bar-counter/v1/model.glb")).toEqual([IMMUTABLE]);
-    expect(cacheControl("/models/furniture/burgess-turini-18-3/v1/chair.glb")).toEqual([IMMUTABLE]);
+  it("caches versioned furniture pictures and hash-named voice clips immutably", () => {
+    expect(cacheControl("/models/furniture/bar-counter/v1/preview.webp")).toEqual([IMMUTABLE]);
+    expect(cacheControl("/models/furniture/burgess-turini-18-3/crafted-v4/preview.webp")).toEqual([IMMUTABLE]);
     expect(cacheControl("/trades-house-media/voice/00189cf6e65dbab6.mp3")).toEqual([IMMUTABLE]);
     expect(cacheControl("/assets/index-CZlYaL3j.js")).toEqual([IMMUTABLE]);
   });
@@ -118,7 +118,7 @@ describe("vercel.json static caching", () => {
       const values = cacheControl(path);
       expect(values.length, path).toBeLessThanOrEqual(1);
       if (values[0] === IMMUTABLE) {
-        // Supplied models and their previews (v1), crafted previews (crafted-vN), setup cards' pictures (setup-vN).
+        // The supplied models' previews (v1), crafted previews (crafted-vN), setup cards' pictures (setup-vN).
         expect(path, path).toMatch(/^\/(?:models\/furniture\/[^/]+\/(?:crafted-|setup-)?v\d+\/|trades-house-media\/voice\/[0-9a-f]{16}\.mp3$)/u);
       }
     }

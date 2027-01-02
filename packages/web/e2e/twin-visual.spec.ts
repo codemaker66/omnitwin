@@ -1,9 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { TwinManifestSchema, type TwinManifest } from "@omnitwin/types";
-import {
-  TWIN_FIXTURE_MANIFEST_EQUIRECT,
-  TWIN_FIXTURE_TILE_DATA_URI,
-} from "../src/twin/__fixtures__/twin-fixture.js";
+import { TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../src/twin/__fixtures__/twin-fixture.js";
 import { MEASURE_GROUP_LABEL } from "../src/twin/measure/measure-copy.js";
 import { TWIN_QUICK_PLAN_LABEL } from "../src/twin/shell/quick-actions-copy.js";
 import { TWIN_DOSSIER_FOOTNOTE } from "../src/twin/shell/room-dossier-copy.js";
@@ -29,6 +26,7 @@ import {
   TWIN_TOUR_LABEL,
   twinNodeLabel,
 } from "../src/twin/twin-copy.js";
+import { answerTwinBundle } from "./support/twin-bundle.js";
 import { expectedDossierStats, expectedRoomLine, HudTextLedger } from "./support/twin-hud-text.js";
 
 // ---------------------------------------------------------------------------
@@ -117,9 +115,6 @@ test.use({
 // better trade.
 test.describe.configure({ mode: "default" });
 
-const MANIFEST_ROUTE = "**/twin/trades-hall/manifest.json";
-const TILE_ROUTE = "**/twin/trades-hall/tiles/**";
-const MESH_ROUTE = "**/twin/trades-hall/mesh/dollhouse.glb";
 // Every webfont file, wherever it is served from (see the route below).
 const SELF_HOSTED_FONT_ROUTE = /\.woff2?(?:\?|$)/u;
 
@@ -187,31 +182,6 @@ function expectedLevelHeadings(): readonly string[] {
     return offset < 0 ? twinRoomsLevelBelow(-offset) : twinRoomsLevelAbove(offset);
   });
 }
-
-const TILE_BYTES = Buffer.from(
-  TWIN_FIXTURE_TILE_DATA_URI.slice(TWIN_FIXTURE_TILE_DATA_URI.indexOf(",") + 1),
-  "base64",
-);
-
-/** A valid, empty GLB 2.0 scene — dollhouse and plan are offered only for a
- *  mesh-backed bundle, and this is the smallest honest mesh to offer. */
-function minimalGlbBytes(): Buffer {
-  const json = Buffer.from(
-    JSON.stringify({ asset: { version: "2.0" }, scene: 0, scenes: [{}] }),
-    "utf8",
-  );
-  const padding = (4 - (json.byteLength % 4)) % 4;
-  const jsonChunk = Buffer.concat([json, Buffer.alloc(padding, 0x20)]);
-  const header = Buffer.alloc(20);
-  header.writeUInt32LE(0x46546c67, 0);
-  header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(header.byteLength + jsonChunk.byteLength, 8);
-  header.writeUInt32LE(jsonChunk.byteLength, 12);
-  header.writeUInt32LE(0x4e4f534a, 16);
-  return Buffer.concat([header, jsonChunk]);
-}
-
-const MESH_BYTES = minimalGlbBytes();
 
 /**
  * Takes the live GL surface out of the compositor without moving a single HUD
@@ -303,19 +273,7 @@ function collectRuntimeErrors(page: Page): string[] {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.route(MANIFEST_ROUTE, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(TOUR_MANIFEST),
-    }),
-  );
-  await page.route(TILE_ROUTE, (route) =>
-    route.fulfill({ status: 200, contentType: "image/webp", body: TILE_BYTES }),
-  );
-  await page.route(MESH_ROUTE, (route) =>
-    route.fulfill({ status: 200, contentType: "model/gltf-binary", body: MESH_BYTES }),
-  );
+  await answerTwinBundle(page, TOUR_MANIFEST);
   // Hold the webfonts back. When these baselines were taken, index.html and
   // router.tsx pulled Geist / Geist Mono / Inter / Newsreader / Fraunces /
   // Playfair from Google Fonts over the public internet, and that traffic was
