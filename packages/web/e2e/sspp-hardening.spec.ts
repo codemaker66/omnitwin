@@ -6,6 +6,7 @@ import {
   type VenueDashboardAnalytics,
 } from "@omnitwin/types";
 import type { PublicProposalPayload } from "../src/api/proposals.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-12T09:00:00.000Z";
@@ -396,6 +397,14 @@ async function mockEventDayRoutes(page: Page): Promise<{ readonly statusUpdates:
   const statusUpdates: OpsTask["status"][] = [];
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
+  });
+  // Who knows its guest numbers.
+  await page.route(`${API}/events/${EVENT_ID}/numbers-seen`, (route) => {
+    void route.fulfill({ json: { data: nobodyNamed(120) } });
+  });
+  // Who on the client's side can open the event's page: nobody here, as a colleague on the floor reads it.
+  await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+    void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
   });
   await page.route(`${API}/ops-tasks/${TASK_ID}/status`, async (route) => {
     const body = route.request().postDataJSON() as { readonly status?: OpsTask["status"] };

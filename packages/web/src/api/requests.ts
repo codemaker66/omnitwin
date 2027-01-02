@@ -1,11 +1,15 @@
 import { z } from "zod";
 import {
+  EventClientSchema,
   HandoverShiftResultSchema,
+  RequestsWaitingSchema,
   VenueHandlerSchema,
   VenueRequestSchema,
   type CreateVenueRequest,
+  type EventClient,
   type HandoverShiftResult,
   type RequestTransition,
+  type RequestsWaiting,
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
@@ -20,10 +24,31 @@ import { ApiError, api } from "./client.js";
 
 const RequestListSchema = z.array(VenueRequestSchema);
 const HandlerListSchema = z.array(VenueHandlerSchema);
+const ClientListSchema = z.array(EventClientSchema);
+
+/** How many requests at the signed-in person's venue wait for them to answer,
+ *  on any day, and what a client wrote that has waited longest to be opened. */
+export async function readRequestsWaiting(signal?: AbortSignal): Promise<RequestsWaiting> {
+  return api.get("/requests/waiting", RequestsWaitingSchema, signal);
+}
+
+/** One request as it stands, open or finished, with when its booking begins. */
+export async function readVenueRequest(requestId: string, signal?: AbortSignal): Promise<VenueRequest> {
+  return api.get(`/requests/${encodeURIComponent(requestId)}`, VenueRequestSchema, signal);
+}
 
 /** The people a request can be handed to, for the picker on the slab. */
 export async function listVenueHandlers(venueId: string, signal?: AbortSignal): Promise<readonly VenueHandler[]> {
   return api.get(`/venues/${encodeURIComponent(venueId)}/handlers`, HandlerListSchema, signal);
+}
+
+/** The clients whose account is linked to a booking's event, by name: the
+ *  people a request can be written down for. */
+export async function listBookingClients(venueId: string, bookingId: string): Promise<readonly EventClient[]> {
+  return api.get(
+    `/venues/${encodeURIComponent(venueId)}/requests/clients?bookingId=${encodeURIComponent(bookingId)}`,
+    ClientListSchema,
+  );
 }
 
 /** Goal 19 S7: every open request the signed-in person holds, handed to one
