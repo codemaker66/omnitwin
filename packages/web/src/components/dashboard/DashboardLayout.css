@@ -165,9 +165,6 @@
   .dashboard-layout-title { max-width: 24ch; font-size: 0.8rem; }
   .dashboard-layout-venue .vv-activity-status { height: 1.2rem; }
   .dashboard-layout-tools { grid-area: account; align-self: start; gap: 8px; }
-  /* On a phone Find is its magnifier alone, a 44 px target beside the account. */
-  .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
-  .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
   .dashboard-layout-account-button { gap: 7px; min-height: 44px; }
   .dashboard-layout-avatar { width: 36px; height: 36px; flex-basis: 36px; font-size: 0.85rem; }
   /* The phone row carries up to five destinations, the unread chip and More.

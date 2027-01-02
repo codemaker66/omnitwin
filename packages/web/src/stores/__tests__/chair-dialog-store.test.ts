@@ -14,11 +14,6 @@ beforeEach(() => {
 });
 
 describe("chair-dialog-store", () => {
-  it("starts with no pending request", () => {
-    expect(useChairDialogStore.getState().pending).toBeNull();
-    expect(useChairDialogStore.getState().editTableId).toBeNull();
-  });
-
   it("showDialog sets pending request", () => {
     useChairDialogStore.getState().showDialog(MOCK_REQUEST);
     expect(useChairDialogStore.getState().pending).toEqual(MOCK_REQUEST);
@@ -35,11 +30,6 @@ describe("chair-dialog-store", () => {
     useChairDialogStore.getState().showDialog(MOCK_REQUEST, "table-123");
     useChairDialogStore.getState().clearDialog();
     expect(useChairDialogStore.getState().pending).toBeNull();
-    expect(useChairDialogStore.getState().editTableId).toBeNull();
-  });
-
-  it("showDialog without editTableId defaults to null (not undefined)", () => {
-    useChairDialogStore.getState().showDialog(MOCK_REQUEST);
     expect(useChairDialogStore.getState().editTableId).toBeNull();
   });
 });

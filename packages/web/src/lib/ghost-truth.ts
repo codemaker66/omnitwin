@@ -98,10 +98,6 @@ export interface GhostJudgeOptions {
   readonly previous?: GhostState;
 }
 
-interface GhostBody {
-  readonly body: PlacementBody;
-}
-
 /** One way out of one violation: shift the whole set along an axis by a signed amount (render-space). */
 interface Escape {
   readonly axis: "x" | "z";
@@ -124,13 +120,13 @@ function shifted(body: PlacementBody, dx: number, dz: number): PlacementBody {
 }
 
 /** The bodies of the pieces a ghost would set down; dressing rows and unknown pieces have none. */
-function ghostBodies(stamp: readonly PlacedItem[], margin: number): readonly GhostBody[] {
-  const bodies: GhostBody[] = [];
+function ghostBodies(stamp: readonly PlacedItem[], margin: number): readonly PlacementBody[] {
+  const bodies: PlacementBody[] = [];
   for (const piece of stamp) {
     if (!isSceneFurniturePlacement(piece)) continue;
     const item = getCatalogueItem(piece.catalogueItemId);
     if (item === undefined || isTableDressingApplicatorSlug(item.slug)) continue;
-    bodies.push({ body: widenedBody(placementBody(piece.x, piece.z, item, piece.rotationY, piece.y, piece.scale), margin) });
+    bodies.push(widenedBody(placementBody(piece.x, piece.z, item, piece.rotationY, piece.y, piece.scale), margin));
   }
   return bodies;
 }
@@ -161,9 +157,9 @@ function wallViolations(body: PlacementBody, room: PlannerRoomDimensions, out: V
 }
 
 /** Every violation of every body, the set shifted by (dx, dz). */
-function violationsAt(bodies: readonly GhostBody[], world: GhostWorld, excludeIds: ReadonlySet<string>, dx: number, dz: number): readonly Violation[] {
+function violationsAt(bodies: readonly PlacementBody[], world: GhostWorld, excludeIds: ReadonlySet<string>, dx: number, dz: number): readonly Violation[] {
   const found: Violation[] = [];
-  for (const { body: unshifted } of bodies) {
+  for (const unshifted of bodies) {
     const body = shifted(unshifted, dx, dz);
     wallViolations(body, world.room, found);
     for (const hit of world.index.overlapping(body, excludeIds)) {
@@ -179,8 +175,8 @@ function violationsAt(bodies: readonly GhostBody[], world: GhostWorld, excludeId
   return found;
 }
 
-function isClear(bodies: readonly GhostBody[], world: GhostWorld, excludeIds: ReadonlySet<string>, dx: number, dz: number): boolean {
-  for (const { body: unshifted } of bodies) {
+function isClear(bodies: readonly PlacementBody[], world: GhostWorld, excludeIds: ReadonlySet<string>, dx: number, dz: number): boolean {
+  for (const unshifted of bodies) {
     const body = shifted(unshifted, dx, dz);
     const halfW = world.room.width / 2;
     const halfL = world.room.length / 2;
@@ -288,7 +284,7 @@ function shiftKey(dx: number, dz: number): string {
  * neighbour), so the shortest failed shifts are tried again with that new
  * obstacle's own escapes added: one bounded second round.
  */
-function shortestPush(bodies: readonly GhostBody[], world: GhostWorld, excludeIds: ReadonlySet<string>, violations: readonly Violation[]): { readonly dx: number; readonly dz: number; readonly length: number } | null {
+function shortestPush(bodies: readonly PlacementBody[], world: GhostWorld, excludeIds: ReadonlySet<string>, violations: readonly Violation[]): { readonly dx: number; readonly dz: number; readonly length: number } | null {
   const limit = toRenderSpace(GHOST_PUSH_LIMIT_M);
   const first = escapeCandidates(violations, limit);
   for (const candidate of first) {
@@ -330,7 +326,7 @@ function refusal(violations: readonly Violation[], world: GhostWorld, depthAllow
 }
 
 /** The verdict where the set stands, by its real bodies. */
-function judgeAt(bodies: readonly GhostBody[], world: GhostWorld, excludeIds: ReadonlySet<string>): GhostVerdict {
+function judgeAt(bodies: readonly PlacementBody[], world: GhostWorld, excludeIds: ReadonlySet<string>): GhostVerdict {
   if (isClear(bodies, world, excludeIds, 0, 0)) return FITS;
   const violations = violationsAt(bodies, world, excludeIds, 0, 0);
   const push = shortestPush(bodies, world, excludeIds, violations);

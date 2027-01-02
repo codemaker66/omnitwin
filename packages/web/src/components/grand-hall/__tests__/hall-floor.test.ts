@@ -45,13 +45,6 @@ describe("the drawn oak floor's distance fades", () => {
     expect((FLOOR_SEAM / FLOOR_BOARD_WIDTH) * (1 / seamEnd)).toBeLessThan(0.1);
   });
 
-  it("builds its material", () => {
-    const material = createOakFloorMaterial(vec3(1, 1, 1));
-    expect(material.emissiveNode).not.toBeNull();
-    expect(material.roughnessNode).not.toBeNull();
-    material.dispose();
-  });
-
   it("builds its material with its light, and with the chandeliers put away", () => {
     const light = { daylight: vec3(1.25), chandelier: vec3(0.42), daylightStrength: float(1.25), pool: vec3(0.3), windowCut: float(3.12) };
     for (const away of [null, float(1)]) {

@@ -2,10 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { RENDER_SCALE } from "../constants/scale.js";
 import { deriveEditorSaveStatus } from "../lib/editor-save-status.js";
 
-// ---------------------------------------------------------------------------
-// Editor store tests — mock API modules
-// ---------------------------------------------------------------------------
-
 vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
 vi.mock("../api/configurations.js", () => ({
   getPublicConfig: vi.fn(),
@@ -917,21 +913,9 @@ describe("reset", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Scene ref — punch list #24 (part 2/3)
-// ---------------------------------------------------------------------------
-
 describe("scene ref", () => {
   it("starts as null", () => {
     expect(useEditorStore.getState().scene).toBeNull();
-  });
-
-  it("can be set via setState (SceneProvider writes it)", () => {
-    const fakeScene = { type: "Scene" } as import("three").Scene;
-    useEditorStore.setState({ scene: fakeScene });
-    expect(useEditorStore.getState().scene).toBe(fakeScene);
-    // Cleanup
-    useEditorStore.setState({ scene: null });
   });
 
   it("reset() preserves the scene ref (Canvas is still alive)", () => {

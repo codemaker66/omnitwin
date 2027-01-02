@@ -130,7 +130,6 @@ async function openEvening(page: Page): Promise<{ readonly acknowledgements: str
     json(route, { id: VENUE, name: "Trades Hall Glasgow", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null, timezone: "Europe/London", spaces: [] });
   });
   await page.route(`${API}/events/${EVENT}/ops-board`, (route) => { json(route, BOARD); });
-  await page.route(`${API}/events/${EVENT}/change-feed**`, (route) => { json(route, []); });
   await page.route(`${API}/events/${EVENT}/changes-awaiting-acknowledgement`, (route) => { json(route, []); });
   await page.route(`${API}/events/${EVENT}/change-acknowledgements**`, (route) => { json(route, []); });
   await page.route(`${API}/events/${EVENT}/mission`, (route) => { json(route, missionBoard()); });

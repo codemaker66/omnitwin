@@ -1,13 +1,3 @@
-.cockpit-minimap-widget {
-  width: max-content;
-  max-width: 204px;
-}
-
-.cockpit-minimap-widget__body {
-  overflow: hidden;
-  padding: 10px;
-}
-
 .cockpit-minimap-embedded {
   position: static;
   min-width: 0;

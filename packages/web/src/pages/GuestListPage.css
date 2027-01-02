@@ -796,9 +796,7 @@
 
 .gl-paste__box {
   width: 100%;
-  min-height: 180px;
   padding: 12px;
-  line-height: 1.5;
   resize: vertical;
 }
 
