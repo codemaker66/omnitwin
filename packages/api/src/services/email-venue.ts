@@ -55,6 +55,7 @@ export const EMAIL_RECORDS: ReadonlyMap<string, VenueOfRecord> = new Map([
   ["enquiry-rejected", enquiryVenue],
   ["enquiry-acknowledged", enquiryVenue],
   ["enquiry-new", enquiryVenue],
+  ["enquiry-reply", enquiryVenue],
   ["venue-team-invitation", invitationVenue],
   ["hold-reminder", bookingVenue],
   ["request-escalation", requestVenue],

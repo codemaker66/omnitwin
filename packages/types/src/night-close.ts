@@ -226,6 +226,8 @@ export const NightSummarySchema = z.object({
   standing: z.enum(NIGHT_STANDINGS),
   closedAt: IsoInstantSchema.nullable(),
   closedByName: z.string().nullable(),
+  /** Who looked it through, while that look stands. */
+  reviewedByName: z.string().nullable(),
   used: z.number().int(),
   damage: z.number().int(),
   building: z.number().int(),
@@ -235,7 +237,12 @@ export type NightSummary = z.infer<typeof NightSummarySchema>;
 
 export const NIGHTS_PAGE = 30;
 export const NightsQuerySchema = z.object({ before: NightDaySchema.optional() }).strict();
-export const NightsSchema = z.object({ nights: z.array(NightSummarySchema), more: z.boolean() });
+export const NightsSchema = z.object({
+  nights: z.array(NightSummarySchema),
+  more: z.boolean(),
+  /** How many closed nights are still to look through, those not on this page too. */
+  toLookThrough: z.number().int(),
+});
 export type Nights = z.infer<typeof NightsSchema>;
 
 // ---------------------------------------------------------------------------
