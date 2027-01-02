@@ -3,25 +3,28 @@ import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
   ConfigurationReviewStatusSchema,
+  PLAN_DOCUMENT_LIMITS,
   documentFromRows,
   isPlannerEditable,
+  planTableNumber,
   studioFurnishes,
   type ConfigurationReviewStatus,
   type PlanClass,
+  type PlanDecision,
   type PlanReader,
   type PlanRow,
   type PlanViewReason,
   type PlanWithheldSection,
 } from "@omnitwin/types";
 import { planHoldsOpaqueGroup } from "@omnitwin/types/plan-held";
-import { tableNumbering } from "@omnitwin/types/plan-projection";
+import { DINING_TABLE_ASSET_IDS, projectPlanDocument } from "@omnitwin/types/plan-projection";
 import type { Database } from "../db/client.js";
 import { planDocuments } from "../db/plan-schema.js";
 import { configurationClaimSecrets, configurations, placedObjects, spaces, venues } from "../db/schema.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { lockHolds } from "../middleware/require-editable-config.js";
+import { canOverrideReviewLock, lockHolds } from "../middleware/require-editable-config.js";
 import { captureBackgroundError } from "../observability/sentry.js";
-import { canTransition } from "../state-machines/config-review.js";
+import { canTransition, isVenueReviewRole } from "../state-machines/config-review.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageVenue } from "../utils/query.js";
 import { claimSecretMatches, couldBeClaimSecret } from "./configuration-claim-secrets.js";
@@ -123,8 +126,21 @@ export function planSavedAt(plan: Pick<PlanRecord, "planFormat" | "updatedAt" | 
 /** A plan's row as it is read, before its format is judged. */
 type PlanRowRead = Omit<PlanRecord, "planFormat"> & { readonly planFormat: number };
 
-/** `forUpdate` holds the plan's own row to the end of the transaction, and no other table's. */
-async function readPlan(tx: Transaction, ref: PlanRef, options?: { readonly forUpdate: boolean }): Promise<PlanRowRead | undefined> {
+/**
+ * How long a plan's own row is held, to the end of the transaction, and no other table's. `forUpdate`: as whoever writes
+ * the plan holds it. `forGuests`: as whoever writes what is kept beside it does, and not the plan itself
+ * (services/plan-guests.ts). Two of those wait for each other, and for whoever writes, claims or deletes the plan; a row
+ * that only points at the plan is written meanwhile.
+ */
+type PlanHold = { readonly forUpdate: boolean } | { readonly forGuests: boolean };
+
+function lockOf(hold: PlanHold | undefined): "update" | "no key update" | null {
+  if (hold === undefined) return null;
+  if ("forGuests" in hold) return hold.forGuests ? "no key update" : null;
+  return hold.forUpdate ? "update" : null;
+}
+
+async function readPlan(tx: Transaction, ref: PlanRef, hold?: PlanHold): Promise<PlanRowRead | undefined> {
   const named: SQL = "id" in ref ? eq(configurations.id, ref.id) : eq(configurations.shortCode, ref.code);
   // Named columns: the row also holds the plan's picture, hundreds of
   // kilobytes of it, and the event's instructions, which this never answers.
@@ -166,7 +182,8 @@ async function readPlan(tx: Transaction, ref: PlanRef, options?: { readonly forU
     .innerJoin(spaces, eq(spaces.id, configurations.spaceId))
     .where(and(named, isNull(configurations.deletedAt)))
     .limit(1);
-  const [plan] = options?.forUpdate === true ? await found.for("update", { of: configurations }) : await found;
+  const lock = lockOf(hold);
+  const [plan] = lock === null ? await found : await found.for(lock, { of: configurations });
   return plan;
 }
 
@@ -192,7 +209,7 @@ export async function readPieces(tx: Transaction, planId: string): Promise<PlanR
 
 /** Whether the secret presented is the one given to the browser that made this
  *  plan. A plan made before secrets were kept, or claimed since, has none. */
-async function madeThisPlan(tx: Transaction, planId: string, presented: string | null): Promise<boolean> {
+export async function madeThisPlan(tx: Transaction, planId: string, presented: string | null): Promise<boolean> {
   if (!couldBeClaimSecret(presented)) return false;
   const [secret] = await tx.select({ hash: configurationClaimSecrets.secretHash })
     .from(configurationClaimSecrets)
@@ -253,9 +270,9 @@ export function notOpenTo(caller: PlanCaller): Exclude<PlanOpening, { readonly k
  * not have opened the plan is told only that, and never by a failure that the plan is there.
  */
 export async function openPlanFor(
-  tx: Transaction, ref: PlanRef, caller: PlanCaller, options?: { readonly forUpdate: boolean },
+  tx: Transaction, ref: PlanRef, caller: PlanCaller, hold?: PlanHold,
 ): Promise<PlanOpening> {
-  const plan = await readPlan(tx, ref, options);
+  const plan = await readPlan(tx, ref, hold);
   if (plan === undefined) return { kind: "not-found" };
   const reader = await readerOf(tx, plan, caller);
   if (reader === null) return notOpenTo(caller);
@@ -289,9 +306,22 @@ export function canWithdraw(status: ConfigurationReviewStatus, user: JwtUser | n
   return canTransition(status, "withdrawn", reader === "owner" ? "client" : user.role);
 }
 
+/**
+ * Whether this caller may give out links that only show this plan, and see and stop the ones there are: whoever made it
+ * while it is nobody's, its owner, and the venue's team for a plan that is the venue's own. The venue reads a client's
+ * plan and does not hand it on, a hallkeeper reads, and so does a platform administrator. Whoever has a plan only by its
+ * link has nothing to give out.
+ */
+export function canShare(plan: Pick<PlanRecord, "isPublicPreview" | "ownerId">, user: JwtUser | null, reader: PlanReader): boolean {
+  if (reader === "maker") return true;
+  if (user === null || reader === "link") return false;
+  if (plan.ownerId !== null) return plan.ownerId === user.id;
+  return planClass(plan) === "venue" && reader === "venue" && isVenueReviewRole(user.role);
+}
+
 // --- Whether a save would be accepted --------------------------------------
 
-/** The switches (contract 8.5): whether plans are saved and made, which row plans may become document plans, and whether a plan is sent to its venue. */
+/** The switches (contract 8.5): whether plans are saved and made, which row plans may become document plans, whether a plan is sent to its venue, and whether guests are kept with one. */
 export interface PlanSwitches {
   readonly saveRoute: "closed" | "open";
   readonly adoption: "closed" | "named" | "open";
@@ -299,10 +329,12 @@ export interface PlanSwitches {
   readonly adoptionPlanIds: ReadonlySet<string>;
   /** Its own act: closing the save route does not close it. */
   readonly sendRoute: "closed" | "open";
+  /** Whether guests' names and needs are saved with a plan, and shown. */
+  readonly guestsRoute: "closed" | "open";
 }
 
 /** Everything closed: what every transaction is told until an operator opens a switch, and whenever the switches cannot be read. */
-export const SWITCHES_CLOSED: PlanSwitches = Object.freeze({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: new Set<string>(), sendRoute: "closed" });
+export const SWITCHES_CLOSED: PlanSwitches = Object.freeze({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: new Set<string>(), sendRoute: "closed", guestsRoute: "closed" });
 
 /** How a transaction learns the switches, in its own snapshot. */
 export type ReadPlanSwitches = (tx: Transaction) => Promise<PlanSwitches>;
@@ -310,7 +342,7 @@ export type ReadPlanSwitches = (tx: Transaction) => Promise<PlanSwitches>;
 /** The switches cannot be read, and asking again will not help: what holds them is not there, may not be read or is damaged. */
 export class SwitchesUnreadable extends Error {
   constructor(readonly sqlState: string, cause: unknown) {
-    super(`The switches that open saving and sending cannot be read (SQLSTATE ${sqlState})`, { cause });
+    super(`The switches that open saving, sending and keeping guests cannot be read (SQLSTATE ${sqlState})`, { cause });
     this.name = "SwitchesUnreadable";
   }
 }
@@ -327,7 +359,7 @@ export async function goingByTheSwitches<T>(switches: ReadPlanSwitches, log: Fas
   } catch (error) {
     if (!(error instanceof SwitchesUnreadable)) throw error;
     captureBackgroundError(error, { "plan.switches": "unreadable" });
-    log.error({ event: "plan.switches_unreadable", sqlState: error.sqlState }, "the switches that open saving and sending cannot be read, so both are closed");
+    log.error({ event: "plan.switches_unreadable", sqlState: error.sqlState }, "the switches that open saving, sending and keeping guests cannot be read, so all of them are closed");
     return work(() => Promise.resolve(SWITCHES_CLOSED));
   }
 }
@@ -338,7 +370,7 @@ export interface PlanSaveFacts {
   readonly switches: PlanSwitches;
   /** Whether Studio furnishes the plan's room, asked of the room and never read from a view reason. */
   readonly furnished: boolean;
-  /** Whether a row plan may be adopted as it stands (rowPlanAdoptable). False, with no row read, whenever the verdict cannot depend on it. */
+  /** Whether a row plan may be adopted as it stands: somebody's plan, by rows that allow it (rowPlanAdoptable). False, with no row read, whenever the verdict cannot depend on them. */
   readonly adoptable: boolean;
   readonly reviewStatus: ConfigurationReviewStatus;
   /** Today's review lock, for this caller. */
@@ -389,17 +421,39 @@ export function planSaveVerdict(facts: PlanSaveFacts): PlanSaveVerdict {
   return { accept: false, code, viewReason: review ?? (facts.furnished ? "saving-not-open" : "room-not-furnished") };
 }
 
+/** What a read of the rows says of a plan that is not adopted: a number that was replaced, and a note no document can hold. */
+const KEEPS_FROM_ADOPTION: ReadonlySet<PlanDecision["kind"]> = new Set(["number-replaced", "note-unreadable"]);
+
+/** The name on a piece's row, as the venue's sheet reads it: text, or null where the row has none. */
+function nameOnRow(details: unknown): string | null {
+  const name = typeof details === "object" && details !== null && "displayLabel" in details ? details.displayLabel : null;
+  return typeof name === "string" ? name : null;
+}
+
 /**
- * Whether a row plan may become a document plan as it stands. It may not when the read had to replace a stored
- * number, because the plan is then not as stored; when Studio's table numbers would not be the ones its tables wear,
- * because whatever is bound to a table by its number would move to another; and when its document names a group under
- * an opaque id, because no copy the server keeps may store one yet (contract section 10). The last is asked of the
- * document, as whatever stores it asks: a stored group may itself be written so, and the read then reports nothing.
+ * Whether a row plan may become a document plan as it stands. It may not when it has more pieces than a save may hold
+ * (contract 1.10); when the read had to replace a stored number, because the plan is then not as stored; when a piece
+ * holds a note no document can hold, because nobody in Studio is shown it, and once the plan is adopted the planner that
+ * shows it can no longer change it; and when its document names a group under an opaque id, because no copy the server
+ * keeps may store one yet (contract section 10). The last is asked of the document, as whatever stores it asks: a stored
+ * group may itself be written so, and the read then reports nothing.
+ *
+ * Nor may it when a piece's name would change. The rows that a save which changes nothing writes are compared with the rows as they are,
+ * letter for letter, because the venue's sheet prints these names and rings the table that an allergy note names. So a
+ * plan whose dining tables wear no name stays with the older planner: the number people saw beside such a table was
+ * worked out on their screen, and Studio's goes by an order nobody saw (1.8). And a piece that is no dining table and
+ * wears a table's number keeps the plan out though the number is free: Studio does not show it, and would give the
+ * number to the next dining table that is added.
  */
 export function rowPlanAdoptable(rows: readonly PlanRow[], planId: string): boolean {
+  if (rows.length > PLAN_DOCUMENT_LIMITS.pieces) return false;
   const read = documentFromRows(rows, planId);
-  if (read.decisions.some(({ kind }) => kind === "number-replaced") || planHoldsOpaqueGroup(read.document)) return false;
-  return tableNumbering(read.document) !== "differs";
+  if (read.decisions.some(({ kind }) => KEEPS_FROM_ADOPTION.has(kind)) || planHoldsOpaqueGroup(read.document)) return false;
+  const written = new Map(projectPlanDocument(read.stored).map(({ id, metadata }) => [id, nameOnRow(metadata)]));
+  return rows.every(({ id, assetDefinitionId, metadata }) => {
+    const name = nameOnRow(metadata);
+    return name === written.get(id.toLowerCase()) && (planTableNumber(name) === null || DINING_TABLE_ASSET_IDS.has(assetDefinitionId.toLowerCase()));
+  });
 }
 
 /**
@@ -407,6 +461,10 @@ export function rowPlanAdoptable(rows: readonly PlanRow[], planId: string): bool
  * it in their own transaction, so the three cannot disagree. The plan's rows are read only when the verdict can depend
  * on them: for a row plan, in a furnished room, with the save route open and adoption open to this plan. `rows` is
  * for a caller that has already read them in this transaction.
+ *
+ * A visitor's row plan, a public preview that belongs to nobody yet, is not adopted, whatever the switch says and
+ * whoever saves it: the older planner, where its maker has it open, would no longer save what they do in it. Taken into
+ * an account, from either planner, it is a plan like any other and is adopted like one.
  */
 export async function planSaveFactsOf(
   tx: Transaction, plan: PlanRecord, caller: PlanCaller, reader: PlanReader, switches: PlanSwitches, rows?: readonly PlanRow[],
@@ -417,9 +475,14 @@ export async function planSaveFactsOf(
     ? lockHolds(user, plan.venue.id, status)
     : !isPlannerEditable(status);
   const furnished = studioFurnishes(plan.venue.slug, plan.space.slug);
-  const asked = plan.planFormat === 1 && furnished && switches.saveRoute === "open" && adoptionOpenTo(switches, plan.id);
+  const asked = plan.planFormat === 1 && !plan.isPublicPreview && furnished && switches.saveRoute === "open" && adoptionOpenTo(switches, plan.id);
   const adoptable = asked && rowPlanAdoptable(rows ?? await readPieces(tx, plan.id), plan.id);
   return { planId: plan.id, format: plan.planFormat, switches, furnished, adoptable, reviewStatus: status, reviewHolds };
+}
+
+/** Whether a review leaves this caller free to change the plan, by the lock's own rule. Whoever it does reads the plan as its venue's or the platform's (accountReader), never by a link. */
+export function changesUnderReview(plan: Pick<PlanRecord, "venue">, user: JwtUser | null): boolean {
+  return user !== null && canOverrideReviewLock(user, plan.venue.id);
 }
 
 /** What a reader is told of whether they may change the plan now. */

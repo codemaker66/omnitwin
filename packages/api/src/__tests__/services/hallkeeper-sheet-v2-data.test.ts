@@ -41,6 +41,10 @@ describe("resolveGangwayReview", () => {
     expect(resolveGangwayReview({ gangwayReview: { items: [] } })).toBeNull();
     expect(resolveGangwayReview({ gangwayReview: { items: [{ ...DECIDED_PINCH, status: "maybe" }] } })).toBeNull();
   });
+
+  it("carries one that lists nothing when it says there may be more: the gangways of that layout are not known to be clear", () => {
+    expect(resolveGangwayReview({ gangwayReview: { items: [], hasMore: true } })).toEqual({ items: [], hasMore: true });
+  });
 });
 import { LEGACY_RENDER_COORDINATE_SPACE, REAL_METRE_COORDINATE_SPACE } from "../../db/coordinate-space.js";
 

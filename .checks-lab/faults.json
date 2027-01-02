@@ -1,0 +1,522 @@
+{
+ "guests-who-preview-is-shown": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (planClass(plan) === \"preview\") return null;",
+  "to": "if (planClass(plan) === \"preview\" && user === null) return null;"
+ },
+ "guests-who-any-role-of-the-venue": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "(user.venueId === plan.venue.id && isVenueReviewRole(user.role))",
+  "to": "user.venueId === plan.venue.id"
+ },
+ "guests-who-any-venue": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "(user.venueId === plan.venue.id && isVenueReviewRole(user.role))",
+  "to": "isVenueReviewRole(user.role)"
+ },
+ "guests-who-the-platform-sees-names": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "return reader === \"venue\" || reader === \"platform\" ? \"seats\" : null;",
+  "to": "return reader === \"platform\" ? \"names\" : reader === \"venue\" ? \"seats\" : null;"
+ },
+ "guests-who-a-link-sees-seats": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "return reader === \"venue\" || reader === \"platform\" ? \"seats\" : null;",
+  "to": "return \"seats\";"
+ },
+ "guests-who-closed-and-shown": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (shown === null || switches.guestsRoute !== \"open\") return NOTHING_SHOWN;",
+  "to": "if (shown === null) return NOTHING_SHOWN;"
+ },
+ "guests-who-state-told-to-the-hallkeeper": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (guestsShownTo(plan, caller.user, reader) !== \"names\" || switches.guestsRoute !== \"open\") return null;",
+  "to": "if (guestsShownTo(plan, caller.user, reader) === null || switches.guestsRoute !== \"open\") return null;"
+ },
+ "guests-who-state-told-while-closed": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (guestsShownTo(plan, caller.user, reader) !== \"names\" || switches.guestsRoute !== \"open\") return null;",
+  "to": "if (guestsShownTo(plan, caller.user, reader) !== \"names\") return null;"
+ },
+ "guests-who-an-unreadable-guest-left-out-in-silence": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (!needs.success) return null;",
+  "to": "if (!needs.success) continue;"
+ },
+ "guests-who-seats-with-no-venue-reader": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "    return { guests: { as: \"seats\", ...mark, taken: taken.flatMap(",
+  "to": "    return { guests: { as: \"names\", ...mark, event: null, removeOn: null, hasCome: false, noticeVersion: null, saves: [], cards: [], waiting: [] } as never, unreadable: false };\n    return { guests: { as: \"seats\", ...mark, taken: taken.flatMap("
+ },
+ "guests-order-not-yours-is-not-asked": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (!maySeeNames(plan, caller.user) && reader !== \"maker\") return NOT_YOURS;",
+  "to": "if (!maySeeNames(plan, caller.user) && reader !== \"maker\" && plan.revision < 0) return NOT_YOURS;"
+ },
+ "guests-order-everybody-with-the-link-is-told-of-the-switch": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (!maySeeNames(plan, caller.user) && reader !== \"maker\") return NOT_YOURS;",
+  "to": "if (!maySeeNames(plan, caller.user) && reader !== \"maker\" && reader !== \"link\") return NOT_YOURS;"
+ },
+ "guests-order-the-switch-is-not-asked": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if ((await readSwitches(tx)).guestsRoute !== \"open\") return NOT_OPEN;",
+  "to": "await readSwitches(tx);"
+ },
+ "guests-order-a-preview-takes-guests": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (caller.user === null || planClass(plan) === \"preview\") return NEED_AN_ACCOUNT;",
+  "to": "if (caller.user === null) return NEED_AN_ACCOUNT;"
+ },
+ "guests-notice-an-old-one-will-do": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (!nobody && request.noticeVersion !== PLAN_GUEST_NOTICE_VERSION) return noticeNeeded();",
+  "to": "if (!nobody && request.noticeVersion === \"\") return noticeNeeded();"
+ },
+ "guests-notice-asked-before-taking-away": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (!nobody && request.noticeVersion !== PLAN_GUEST_NOTICE_VERSION) return noticeNeeded();",
+  "to": "if (request.noticeVersion !== PLAN_GUEST_NOTICE_VERSION) return noticeNeeded();"
+ },
+ "guests-notice-the-last-to-save-is-the-one-who-pressed": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "...(pressed ? notice : {})",
+  "to": "...notice"
+ },
+ "guests-notice-emptying-is-a-press": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "const pressed = !isNobody(request) && (wasNobody || record.noticeVersion !== request.noticeVersion);",
+  "to": "const pressed = wasNobody || record.noticeVersion !== request.noticeVersion;"
+ },
+ "guests-guard-removals-are-not-asked": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (request.removals !== removals) return removedSince(removals);",
+  "to": "if (request.removals > removals) return removedSince(removals);"
+ },
+ "guests-guard-the-revision-comes-first": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (request.removals !== removals) return removedSince(removals);",
+  "to": "if (request.removals !== removals && request.expectedRevision === revision) return removedSince(removals);"
+ },
+ "guests-guard-the-revision-is-not-asked": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (request.expectedRevision !== revision) return changedSince(revision);",
+  "to": "if (request.expectedRevision > revision) return changedSince(revision);"
+ },
+ "guests-day-passed-and-kept": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "    if (day.hasCome && day.removeOn !== null && !(await staysForNow(tx, plan.id, record, facts, now))) return dayPassed(day.event?.day ?? null, day.removeOn);",
+  "to": "    if (day.hasCome && day.removeOn === null) return dayPassed(day.event?.day ?? null, \"\");"
+ },
+ "guests-day-passed-and-nobody-can-be-taken-away": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "  if (!nobody) {\n    const day = guestDayOf(",
+  "to": "  {\n    const day = guestDayOf("
+ },
+ "guests-lock-the-plan-is-not-held": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "await judge(tx, asked, readSwitches, true)",
+  "to": "await judge(tx, asked, readSwitches, false)"
+ },
+ "guests-lock-none-is-taken": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return hold.forGuests ? \"no key update\" : null;",
+  "to": "return null;"
+ },
+ "guests-write-nothing-changed-and-it-moves": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "if (changed === 0) return answer(",
+  "to": "if (changed < 0) return answer("
+ },
+ "guests-write-everybody-again": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "return guest === undefined || !saysTheSame(guest, row);",
+  "to": "return guest === undefined || row.guestName !== \"\" || !saysTheSame(guest, row);"
+ },
+ "guests-write-a-party-is-not-noticed": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": " && stored.guestParty === sent.guestParty;",
+  "to": ";"
+ },
+ "guests-write-the-two-halves-share-a-key": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "`${seated ? \"seat\" : \"waiting\"} ${guestKey}`",
+  "to": "`${seated ? \"\" : \"\"}${guestKey}`"
+ },
+ "guests-leak-the-database-error-quotes-the-guest": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "throw new GuestsNotWritten(error);",
+  "to": "throw error;"
+ },
+ "guests-leak-the-save-logs-a-name": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "event: \"plan.guests_saved\", configId: plan.id,",
+  "to": "event: \"plan.guests_saved\", who: save.request.cards[0]?.guestName, configId: plan.id,"
+ },
+ "guests-leak-a-refusal-quotes-what-was-sent": {
+  "file": "packages/api/src/routes/plan-guest-routes.ts",
+  "from": "\"The guests cannot be saved as they were sent.\", planGuestIssues(body.error)",
+  "to": "\"The guests cannot be saved as they were sent.\", { issues: [{ path: [JSON.stringify(request.body)], rule: \"custom\" }] }"
+ },
+ "guests-size-the-general-megabyte": {
+  "file": "packages/api/src/routes/plan-guest-routes.ts",
+  "from": "bodyLimit: PLAN_GUEST_LIMITS.bodyBytes,",
+  "to": "bodyLimit: 1_048_576,"
+ },
+ "guests-leak-one-file-more-reads-the-cards": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "import { readPlanGuests, type PlanGuestsRead } from \"./plan-guests.js\";",
+  "to": "import { readPlanGuests, type PlanGuestsRead } from \"./plan-guests.js\"; export { planGuestCards } from \"../db/plan-schema.js\";"
+ },
+ "guests-switch-open-when-it-cannot-be-read": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "sendRoute: \"closed\", guestsRoute: \"closed\" });",
+  "to": "sendRoute: \"closed\", guestsRoute: \"open\" });"
+ },
+ "guests-day-the-event-by-the-servers-clock": {
+  "file": "packages/api/src/services/plan-guest-day.ts",
+  "from": "rotaLocalDate(at.getTime(), timeZone)",
+  "to": "at.toISOString().slice(0, 10)"
+ },
+ "guests-day-today-by-the-servers-clock": {
+  "file": "packages/api/src/services/plan-guest-day.ts",
+  "from": "const today = rotaLocalDate(now.getTime(), timeZone);",
+  "to": "const today = now.toISOString().slice(0, 10);"
+ },
+ "guests-day-what-is-no-date-counts": {
+  "file": "packages/api/src/services/plan-guest-day.ts",
+  "from": "DaySchema.safeParse(text).data ?? null",
+  "to": "(text === \"\" ? null : text)"
+ },
+ "guests-day-one-more": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "{ daysAfterEvent: 30,",
+  "to": "{ daysAfterEvent: 31,"
+ },
+ "guests-day-kept-for-the-day-itself": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "removeOn !== null && today >= removeOn;",
+  "to": "removeOn !== null && today > removeOn;"
+ },
+ "guests-day-the-plans-date-over-the-diary": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "if (diaryDay !== null) return diaryDay;",
+  "to": "if (diaryDay !== null && briefDay === null) return diaryDay;"
+ },
+ "guests-day-the-earlier-of-two": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "return own === null || asked === null ? own ?? asked : later(own, asked);",
+  "to": "return own === null || asked === null ? own ?? asked : own < asked ? own : asked;"
+ },
+ "guests-set-a-seat-has-two-cards": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "if (seats.has(seatId)) context.addIssue(",
+  "to": "if (seats.size < 0) context.addIssue("
+ },
+ "guests-night-a-deleted-plan-keeps-them": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "if (plan.deletedAt !== null) return { reason: \"deleted\", removeOn: null };",
+  "to": "if (plan.deletedAt !== null) return null;"
+ },
+ "guests-night-not-asked-again-with-the-plan-held": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "  const why = whatNow({ deletedAt: plan.deletedAt, ...record }, await readGuestDayFacts(tx, planId), now);",
+  "to": "  const seen = whatNow({ deletedAt: plan.deletedAt, ...record }, await readGuestDayFacts(tx, planId), now);\n  const why = seen !== null && \"notes\" in seen && record.removalFrom !== null && record.removalFrom <= now.toISOString().slice(0, 10) ? { reason: \"day\" as const, removeOn: record.removalFrom } : seen;"
+ },
+ "guests-night-no-removal-is-counted": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "await countRemoval(tx, [planId]);",
+  "to": ""
+ },
+ "guests-night-the-rehearsal-takes-them": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "if (dryRun) {",
+  "to": "if (dryRun && now.getTime() < 0) {"
+ },
+ "guests-night-a-failure-is-not-counted": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "failedStates.push(sqlState);",
+  "to": ""
+ },
+ "guests-removal-those-who-wait-are-kept": {
+  "file": "packages/api/src/services/plan-guest-removal.ts",
+  "from": "and(eq(planGuestCards.configurationId, planId), which)",
+  "to": "and(eq(planGuestCards.configurationId, planId), planGuestCards.seated, which)"
+ },
+ "guests-removal-is-taken-for-an-edit": {
+  "file": "packages/api/src/services/plan-guest-removal.ts",
+  "from": "removals: sql`${planGuests.removals} + 1`",
+  "to": "changedAt: new Date(), removals: sql`${planGuests.removals} + 1`"
+ },
+ "guests-erasure-their-own-plan-by-name-only": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "const own = new Set(ownPlanIds);",
+  "to": "const own = new Set<string>();"
+ },
+ "guests-erasure-a-party-keeps-the-name": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "const guestParty = bears(party, names) ? \"\" : party;",
+  "to": "const guestParty = party;"
+ },
+ "guests-erasure-foods-keep-the-name": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "const guestNeeds = needsWithoutNames(needs, names);",
+  "to": "const guestNeeds = needs;"
+ },
+ "guests-erasure-takes-who-came-with-them": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "if (bears(name, names)) {",
+  "to": "if (bears(name, names) || bears(party, names)) {"
+ },
+ "guests-erasure-is-not-counted": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "await countRemoval(tx, [...touched]);",
+  "to": ""
+ },
+ "guests-erasure-leaves-a-need-nobody-can-read": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "foods.slice(0, PLAN_GUEST_LIMITS.allergens).trim()",
+  "to": "foods"
+ },
+ "guests-erasure-empties-another-persons-plan": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "return layoutIds.filter((id) => !others.has(id));",
+  "to": "return layoutIds;"
+ },
+ "guests-erasure-passes-their-own-plans-by": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "names, ownPlanIds: records.ownLayoutIds,",
+  "to": "names, ownPlanIds: [],"
+ },
+ "guests-erasure-of-a-kept-persons-old-enquiry-empties-the-plan": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const guestsOfPlans = ofAKeptPerson(records) ? 0 : await",
+  "to": "const guestsOfPlans = await"
+ },
+ "guests-finder-looks-at-every-venue": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "eq(configurations.venueId, venueId),",
+  "to": ""
+ },
+ "guests-finder-takes-from-another-venue": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": " || held.some((plan) => plan.venueId !== venueId)) return",
+  "to": ") return"
+ },
+ "guests-finder-accents-hide-a-name": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "Array.from(text.normalize(\"NFD\").replace(MARKS, \"\"), (letter)",
+  "to": "Array.from(text, (letter)"
+ },
+ "guests-finder-a-percent-sign-finds-everybody": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "text.replace(/[\\\\%_]/gu, \"\\\\$&\")",
+  "to": "text"
+ },
+ "guests-finder-its-removal-is-not-counted": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "await countRemoval(tx, [planId]);",
+  "to": ""
+ },
+ "guests-finder-the-platforms-administrator-looks": {
+  "file": "packages/api/src/routes/guest-cards.ts",
+  "from": "platformRole: \"none\" }",
+  "to": "platformRole: user.platformRole }"
+ },
+ "guests-finder-everybody-at-the-venue-looks": {
+  "file": "packages/api/src/routes/guest-cards.ts",
+  "from": "return user.venueId !== null && canErasePeople(",
+  "to": "return user.venueId !== null || canErasePeople("
+ },
+ "guests-finder-the-log-says-the-name": {
+  "file": "packages/api/src/routes/guest-cards.ts",
+  "from": "event: \"guest_cards.searched\", venueId,",
+  "to": "event: \"guest_cards.searched\", looked: body.data.name, venueId,"
+ },
+ "guests-blank-not-the-name": {
+  "file": "packages/types/src/event-requirements.ts",
+  "from": "[\"otherAllergies\", \"guestName\", \"guestParty\", \"guestAllergens\"]",
+  "to": "[\"otherAllergies\", \"guestParty\", \"guestAllergens\"]"
+ },
+ "guests-blank-not-the-party": {
+  "file": "packages/types/src/event-requirements.ts",
+  "from": "[\"otherAllergies\", \"guestName\", \"guestParty\", \"guestAllergens\"]",
+  "to": "[\"otherAllergies\", \"guestName\", \"guestAllergens\"]"
+ },
+ "guests-blank-not-the-foods": {
+  "file": "packages/types/src/event-requirements.ts",
+  "from": "[\"otherAllergies\", \"guestName\", \"guestParty\", \"guestAllergens\"]",
+  "to": "[\"otherAllergies\", \"guestName\", \"guestParty\"]"
+ },
+ "guests-blank-not-the-needs": {
+  "file": "packages/types/src/event-requirements.ts",
+  "from": "HEALTH_RECORD_KEYS: readonly string[] = [\"guestNeeds\"];",
+  "to": "HEALTH_RECORD_KEYS: readonly string[] = [\"guestNeedsOfNobody\"];"
+ },
+ "guests-document-takes-a-party": {
+  "file": "packages/types/src/plan-save.ts",
+  "from": "  [\"noteHeld\", \"carried\", \"guestName\", \"guestNeeds\", \"guestAllergens\", \"guestParty\", \"cards\",",
+  "to": "  [\"noteHeld\", \"carried\", \"guestName\", \"guestNeeds\", \"guestAllergens\", \"cards\","
+ },
+ "guests-page-unreadable-guests-in-silence": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "const told = guests.success ? {} : { guestsUnreadable: true as const };",
+  "to": "const told = {};"
+ },
+ "guests-grace-none": {
+  "file": "packages/api/src/services/plan-guest-day.ts",
+  "from": "there === \"nobody\" || there.are === \"first\" ? day : planGuestDayToGo(day, before, today)",
+  "to": "day"
+ },
+ "guests-grace-put-off-for-good": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "noted?.day === day ? noted.from : addRotaDays",
+  "to": "addRotaDays"
+ },
+ "guests-grace-not-noted-by-the-night": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "    await tx.update(planGuests).set(why.notes).where(eq(planGuests.configurationId, planId));\n",
+  "to": ""
+ },
+ "guests-grace-the-night-takes-them-first": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "  if (hasCome && removeOn !== null) return { reason: \"day\", removeOn };\n  const notes = notedDays(noted);",
+  "to": "  const notes = notedDays(noted);\n  if (notes.removalDay !== plan.removalDay && removeOn !== null) return { reason: \"day\", removeOn };\n  if (hasCome && removeOn !== null) return { reason: \"day\", removeOn };"
+ },
+ "guests-grace-a-dry-run-counts-the-noted": {
+  "file": "packages/api/src/services/plan-guest-retention.ts",
+  "from": "if (dryRun && !goes) continue;",
+  "to": ""
+ },
+ "guests-grace-nobody-can-be-written-beside-them": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": " && !(await staysForNow(tx, plan.id, record, facts, now))) return dayPassed",
+  "to": ") return dayPassed"
+ },
+ "guests-grace-with-nobody-there": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "  return somebody !== undefined;\n}\n\n/** The set that was sent",
+  "to": "  return somebody === undefined || true;\n}\n\n/** The set that was sent"
+ },
+ "guests-day-over-is-still-told": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "const isOver = record !== null && dayIf({ changedAt: record.changedAt, are: \"kept\" }).hasCome;",
+  "to": "const isOver = false as boolean;"
+ },
+ "guests-day-of-a-plan-that-lost-everybody-is-passed": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "(isNobody(set) && !isOver) ? \"nobody\"",
+  "to": "false ? \"nobody\""
+ },
+ "guests-day-never-too-late": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "return day < most ? day : most;",
+  "to": "return day;"
+ },
+ "guests-day-a-year-of-two-digits": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "day >= \"2000-01-01\" && day < \"2200-01-01\"",
+  "to": "day < \"2200-01-01\""
+ },
+ "guests-day-the-plan-before-the-diary": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "  if (diaryDay !== null) return diaryDay;\n",
+  "to": ""
+ },
+ "guests-day-of-an-enquiry-turned-down": {
+  "file": "packages/api/src/services/plan-guest-day.ts",
+  "from": "asked.\"state\" not in ('draft', 'rejected', 'withdrawn')",
+  "to": "asked.\"state\" not in ('draft')"
+ },
+ "guests-said-day-outlives-the-plans-own": {
+  "file": "packages/types/src/plan-guests.ts",
+  "from": "said === null || said.insteadOf !== own ? null",
+  "to": "said === null ? null"
+ },
+ "guests-said-day-over-the-diary": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "        if (facts.diaryEnd !== null) return IN_DIARY;\n",
+  "to": ""
+ },
+ "guests-said-day-by-anybody": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "        const opened = await opensGuests(tx, { planId, caller }, readSwitches, true);\n        if (opened.kind !== \"goes-on\") return opened;\n        const { plan, userId } = opened, record",
+  "to": "        const opening = await openPlanFor(tx, { id: planId }, caller, { forGuests: true });\n        if (opening.kind !== \"open\") return { kind: \"refused\", ...planNotOpenedAnswer(opening.kind, caller.user) };\n        const plan = opening.plan, userId = caller.user?.id ?? \"\", record"
+ },
+ "guests-said-day-that-has-passed": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "        if (alone.hasCome && alone.removeOn !== null) return dayPassed(eventDay, alone.removeOn);\n",
+  "to": ""
+ },
+ "guests-said-day-is-not-kept": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "set({ ...said, ...notedDays(noted) })",
+  "to": "set({ ...notedDays(noted) })"
+ },
+ "guests-removal-is-not-counted": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "(request.removal && changes.gone.length > 0 ? 1 : 0)",
+  "to": "0"
+ },
+ "guests-removal-of-nobody-is-counted": {
+  "file": "packages/api/src/services/plan-guests.ts",
+  "from": "(request.removal && changes.gone.length > 0 ? 1 : 0)",
+  "to": "(request.removal ? 1 : 0)"
+ },
+ "guests-account-closed-and-guests-kept": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "  if (!heldAccess) await takeGuestsWithAccount(tx, row.id);\n",
+  "to": ""
+ },
+ "guests-account-closed-takes-what-the-venue-has": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": ", notInArray(configurations.reviewStatus, WITH_THE_VENUE)",
+  "to": ""
+ },
+ "guests-account-closed-takes-an-events": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "      notExists(tx.select({ one: sql`1` }).from(eventConfigurationLinks).where(eq(eventConfigurationLinks.configurationId, configurations.id))),\n",
+  "to": ""
+ },
+ "guests-account-closed-takes-an-enquirys": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "      notExists(tx.select({ one: sql`1` }).from(enquiries).where(and(eq(enquiries.configurationId, configurations.id), notInArray(enquiries.state, NOBODY_COMES_BY_IT)))),\n",
+  "to": ""
+ },
+ "guests-account-closed-and-not-counted": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "  await countRemoval(tx, touched);\n  return { plans: touched.length",
+  "to": "  return { plans: touched.length"
+ },
+ "guests-finder-whoever-sits-there-now-goes": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "    if (!(await areAsFound(tx, planIds, guests))) return { kind: \"changed\" };\n",
+  "to": ""
+ },
+ "guests-finder-only-the-name-is-compared": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "guest?.guestName === found.guestName && guest.guestParty === found.guestParty",
+  "to": "guest?.guestName === found.guestName"
+ },
+ "guests-finder-part-is-said-to-be-whole": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "fits: row.fitsWhole ? \"whole\" : \"part\"",
+  "to": "fits: \"whole\""
+ },
+ "guests-finder-part-comes-first": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": ".orderBy(desc(whole), ",
+  "to": ".orderBy(asc(whole), "
+ },
+ "guests-finder-by-a-single-letter": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "words.filter((word) => word.length > 1)",
+  "to": "words.filter((word) => word.length > 0)"
+ },
+ "guests-finder-letters-of-its-own-alphabet": {
+  "file": "packages/api/src/services/plan-guest-erasure.ts",
+  "from": "    return at >= 0 ? to.charAt(at) : pairs.get(letter) ?? letter;",
+  "to": "    return at >= 0 ? letter : pairs.get(letter) ?? letter;"
+ }
+}

@@ -43,7 +43,7 @@ interface Standing {
 const STANDING: readonly Standing[] = [
   // --- A person may be told 503 for a write that stood ---
   { file: "routes/reference-photos.ts", where: "PATCH /:id", then: ["photosAsRead"], why: "The caption or order stands; sending it again changes nothing more." },
-  { file: "routes/public-configs.ts", where: "POST /configurations/:configId/thumbnail", then: ["presentsClaimSecret"], why: "The plan's picture stands; the page sends its next one as usual." },
+  { file: "routes/public-configs.ts", where: "POST /configurations/:configId/thumbnail", then: ["presentsClaimSecret", "guestsByLink"], why: "The plan's picture stands; the page sends its next one as usual." },
   { file: "services/dietary-memory.ts", where: "rememberDietaryNote", then: ["listRememberedDietaryNotes"], why: "The note is remembered; remembering it again keeps the one note." },
   { file: "services/event-mission-control.ts", where: "startEventMission", then: ["getEventMissionBoard"], why: "The mission has started; starting it again is answered as the same start." },
   { file: "services/requests.ts", where: "handoverShiftCore", then: ["transitionRequestCore"], why: "Each request is handed over on its own; those handed over stand, and pressing again hands over the rest." },
@@ -61,15 +61,18 @@ const STANDING: readonly Standing[] = [
   { file: "routes/placed-objects.ts", where: "POST /batch", then: ["loadRevisionChange"], why: "Read only for a save refused as a conflict, which is rolled back." },
   { file: "routes/public-configs.ts", where: "POST /configurations/:configId/objects/batch", then: ["loadRevisionChange"], why: "As the save above." },
   { file: "services/venue-team-removal.ts", where: "removeVenueTeamMember", then: ["transaction"], why: "Tried again only after a try that removed nobody." },
+  { file: "services/plan-guests.ts", where: "savePlanGuests", then: ["transaction"], why: "The first transaction asks the questions and is read only; the second asks them again with the plan held, and is the only one that writes." },
 
   // --- An operator's or a service's own work, done in steps that each stand; run again, it goes on from where it stopped ---
-  { file: "routes/admin.ts", where: "POST /cleanup", then: ["cleanupOrphanedFiles", "removeLapsedDietaryNotes", "removeUnusedRememberedNotes", "eraseLapsedPeople", "clearLapsedSupplierContacts"], why: "The clean-up run by hand." },
+  { file: "routes/admin.ts", where: "POST /cleanup", then: ["cleanupPreviewConfigurations", "cleanupOrphanedFiles", "removeLapsedDietaryNotes", "removeLapsedPlanGuests", "removeUnusedRememberedNotes", "eraseLapsedPeople", "clearLapsedSupplierContacts"], why: "The clean-up run by hand." },
   { file: "services/cleanup.ts", where: "cleanupOrphanedFiles", then: ["transaction"], why: "Photographs of a night past their year come off its items first, then the files that nothing names go; a file left behind goes in the next run." },
   { file: "routes/admin.ts", where: "POST /retention/dietary-notes", then: ["removeUnusedRememberedNotes"], why: "The notes' retention run by hand." },
   { file: "services/dietary-retention.ts", where: "eachLayout", then: ["attempt", "recordAllergyFailure"], why: "One layout at a time." },
   { file: "services/dietary-retention.ts", where: "removeLapsed", then: ["eachLayout", "attempt", "pieceNotesOf"], why: "One kind of note at a time." },
   { file: "services/piece-note-retention.ts", where: "removeLapsedPieceNotes", then: ["transaction", "recordFailure"], why: "One layout at a time." },
+  { file: "services/plan-guest-retention.ts", where: "removeLapsedPlanGuests", then: ["transaction", "recordFailure"], why: "One plan at a time." },
   { file: "services/people-retention.ts", where: "runSteps", then: ["step", "candidates", "step"], why: "One step of an erasure at a time." },
+  { file: "services/enquiry-versions.ts", where: "removeVersionsOfGoneEnquiries", then: ["removeFrom"], why: "One layout at a time." },
   { file: "services/sheet-snapshot.ts", where: "pruneArchivedConfigSnapshots", then: ["pruneSnapshotsForConfig"], why: "One archived layout at a time." },
   { file: "services/requests.ts", where: "runRequestEscalationPass", then: ["transaction", "sendEscalationEmails", "update(requests)"], why: "One escalation at a time; the next pass takes those left." },
   { file: "services/requests.ts", where: "sendEscalationEmails", then: ["send"], why: "One administrator's e-mail at a time, in that pass; an e-mail sent is never sent twice." },
