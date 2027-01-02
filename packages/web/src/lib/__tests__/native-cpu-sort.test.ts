@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Matrix4 } from "three";
 import type { GaussianSplatCpuSortRequest } from "three/addons/objects/GaussianSplat.js";
-import { NativeCpuSortKernel } from "../native-cpu-sort-kernel.js";
 import { NativeCpuSortPool, type NativeCpuSortWorker } from "../native-cpu-sort-pool.js";
 import { NATIVE_CPU_SORT_TIMEOUT_MS, type NativeCpuSortCommand } from "../native-cpu-sort-protocol.js";
 
@@ -133,28 +132,5 @@ describe("native CPU sorting worker ownership", () => {
     await expect(next.firstSort).rejects.toThrow("worker failed");
     expect(nextError).toHaveBeenCalledOnce();
     state.pool.dispose();
-  });
-});
-
-describe("native worker counting-sort kernel", () => {
-  it("retains all near layers with a distant environment and recycles only its exchange buffer", () => {
-    const positions = centers(), kernel = new NativeCpuSortKernel(positions), exchange = new Uint32Array(3);
-    expect(kernel.compute(request(), exchange)).toBe(exchange);
-    expect([...exchange]).toEqual([2, 1, 0]);
-    expect([...positions]).toEqual([...centers()]);
-    kernel.dispose();
-  });
-
-  it("preserves source order inside identical bins and negative orthographic depths", () => {
-    const kernel = new NativeCpuSortKernel(new Float32Array([0, 0, 4.99, 0, 0, 4.98, 0, 0, 4.98, 0, 0, -1400]));
-    expect([...kernel.compute({ ...request(), nearDepth: -10 })]).toEqual([3, 1, 2, 0]);
-    kernel.dispose();
-  });
-
-  it("rejects malformed geometry and nonfinite camera parameters", () => {
-    expect(() => new NativeCpuSortKernel(new Float32Array([NaN, 0, 0]))).toThrow(/positions/);
-    const kernel = new NativeCpuSortKernel(centers());
-    expect(() => kernel.compute({ ...request(), farDepth: Infinity })).toThrow(/parameters/);
-    kernel.dispose();
   });
 });

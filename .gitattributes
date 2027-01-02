@@ -1,4 +1,3 @@
-docs/specs/omnitwin-foundry-*.md text eol=lf
 # Applied migrations are immutable byte evidence: their sha256 pins
 # (foundry-derivative-*-schema tests) cover the exact accepted bytes, so no
 # EOL conversion may ever rewrite them on add or checkout.

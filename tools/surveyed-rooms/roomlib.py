@@ -288,8 +288,7 @@ def half_up(value):
 
 def wall_views(room):
     """The orthographic elevation tiles render.mjs draws for each wall (views-walls.json).
-    The arithmetic follows tools/grand-hall-survey/wall-views.py operation for operation, so
-    the Grand Hall's file is reproduced bit for bit."""
+    The order of the arithmetic is held: tests/test_static.py has the digest of the Grand Hall's file."""
     wv = room["survey"]["wallViews"]
     ppm = wv["ppm"]
     h0, h1 = wv["heightRange"]
@@ -404,10 +403,10 @@ def corner_convex(room):
 
 
 def wall_views_bytes(room):
-    """views-walls.json as the Grand Hall's generator writes it: indent 1, no final newline, LF."""
+    """views-walls.json as the build writes it: indent 1, no final newline, LF."""
     return json.dumps(wall_views(room), indent=1).encode("utf-8")
 
 
 def ceiling_view_bytes(room):
-    """views-ceiling.json as committed: one compact line and a final newline, LF."""
+    """views-ceiling.json as the build writes it: one compact line and a final newline, LF."""
     return (json.dumps([ceiling_view(room)], separators=(",", ":")) + "\n").encode("utf-8")

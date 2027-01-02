@@ -27,8 +27,6 @@ export interface SlotRequestsProps {
   readonly eventId: string | null;
   readonly roomId: string;
   readonly roomName: string;
-  readonly startsAtMs: number;
-  readonly endsAtMs: number;
 }
 
 export type SlotRequestsComponent = ComponentType<SlotRequestsProps>;

@@ -275,7 +275,6 @@ try {
     if ((message.type() === "error" || message.type() === "warning") && result.console.length < 150) result.console.push(`${message.type()}: ${message.text().slice(0, 300)}`);
   });
   await stub(page);
-  await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
   if (KEEP_CODE) await page.addInitScript(() => { window.__arrivalKeepCode = true; });
   await page.addInitScript(instrument);
   if (THROTTLE !== 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });

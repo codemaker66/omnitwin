@@ -97,24 +97,6 @@ export function threeDirToE57(d: readonly [number, number, number]): Vec3 {
 }
 
 /**
- * Equirect horizontal calibration — the ONLY calibration surface for
- * equirect bundles (FACE_TO_CUBE plays no part in them). The extractor
- * (tools/twin-forge/e57-scripts/extract_equirect_v2.py) writes WORLD-frame
- * panos with column u = az/2π where az = atan2(y_e, x_e) (E57 world, +X
- * toward +Y); PanoStage samples u = sign·az/2π + offset with
- * RepeatWrapping absorbing the winding, v = ½ + asin(z_e)/π (flipY texture
- * ⇒ v=1 is the zenith row). Because the shader maps view DIRECTIONS to the
- * exact world directions the extractor assigned to each pixel, the derived
- * identity (no flip, zero offset) is the expected truth; these constants
- * exist so the visual gate can pin or correct that in ONE place.
- * Calibrated 2026-07-04 against scan_000 (raw pano composition), scan_039
- * (etched window text) and scan_145 (entrance signage).
- */
-export const EQUIRECT_U_FLIP: boolean = false;
-/** Additive azimuth offset in TURNS (1.0 = full revolution). */
-export const EQUIRECT_U_OFFSET: number = 0;
-
-/**
  * The E57-world → three-world rotation as a three.js quaternion ([x,y,z,w]):
  * −90° about X, so a mesh root carrying it agrees with `e57PointToThree` for
  * every point (pinned by test against three's own Quaternion math). The

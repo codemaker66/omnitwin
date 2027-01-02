@@ -60,10 +60,10 @@ export interface AIUsageAttempt {
   readonly billed: boolean;
   /**
    * `table` when the model has a price in the table; `ceiling` when it had
-   * none and was priced at the table's highest rates; `estimate` when the
-   * provider reported no usage (the bespoke HTTP gateway), so the attempt was
-   * charged its call's whole reservation at the table's highest rates and its
-   * token counts are unknown, not zero.
+   * none and was priced at the table's highest rates. `estimate` stands only
+   * in a row written before T-1148 for a provider that reported no usage: the
+   * attempt was charged its call's whole reservation at the table's highest
+   * rates, and its token counts are unknown, not zero.
    */
   readonly priced: "table" | "ceiling" | "estimate";
   readonly costMicroUsd: number;

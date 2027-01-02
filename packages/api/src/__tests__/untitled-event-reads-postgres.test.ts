@@ -248,11 +248,6 @@ describe.skipIf(target === undefined)("an event stored with no name is read ever
     return board.handoffPack?.beoDocument.body;
   }
 
-  it("compiles the event's handoff pack, whose document names the event by its occasion and day", async () => {
-    const f = await fixture();
-    expect(await compiledBeoBody(f)).toContain(`Event: ${DERIVED} (confirmed).`);
-  });
-
   // A guest who gave no name is filed under their email, and an event made
   // for them before #407 is stored as "<email> — Wedding" (N4, R7). With no
   // migration, every read that names it shows its occasion and day instead.

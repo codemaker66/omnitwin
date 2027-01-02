@@ -6,7 +6,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
 import type { Database } from "../db/client.js";
-import { buildJobRegistry, defineJobKind } from "../services/jobs/kinds.js";
+import { defineJobKind } from "../services/jobs/kinds.js";
 import { enqueueJob } from "../services/jobs/store.js";
 import { ensureEffectsTable, jobsTestUrl, openJobsDatabase, resetJobs } from "./helpers/jobs-db.js";
 
@@ -108,8 +108,6 @@ const slow = defineJobKind({
   kind: "test.slow", version: 1, scope: "platform", timeoutMs: 12_000,
   payload: z.object({}).strict(), handler: notHere,
 });
-// Built only to check the definitions are distinct, as the child's registry is.
-buildJobRegistry([effect, waits, dies, slow]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -260,8 +258,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     throw new Error(`It never happened within ${String(ms)} ms`);
   }
 
-  // ---- Reading and steering the list -------------------------------------
-
   async function seedEffects(count: number): Promise<void> {
     await pool.query(
       `INSERT INTO jobs (kind, version, key, scope, payload, max_attempts)
@@ -303,8 +299,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     if (result.rowCount !== 1) throw new Error(`The job "${key}" holds no claim to expire`);
   }
 
-  // ---- Set-up --------------------------------------------------------------
-
   beforeAll(async () => {
     ({ pool, db } = await openJobsDatabase(`jobs_two_process_${randomUUID()}`));
   }, 180_000);
@@ -327,8 +321,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
   afterAll(async () => {
     await pool.end();
   });
-
-  // ---- The brief's cases ---------------------------------------------------
 
   serverTest("two servers, one list: 200 jobs, every effect there once", async (startChild) => {
     const [a, b] = await Promise.all([startChild("a"), startChild("b")]);
@@ -402,8 +394,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     expect(await effectsFor("after-restart")).toEqual([{ key: "after-restart", server: "b" }]);
     await stopChild(b);
   }, budget(CHILD_READY_MS, EXIT_MS, QUERY_MS, CHILD_READY_MS, polled(20_000), QUERY_MS, EXIT_MS));
-
-  // ---- The suite's own guard -----------------------------------------------
 
   it("a server asked for after its test has ended is killed at once and takes no job", async () => {
     await enqueueJob(db, effect, { key: "late", payload: { n: 1 } });
