@@ -651,6 +651,30 @@ test.describe("Day Board", () => {
       const box = shown.getBoundingClientRect();
       return [box.top + 2, box.bottom - 2].map((y) => shown.contains(document.elementFromPoint(box.left + box.width / 2, y)));
     }), { message: "the line is in the window, with neither the staff header nor the next action over it" }).toEqual([true, true]);
+
+    // However far the page is scrolled, the next action is in sight whole: nothing lies over it, the staff header neither.
+    const next = page.locator(".dayboard-next");
+    await expect(next.getByRole("button", { name: /^Take it/u })).toBeVisible();
+    const covered = await next.evaluate(async (card) => {
+      const places: string[] = [];
+      const end = document.documentElement.scrollHeight - window.innerHeight;
+      for (let to = 0; to < end + 40; to += 40) {
+        window.scrollTo({ top: Math.min(to, end), behavior: "instant" });
+        await new Promise((drawn) => { requestAnimationFrame(drawn); });
+        const box = card.getBoundingClientRect();
+        for (const y of [box.top + 2, box.top + box.height / 2, box.bottom - 2]) {
+          const there = document.elementFromPoint(box.left + box.width / 2, y);
+          if (!card.contains(there)) places.push(`scrolled ${String(Math.round(window.scrollY))}: ${there === null ? "off the screen" : `under ${there.className}`}`);
+        }
+      }
+      if (window.scrollY <= window.innerHeight) places.push(`the page ends at ${String(Math.round(window.scrollY))}: too short to tell`);
+      return places;
+    });
+    expect(covered, "where the next action is out of sight or under something").toEqual([]);
+
+    // On a wider screen nothing is held at the top but the staff header, as ever.
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await expect.poll(() => page.locator(".dashboard-layout-header").evaluate((header) => getComputedStyle(header).position)).toBe("sticky");
   });
 
   test("says at the foot of the screen what could not be read, and moves nothing for it: not the room a finger is on its way to, nor the page", async ({ page }) => {

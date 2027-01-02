@@ -9,6 +9,7 @@ const VENUE = "Trades Hall Glasgow";
 /** What each function of the module can say, by example. */
 const EXAMPLES: Readonly<Record<string, readonly (string | null)[]>> = {
   twinOpeningViewLine: [copy.twinOpeningViewLine(null), copy.twinOpeningViewLine("Grand Hall")],
+  twinStageLine: [copy.twinStageLine(1), copy.twinStageLine(149)],
   whereStanding: [copy.whereStanding("scan_000"), copy.whereStanding("scan_046")],
   twinNodeLabel: [copy.twinNodeLabel("scan_000", VENUE), copy.twinNodeLabel("scan_046", VENUE)],
   twinNodeLabelVenue: [copy.twinNodeLabelVenue(VENUE)],

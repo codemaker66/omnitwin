@@ -175,6 +175,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   window.history.replaceState(null, "", "/");
   window.localStorage.removeItem("venviewer.surveyed-rooms");
@@ -206,6 +207,18 @@ describe("PlannerScene with a surveyed room", () => {
     // And opens on the planner's own view of it: no pose of the room's own.
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBeNull();
     // Nothing of a surveyed room is asked for: not its code, not a file.
+    expect(codeAsked).not.toHaveBeenCalled();
+    expect(fake).not.toHaveBeenCalled();
+    expect(useSurveyedRoomStore.getState().status).toBeNull();
+  });
+
+  it("draws the plain shell where the switch is on and the room has no survey, and asks for no code", async () => {
+    const fake = serveSaloon();
+    openPlanner("?rooms=surveyed");
+    chooseRoom("Reception Room", "reception-room");
+    render(<PlannerScene />);
+    await settle();
+    expect(drawing()).toEqual(PLAIN_SHELL);
     expect(codeAsked).not.toHaveBeenCalled();
     expect(fake).not.toHaveBeenCalled();
     expect(useSurveyedRoomStore.getState().status).toBeNull();
@@ -356,6 +369,20 @@ describe("PlannerScene with a surveyed room", () => {
     expect(drawing()).toEqual(PLAIN_SHELL);
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBeNull();
     expect(fake).not.toHaveBeenCalled();
+  });
+
+  it("ignores a staged folder in a production build", async () => {
+    vi.stubEnv("DEV", false);
+    const fake = serveSaloon();
+    openPlanner(STAGED);
+    // A room the registry does not list: the staged folder is all that could give it a survey.
+    chooseRoom("Reception Room", "reception-room");
+    render(<PlannerScene />);
+    await settle();
+    expect(drawing()).toEqual(PLAIN_SHELL);
+    expect(codeAsked).not.toHaveBeenCalled();
+    expect(fake).not.toHaveBeenCalled();
+    expect(useSurveyedRoomStore.getState().status).toBeNull();
   });
 
   it("opens the listed Saloon on its own chosen view, fitted to each window, where the switch is on", async () => {

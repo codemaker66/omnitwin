@@ -1526,7 +1526,7 @@ export function TradesHallVisualPage(): ReactElement {
   const [splatRevision, setSplatRevision] = useState(0);
 
   const assetDecision = useMemo(
-    () => decideRuntimeAsset(publishedPackage, {
+    () => decideRuntimeAsset(null, publishedPackage, {
       room: runtimeTarget.room,
       // Staged, unregistered captures mount only when an operator explicitly
       // asks for them with ?staged=1. Off by default so this route's ordinary

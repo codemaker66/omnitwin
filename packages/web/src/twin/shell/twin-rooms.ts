@@ -82,6 +82,8 @@ export const ROOM_TRUTH_PROVENANCE = VENUE_TRUTH_PROVENANCE.capacities;
 
 /** Everything the HUD may say about a room, once the room is actually known. */
 export interface VerifiedRoom {
+  /** The viewpoint the answer was given for. */
+  readonly nodeId: string;
   readonly slug: PublishedRoomSlug;
   /** The venue's own name for the room, title case. */
   readonly name: string;
@@ -89,6 +91,8 @@ export interface VerifiedRoom {
   readonly capacities: RoomCapacity;
   /** The room's dimensions (the Grand Hall's measured), or null for a room venue truth states none for. */
   readonly dimensions: RoomDimensions | null;
+  /** Ready-to-render dimension line, or null when there is nothing to render. */
+  readonly dimensionLine: string | null;
 }
 
 /**
@@ -109,12 +113,54 @@ export function metres(value: number): string {
 }
 
 /**
+ * The dimension line for a room, or null for a room venue truth states no
+ * dimensions for, in which case the caller renders nothing at all rather than
+ * an empty field or an inferred figure.
+ *
+ * A room published in sections (the Robert Adam Room) gives each section in
+ * the venue's order, named, and never a figure for the room as a whole. A room
+ * with no stated height (the galleries) gives its length and width alone.
+ *
+ * Renders the qualifier when there is one — the Grand Hall's says its height is
+ * to the coffered ceiling, and dropping it would let a visitor read the
+ * ceiling's figure as the dome's — and then the room's remark, the sentence
+ * that says the dome rises above part of the hall. The qualifier joins with an
+ * em dash HERE, in the string, so no surface can render the figure and its note
+ * butted together; a caller that concatenated them in JSX would print
+ * "6.7 mto the coffered ceiling". The remark follows as its own sentence.
+ * See TRADES_HALL_ROOM_DIMENSIONS for the figures themselves.
+ */
+export function formatRoomDimensions(slug: PublishedRoomSlug): string | null {
+  const dimensions = TRADES_HALL_ROOM_DIMENSIONS[slug];
+  if (dimensions === undefined) {
+    return null;
+  }
+  const line = dimensions.extents.map(formatExtent).join("; ");
+  return dimensions.remark === undefined ? line : `${line}. ${dimensions.remark}`;
+}
+
+/**
  * The floor of one extent, as "length × width m". The one place the
  * tour composes a plan size, so the dossier's Dimensions stat and the room
  * selector's line cannot drift apart, in their rounding or their separator.
  */
 export function formatExtentPlan(extent: RoomExtent): string {
   return `${metres(extent.lengthM)} × ${metres(extent.widthM)} m`;
+}
+
+/**
+ * One extent in full: its section's name when the room is published in
+ * sections, its length, width and (where one is stated) height, then the
+ * height's qualifier. An extent with no stated height gives its floor alone
+ * rather than a third figure nobody published.
+ */
+function formatExtent(extent: RoomExtent): string {
+  const size =
+    extent.heightM === undefined
+      ? formatExtentPlan(extent)
+      : `${metres(extent.lengthM)} × ${metres(extent.widthM)} × ${metres(extent.heightM)} m`;
+  const named = extent.section === undefined ? size : `${extent.section} section ${size}`;
+  return extent.note === undefined ? named : `${named} — ${extent.note}`;
 }
 
 /**
@@ -129,9 +175,11 @@ export function lookUpRoom(nodeId: string): VerifiedRoom | null {
     return null;
   }
   return {
+    nodeId,
     slug,
     name: ROOM_DISPLAY_NAMES[slug],
     capacities: TRADES_HALL_ROOM_CAPACITIES[slug],
     dimensions: TRADES_HALL_ROOM_DIMENSIONS[slug] ?? null,
+    dimensionLine: formatRoomDimensions(slug),
   };
 }

@@ -111,7 +111,7 @@ function repack(f) {
 const QUIET = { note: () => {} };
 // What preparation says once while it waits: its length is the window's, not a number of its own.
 const WAITING_NOTE = `The CI run reads queued and this GPU job does not read in progress yet, so no GPU request is issued. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for either.`;
-function fakeApi(f) {
+function fakeApi(f, status = f.status) {
   let calls = 0;
   return { get: async (path) => {
     // No test asks this GitHub for anywhere near so much: a wait that never ends in the code under
@@ -119,6 +119,8 @@ function fakeApi(f) {
     assert.ok(++calls <= 400, 'The waiter made more than 400 API calls');
     if (path.includes('/actions/runs/')) return { id: Number(f.request.runId), run_attempt: Number(f.request.runAttempt),
       repository: { id: f.request.repositoryId }, status: 'in_progress' };
+    if (path.includes('/statuses?')) return status === null ? [] : [status];
+    if (path.includes('/git/blobs/')) return f.bundleBytes;
     throw new Error('Unexpected API call');
   } };
 }
@@ -189,6 +191,26 @@ test('paginates statuses and does not fall back from a later failure', async () 
   assert.equal(calls, 2); assert.equal(status.state, 'failure');
   assert.throws(() => validateStatus(status, f.request, f.nowMs), /failure/u);
 });
+test('fully missing evidence expires without success or arbitrary repeated execution', async () => {
+  const f = fixture(); let now = Date.parse(f.request.expiresAt) - 1;
+  await assert.rejects(waitForEvidence({ ...f, api: fakeApi(f, null), now: () => now, sleep: async () => { now += 2; } }), /not received/u);
+});
+test('changed or cancelled hosted attempt rejects before receipt download', async () => {
+  const f = fixture();
+  await assert.rejects(waitForEvidence({ ...f, api: { get: async () => ({ id: 12345, run_attempt: 3,
+    repository: { id: 123 }, status: 'in_progress' }) }, now: () => f.nowMs }), /active assigned attempt/u);
+});
+
+test('preparation waits for the same queued attempt to actually become in_progress', async () => {
+  const f = fixture(); let calls = 0; let now = 0; const sleeps = [];
+  await waitForRunStart({ ...QUIET, assignment: f.request, now: () => now,
+    api: { get: async (path) => {
+      assert.equal(path, `/repos/${REPOSITORY}/actions/runs/${f.request.runId}`);
+      return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: ++calls < 3 ? 'queued' : 'in_progress' };
+    } }, sleep: async (ms) => { sleeps.push(ms); now += ms; } });
+  assert.equal(calls, 3); assert.deepEqual(sleeps, [5_000, 5_000]);
+});
+
 test('preparation proceeds immediately for an already active assigned attempt', async () => {
   const f = fixture(); let sleeps = 0;
   await waitForRunStart({ ...QUIET, assignment: f.request, api: fakeApi(f), sleep: async () => { sleeps++; } });
@@ -482,6 +504,10 @@ test('preparation cannot accept an active response returned after its bounded wi
 function scriptedApi(f, readings, { status = f.status, statuses = [status], receipts = [f.bundleBytes], onRead = () => {}, cycle = false } = {}) {
   const asked = []; let reads = 0; let lookups = 0; let fetches = 0;
   return { asked, get: async (path) => {
+    // A request lives 25 minutes, and a poll every 20 s makes two calls, or up to six where there is
+    // evidence, which these tests offer only for a part of that life. A wait that never pauses in
+    // the code under test ends here instead of spinning.
+    assert.ok(asked.length < 400, 'The waiter made more than 400 API calls');
     const serve = (entry) => { if (entry instanceof Error) throw entry; return entry; };
     if (path === `/repos/${REPOSITORY}/actions/runs/${f.request.runId}`) {
       const entry = readings[cycle ? reads % readings.length : Math.min(reads, readings.length - 1)]; reads++; asked.push('run'); onRead(reads);
@@ -791,6 +817,11 @@ test('a worker failure published while the run reads queued ends the wait at onc
   const { outcome, asked, sleeps } = await scriptedWait(f, ['queued'], { status: { ...f.status, state: 'failure' } });
   assert.deepEqual(outcome, { refusal: 'Error: GPU worker reported failure' });
   assert.deepEqual({ asked, sleeps }, { asked: ['run', 'statuses'], sleeps: [] });
+});
+test('wait accepts only fetched content-addressed raw evidence while the attempt is live', async () => {
+  const f = fixture(); const result = await waitForEvidence({ ...f, api: fakeApi(f), now: () => f.nowMs,
+    sleep: async () => { throw new Error('A live attempt whose evidence is published needs no wait'); } });
+  assert.equal(result.verification.casesPassedOnce, 5); assert.ok(result.bundleBytes.equals(f.bundleBytes));
 });
 test('reader forbids arbitrary hosts/redirect following and does not expose token in failures', async () => {
   let options;

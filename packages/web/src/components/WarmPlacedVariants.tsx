@@ -21,11 +21,12 @@
 // program with the layer's. Numbered in each shader's own order, they do.
 // ---------------------------------------------------------------------------
 
-import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Matrix4, Object3D, Vector3, type Group, type InstancedMesh } from "three";
 import { createEditableInstancePool, disposeVariant, harvestVariant, instanceCapacityFor } from "./editor/InstancedFurnitureLayer.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
+import { GltfFurnitureTemplateContext } from "./meshes/GltfFurnitureTemplateContext.js";
 import { getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "../lib/catalogue.js";
 import { plannerChairSlug } from "../lib/furniture-defaults.js";
 import { usePlannerEventStore } from "../stores/planner-event-store.js";
@@ -76,6 +77,9 @@ export function WarmPlacedVariants({ pools }: WarmPlacedVariantsProps): ReactEle
   const batches = useRef<Group>(null);
   const drawsLeft = useRef(0);
   const updatesLeft = useRef(0);
+  // An imported model resolves after mount; its template then harvests again, as the layer's does.
+  const [templateRevision, setTemplateRevision] = useState(0);
+  const onTemplateReady = useCallback(() => { setTemplateRevision((revision) => revision + 1); }, []);
   const poolsKey = pools.map((pool) => `${pool.item.id}@${String(pool.capacity)}`).join("|");
   const items = [...new Map(pools.map((pool) => [pool.item.id, pool.item])).values()];
 
@@ -118,7 +122,7 @@ export function WarmPlacedVariants({ pools }: WarmPlacedVariantsProps): ReactEle
       for (const variant of variants.values()) disposeVariant(variant);
     };
     // poolsKey is the identity of `pools`, read inside.
-  }, [poolsKey, invalidate]);
+  }, [poolsKey, templateRevision, invalidate]);
 
   // A draw of the main view while the batches are shown is a draw they took part in.
   useEffect(() => onMainDraw(() => {
@@ -142,13 +146,15 @@ export function WarmPlacedVariants({ pools }: WarmPlacedVariantsProps): ReactEle
 
   return (
     <group name="warm-placed-variants">
-      <group ref={templates} visible={false} raycast={skipSubtreeRaycast}>
-        {items.map((item) => (
-          <group key={item.id} name={`warm-template-${item.id}`}>
-            <FurnitureProxy item={item} position={[0, 0, 0]} rotationY={0} />
-          </group>
-        ))}
-      </group>
+      <GltfFurnitureTemplateContext.Provider value={onTemplateReady}>
+        <group ref={templates} visible={false} raycast={skipSubtreeRaycast}>
+          {items.map((item) => (
+            <group key={item.id} name={`warm-template-${item.id}`}>
+              <FurnitureProxy item={item} position={[0, 0, 0]} rotationY={0} />
+            </group>
+          ))}
+        </group>
+      </GltfFurnitureTemplateContext.Provider>
       <group ref={batches} visible={false} scale={WARM_SCALE} />
     </group>
   );

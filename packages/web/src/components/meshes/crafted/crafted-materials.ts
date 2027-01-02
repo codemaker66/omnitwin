@@ -16,9 +16,9 @@ import { craftedTexture } from "./crafted-textures.js";
 // The palette follows Trades Hall's own furniture and the models Blake
 // supplied: the gold Chiavari chairs and their ivory pads, the ivory damask
 // on the rounds and the black polyester rounds, mahogany-lacquered banquet
-// chair frames with coral velvet or the coral check, white linen,
+// chair frames with coral velvet or the coral check, white and black linen,
 // stretch spandex, polished mahogany with brass for the bar and servery,
-// powder-coated steel, plywood and white plastic trestle
+// black stage felt, powder-coated steel, plywood and white plastic trestle
 // tops, and the black folding divider. Each call returns a fresh material
 // owned by the model that asked for it; the maps are shared
 // (crafted-textures.ts). Every material is excluded from the section plane,
@@ -33,6 +33,7 @@ import { craftedTexture } from "./crafted-textures.js";
 
 export type CraftedMaterialId =
   | "linen-white"
+  | "linen-black"
   | "velvet-coral"
   | "velvet-crimson"
   | "velvet-pink"
@@ -49,6 +50,7 @@ export type CraftedMaterialId =
   | "chrome"
   | "plastic-white"
   | "plywood"
+  | "stage-felt"
   | "stage-skirt"
   | "spandex-black"
   | "spandex-white"
@@ -69,6 +71,8 @@ export type CraftedMaterialId =
   | "paint-green"
   | "paint-blue"
   | "beech"
+  | "porcelain"
+  | "glass"
   | "contact"
   | "shadow-caster"
   | "shadow-sheet";
@@ -80,6 +84,7 @@ export type CraftedMaterialId =
  */
 const OPEN_SHEETS: ReadonlySet<CraftedMaterialId> = new Set<CraftedMaterialId>([
   "linen-white",
+  "linen-black",
   "spandex-black",
   "spandex-white",
   "stage-skirt",
@@ -250,6 +255,12 @@ export function craftedMaterial(id: CraftedMaterialId): Material {
     case "beech":
       // Lacquered beech: the wooden highchair.
       return physical(id, { color: new Color(0xf6e3c8), map: craftedTexture("plywood-grain"), roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.25 });
+    case "porcelain":
+      // White bone china: a soft glaze with a bright highlight.
+      return physical(id, { color: new Color(0xf7f6f2), roughness: 0.18, clearcoat: 0.8, clearcoatRoughness: 0.06 });
+    case "glass":
+      // Clear glass, drawn as a faint, bright skin (no refraction: a hall of them stays cheap).
+      return physical(id, { color: new Color(0xeef3f4), roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, clearcoat: 1, clearcoatRoughness: 0.02 });
     case "screen-white":
       // A projection face: matt, near white, no sheen to hot-spot.
       return standard(id, { color: new Color(0xf1f1ee), roughness: 0.92, metalness: 0 });
@@ -271,6 +282,16 @@ export function craftedMaterial(id: CraftedMaterialId): Material {
         sheen: 0.35,
         sheenRoughness: 0.6,
         sheenColor: new Color(0xffffff),
+      });
+    case "linen-black":
+      return physical(id, {
+        color: new Color(0x1a1919),
+        roughness: 0.78,
+        normalMap: craftedTexture("linen-normal"),
+        normalScale: new Vector2(0.4, 0.4),
+        sheen: 0.6,
+        sheenRoughness: 0.45,
+        sheenColor: new Color(0x6b6a6a),
       });
     case "velvet-coral":
       return physical(id, {
@@ -368,6 +389,13 @@ export function craftedMaterial(id: CraftedMaterialId): Material {
         roughness: 0.5,
         clearcoat: 0.35,
         clearcoatRoughness: 0.3,
+      });
+    case "stage-felt":
+      return standard(id, {
+        color: new Color(0x1d1d1f),
+        roughness: 0.96,
+        normalMap: craftedTexture("felt-normal"),
+        normalScale: new Vector2(0.6, 0.6),
       });
     case "stage-skirt":
       return physical(id, {

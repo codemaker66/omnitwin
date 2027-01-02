@@ -15,6 +15,7 @@ import {
   CLOTH_HOVER_HEIGHT,
   CLOTH_EDGE_SAG,
   computeSmoothedVelocity,
+  vectorLength,
   updateDisplacement,
   updateRotation,
 } from "./useClothPhysics.js";
@@ -108,8 +109,10 @@ function createDiscGeometry(
 interface ClothPreviewProps {
   /** World position of the cursor on the floor plane [x, y, z]. */
   readonly position: readonly [number, number, number];
+  /** Whether the cloth is near a valid table (changes glow color). */
+  readonly nearTable: boolean;
   /** Fabric colour for the selected cloth style. */
-  readonly colorOverride: string;
+  readonly colorOverride?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,6 +131,7 @@ interface PhysicsInternal {
 
 export function ClothPreview({
   position,
+  nearTable,
   colorOverride,
 }: ClothPreviewProps): React.ReactElement {
   const meshRef = useRef<Mesh>(null);
@@ -144,7 +148,7 @@ export function ClothPreview({
     () => createClothUniforms(CLOTH_HOVER_HEIGHT, CLOTH_EDGE_SAG, CLOTH_RADIUS),
     [],
   );
-  uniforms.uColor.value = new Color(colorOverride);
+  uniforms.uColor.value = new Color(colorOverride ?? "#1a1a1a");
 
   const material = useMemo<MeshBasicNodeMaterial>(
     () => createClothMaterial(uniforms),
@@ -186,7 +190,7 @@ export function ClothPreview({
       VELOCITY_SMOOTHING,
     );
 
-    p.speed = Math.hypot(...p.smoothVelocity);
+    p.speed = vectorLength(p.smoothVelocity);
     p.displacement = updateDisplacement(p.displacement, p.speed, dt);
     p.rotationY = updateRotation(p.rotationY, p.speed, dt);
     p.time += dt;
@@ -212,7 +216,7 @@ export function ClothPreview({
     invalidate();
   });
 
-  const glowColor = "#ee3333";
+  const glowColor = nearTable ? "#4FC3F7" : "#ee3333";
 
   return (
     <>

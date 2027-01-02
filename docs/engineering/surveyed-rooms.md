@@ -562,7 +562,8 @@ without it. Its state is `idle`, `loading` (files read
 of files expected, the total unknown until the record says), `ready` or `failed`. There is no
 fallback: a room either loads whole or fails with the file and one of these reasons, so a caller
 can say that the surveyed room could not be loaded. The hook keeps nothing for an entry that has
-left: its room is let go, and the same entry coming back loads afresh.
+left: its room is let go, and the same entry coming back loads afresh. Its second argument,
+`attempt`, loads the same entry again when raised, which is how a failure is tried again.
 
 | Reason | Meaning |
 | --- | --- |
@@ -661,7 +662,7 @@ planner's own pipeline for the device:
 - While files load, the shared Activity status counts them. A room that cannot be loaded says so
   with the file and the reason; a photograph that fails is named at the foot of the page.
 - `window.__roomLab` is the bridge for captures: `ready()`, `status()`, `setPose(wall id | name | wall index |
-  { position, target, fov })` (a wall's exact id wins over a name or digits), `setExposure(n)`, `setGlow(n)`.
+  { position, target, fov })` (a wall's exact id wins over a name or digits), `exposure()`, `setExposure(n)`, `setGlow(n)`.
 - `status().drawnBy` (and `window.__plannerLab.drawnBy()` on the planner's lab) is what draws the
   frames: `{ backend: "webgpu" | "webgl2", gpu }`, read from the renderer the canvas made
   (`nativeDrawingBackend` in `lib/native-renderer.ts`), null until that renderer's backend can
@@ -873,9 +874,9 @@ changed picture.
   WebGPU only once the backend holds its device, WebGL2 where the renderer fell back, each named by
   its own device or context, and nothing for a renderer that is not the native one.
 - `editor/__tests__/PlannerScene.surveyed-room.test.tsx`: in the manner of `PlannerScene.test.tsx`,
-  what the scene draws: the shell exactly as today with the switch off, the shell
+  what the scene draws: the shell exactly as today with the switch off or no survey, the shell
   until ready and the surveyed room after, the shell and the note on failure, another venue's room,
-  the Grand Hall left alone, a history preview; and the opening pose the camera
+  a production build, the Grand Hall left alone, a history preview; and the opening pose the camera
   rig is handed: none while the shell stands, the fitted one (one object through re-renders, and
   through the room's space being set again as an equal object) once the surveyed room is drawn,
   the hall's own for the hall, and for the listed Saloon its own chosen view as a pose for each

@@ -1,10 +1,31 @@
 import { describe, it, expect } from "vitest";
 import {
   computeSmoothedVelocity,
+  vectorLength,
   updateDisplacement,
   updateRotation,
   VELOCITY_SMOOTHING,
 } from "../useClothPhysics.js";
+
+describe("vectorLength", () => {
+  it("returns 0 for zero vector", () => {
+    expect(vectorLength([0, 0, 0])).toBe(0);
+  });
+
+  it("returns correct length for unit axis vectors", () => {
+    expect(vectorLength([1, 0, 0])).toBeCloseTo(1, 10);
+    expect(vectorLength([0, 1, 0])).toBeCloseTo(1, 10);
+    expect(vectorLength([0, 0, 1])).toBeCloseTo(1, 10);
+  });
+
+  it("returns correct length for 3-4-5 scaled triangle", () => {
+    expect(vectorLength([3, 4, 0])).toBeCloseTo(5, 10);
+  });
+
+  it("returns correct length for diagonal vector", () => {
+    expect(vectorLength([1, 1, 1])).toBeCloseTo(Math.sqrt(3), 10);
+  });
+});
 
 describe("computeSmoothedVelocity", () => {
   it("returns raw velocity when smoothing is 0", () => {
@@ -34,7 +55,7 @@ describe("computeSmoothedVelocity", () => {
     for (let i = 0; i < 60; i++) {
       vel = computeSmoothedVelocity(vel, [0, 0, 0], VELOCITY_SMOOTHING);
     }
-    expect(Math.hypot(...vel)).toBeLessThan(0.01);
+    expect(vectorLength(vel)).toBeLessThan(0.01);
   });
 });
 
@@ -90,7 +111,7 @@ describe("simulated physics loop", () => {
     // Phase 1: move fast for 30 frames
     for (let i = 0; i < 30; i++) {
       vel = computeSmoothedVelocity(vel, [20, 0, 0], VELOCITY_SMOOTHING);
-      disp = updateDisplacement(disp, Math.hypot(...vel), 0.016);
+      disp = updateDisplacement(disp, vectorLength(vel), 0.016);
     }
     const peakDisp = disp;
     expect(peakDisp).toBeGreaterThan(0.3);
@@ -98,7 +119,7 @@ describe("simulated physics loop", () => {
     // Phase 2: stop for 120 frames
     for (let i = 0; i < 120; i++) {
       vel = computeSmoothedVelocity(vel, [0, 0, 0], VELOCITY_SMOOTHING);
-      disp = updateDisplacement(disp, Math.hypot(...vel), 0.016);
+      disp = updateDisplacement(disp, vectorLength(vel), 0.016);
     }
     expect(disp).toBeLessThan(0.05);
   });

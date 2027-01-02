@@ -51,17 +51,38 @@ import { arrowHeldOnTheView, useEscapeLayer, usePlannerKeyBindings } from "../li
 import { watchViewHand, type ViewHand } from "../lib/view-hand.js";
 
 export {
+  DAMPING_FACTOR,
+  DAMPING_SETTLE_FRAMES,
+  EDGE_SCROLL_ZONE,
+  MAX_POLAR_ANGLE,
+  MIN_POLAR_ANGLE,
+  PAN_SPEED,
+  ZOOM_FRICTION,
+  ZOOM_IMPULSE,
+  ZOOM_VELOCITY_THRESHOLD,
   computeCameraTarget,
   computeDefaultCameraPosition,
   computeDistanceLimits,
+  computeEdgeScrollDirection,
+  computeKeyboardPanDirection,
+  computePanBounds,
+  isCameraKeyboardInputLocked,
+  isCameraKeyboardPanSuspendedByPlannerState,
+  type CameraKeyboardPlannerState,
 } from "../lib/camera-rig.js";
 
+// ---------------------------------------------------------------------------
+// Keyboard state tracking
+// ---------------------------------------------------------------------------
+
+/** Shared keyboard state — tracks which pan keys are currently held. */
 const keyboardKeys = new Set<string>();
 
 function readCameraKeyboardPlannerState(): CameraKeyboardPlannerState {
   const catalogue = useCatalogueStore.getState();
   const selection = useSelectionStore.getState();
   return {
+    catalogueDrawerOpen: catalogue.drawerOpen,
     catalogueSelectionActive: catalogue.selectedItemId !== null,
     catalogueDragActive: catalogue.dragActive,
     cameraReferenceDraftOpen: useCameraReferenceStore.getState().draft !== null,
@@ -90,6 +111,10 @@ function drainOrbitCoast(controls: OrbitControlsImpl): void {
   controls.update();
   controls.enableDamping = damping;
 }
+
+// ---------------------------------------------------------------------------
+// Props
+// ---------------------------------------------------------------------------
 
 export interface CameraRigProps {
   readonly dimensions: SpaceDimensions;
@@ -140,6 +165,10 @@ interface HumanPovDragState {
   readonly startY: number;
   readonly startAngles: HumanPovLookAngles;
 }
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
 
 /**
  * RTS-style camera rig (StarCraft 2 feel) for venue planning.
@@ -988,6 +1017,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       return;
     }
 
+    // Disable user controls during transition
     controls.enabled = false;
 
     // A glide takes the camera over wherever an earlier drag or turn left it
@@ -1080,6 +1110,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       const zoomFrom = camera.position.distanceTo(controls.target);
       camera.position.addScaledVector(dir, move);
 
+      // Clamp distance to limits
       const distance = camera.position.distanceTo(controls.target);
       if (distance < limits.minDistance) {
         dir.subVectors(camera.position, controls.target).normalize();
@@ -1093,8 +1124,10 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       // The wheel moved the camera (not at a limit it already stood on): a person moved it.
       if (Math.abs(camera.position.distanceTo(controls.target) - zoomFrom) > 1e-9) movedSinceArrival.current = true;
 
+      // Friction: decay velocity each frame
       zoomVelocity.current *= (1 - ZOOM_FRICTION);
 
+      // Snap to zero when negligible
       if (Math.abs(zoomVelocity.current) < ZOOM_VELOCITY_THRESHOLD) {
         zoomVelocity.current = 0;
       } else {
@@ -1104,6 +1137,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       controls.update();
     }
 
+    // Keyboard pan direction
     const [dx, dz] = computeKeyboardPanDirection(keyboardKeys);
 
     if (dx === 0 && dz === 0) return;
@@ -1114,6 +1148,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     const speedScale = distance / referenceDistance;
     const speed = computeKeyboardPanStep(delta, speedScale);
 
+    // Apply pan in camera-relative XZ plane
+    // Get camera's forward direction projected onto XZ plane
     const forward = panDelta.current;
     camera.getWorldDirection(forward);
     forward.y = 0;
@@ -1155,6 +1191,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       minDistance={limits.minDistance}
       maxDistance={limits.maxDistance}
       target={suspended || recoveryActive ? undefined : [target[0], target[1], target[2]]}
+      enableRotate
+      enablePan
       mouseButtons={{
         LEFT: -1 as number, // Disabled — reserved for object selection
         MIDDLE: 2, // THREE.MOUSE.PAN

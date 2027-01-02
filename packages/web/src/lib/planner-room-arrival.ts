@@ -70,6 +70,7 @@ export function plannerKeyboardNavigationEnabled(): boolean {
   const catalogue = useCatalogueStore.getState();
   const selection = useSelectionStore.getState();
   return !isCameraKeyboardPanSuspendedByPlannerState({
+    catalogueDrawerOpen: catalogue.drawerOpen,
     catalogueSelectionActive: catalogue.selectedItemId !== null,
     catalogueDragActive: catalogue.dragActive,
     cameraReferenceDraftOpen: useCameraReferenceStore.getState().draft !== null,

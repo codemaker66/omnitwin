@@ -617,7 +617,11 @@ describe.skipIf(target === undefined)("the older write routes and a plan kept as
         expectRefused(answer);
         expect(answer.headers["content-type"]).toBe("application/json; charset=utf-8");
         expect(answer.headers["content-length"]).toBe(String(Buffer.byteLength(REFUSAL_TEXT)));
+        const body = answer.json<Record<string, unknown>>();
+        expect(Object.keys(body)).toEqual(["error", "code"]);
+        expect(typeof body["error"] === "string" && body["error"].trim().length > 0).toBe(true);
       }
+      expect(late.body).toBe(early.body);
     });
   }, 40_000);
 

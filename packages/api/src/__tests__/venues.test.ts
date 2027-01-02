@@ -90,6 +90,19 @@ describe("POST /venues", () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it("passes validation with valid body (fails at DB)", async () => {
+    const res = await server.inject({
+      method: "POST",
+      url: "/venues",
+      headers: { authorization: `Bearer ${adminToken()}` },
+      payload: { name: "Test Venue", slug: "test-venue", address: "123 Test St" },
+    });
+    // Passes validation, fails at DB (mock URL) — should be 500, not 400
+    expect(res.statusCode).not.toBe(400);
+    expect(res.statusCode).not.toBe(401);
+    expect(res.statusCode).not.toBe(403);
+  });
 });
 
 // ---------------------------------------------------------------------------

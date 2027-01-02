@@ -1,3 +1,4 @@
+import { readyToConfirmPath } from "../api/confirm-rule.js";
 import { calendarPath } from "../api/diary.js";
 import { countPaths, enquiryListPath } from "../api/enquiries.js";
 import { askPageAhead } from "../api/client.js";
@@ -11,6 +12,7 @@ import { firstBoundaryHour, forgetBoundaryHours, noteBoundaryHour } from "../pag
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { correctedNowMs } from "./clock-offset.js";
 import { listPendingProgress } from "./progress-sync-queue.js";
+import { DIARY_WRITE_ROLES, hasRole } from "./role-capabilities.js";
 import { progressPath, setupSheetPath } from "./sheet-progress.js";
 
 // ---------------------------------------------------------------------------
@@ -95,8 +97,13 @@ function diaryQuestions(venueId: string): readonly string[] {
 const deskAt = (query: URLSearchParams): string => query.get("view") ?? "enquiries";
 
 /** By that name. */
-const DESK_QUESTIONS: Readonly<Record<string, (venueId: string) => readonly string[]>> = {
-  enquiries: () => [enquiryListPath({ order: "created_desc", ...firstPageWindow() }), ...countPaths()],
+const DESK_QUESTIONS: Readonly<Record<string, (venueId: string, role: string | undefined) => readonly string[]>> = {
+  // Whoever confirms bookings is shown the one that is ready with the list, so
+  // that it does not come after it and have to wait for a press (T-1116).
+  enquiries: (venueId, role) => [
+    enquiryListPath({ order: "created_desc", ...firstPageWindow() }), ...countPaths(),
+    ...(hasRole(DIARY_WRITE_ROLES, role) ? [readyToConfirmPath(venueId)] : []),
+  ],
   search: () => ["/clients/upcoming", "/clients/recent"],
   proposals: () => ["/proposals/desk?limit=50&offset=0"],
   pipeline: () => ["/crm/pipeline?limit=50&order=due"],
@@ -105,7 +112,8 @@ const DESK_QUESTIONS: Readonly<Record<string, (venueId: string) => readonly stri
 
 /** Asks what the page at this address will ask first, if it is one of these. */
 export function askStaffPageAhead(address: URL): void {
-  const venueId = useAuthStore.getState().user?.venueId ?? null;
+  const user = useAuthStore.getState().user;
+  const venueId = user?.venueId ?? null;
   if (venueId === null) return;
   const layout = SETUP_SHEET.exec(address.pathname)?.[1];
   if (layout !== undefined) askSetupSheet(layout, address.searchParams.get("eventId"));
@@ -119,5 +127,5 @@ export function askStaffPageAhead(address: URL): void {
   // The one on the screen stays as it is, and asks nothing: the header's own name leads to it, and so does putting a record away.
   if (window.location.pathname === "/dashboard" && deskAt(new URLSearchParams(window.location.search)) === desk) return;
   const questions = DESK_QUESTIONS[desk];
-  if (questions !== undefined) askPageAhead(questions(venueId));
+  if (questions !== undefined) askPageAhead(questions(venueId, user?.role));
 }

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CRAFTED_TEXTURE_IDS,
   craftedTextureFormat,
+  isCraftedTextureId,
   paintCraftedTexture,
   type CraftedTextureId,
   type CraftedTexturePaintAnswer,
@@ -118,6 +119,7 @@ describe("crafted texture recipes", () => {
     // The worker transfers the whole buffer, which the page checks against the map's size.
     expect(pixels.byteOffset).toBe(0);
     expect(pixels.buffer.byteLength).toBe(size * size * 4);
+    expect(isCraftedTextureId(id)).toBe(true);
     // A normal map rests level; any other at its mean, in linear light for
     // colour, so the moment it is painted shows detail arriving, not a new tone.
     if (id.endsWith("-normal")) {
@@ -134,6 +136,12 @@ describe("crafted texture recipes", () => {
       const mean = linear ? toSrgb(sum / (size * size)) : sum / (size * size);
       expect(Math.abs(mean - (rest[channel] ?? 0))).toBeLessThanOrEqual(1);
     });
+  });
+
+  it("knows its own maps and nothing else", () => {
+    expect(isCraftedTextureId("damask-colour")).toBe(true);
+    expect(isCraftedTextureId("toString")).toBe(false);
+    expect(isCraftedTextureId(7)).toBe(false);
   });
 });
 
@@ -313,7 +321,8 @@ describe("the worker painter", () => {
     worker.answer(marked);
     await settle();
     for (const texture of [short, refused]) {
-      const id = texture.name.slice("crafted:".length) as CraftedTextureId;
+      const id = texture.name.slice("crafted:".length);
+      if (!isCraftedTextureId(id)) throw new Error(`unexpected name ${texture.name}`);
       expect(Array.from(pixelsOf(texture))).toEqual(Array.from(paintCraftedTexture(id)));
     }
     expect(pixelsOf(kept).every((byte) => byte === 7)).toBe(true);
@@ -407,8 +416,9 @@ describe("the worker painter", () => {
 });
 
 describe("the painting worker's script", () => {
-  it("answers a map with its pixels, the buffer transferred, and says when a map could not be painted", async () => {
+  it("answers a map with its pixels, the buffer transferred, and refuses what is not a map", async () => {
     const posted: { message: CraftedTexturePaintAnswer; transfer: Transferable[] | undefined }[] = [];
+    // What arrives is whatever the page sent, checked by the worker itself.
     const scope: {
       onmessage: ((event: MessageEvent<unknown>) => void) | null;
       postMessage: (message: CraftedTexturePaintAnswer, transfer?: Transferable[]) => void;
@@ -425,6 +435,6 @@ describe("the painting worker's script", () => {
     expect(painted.message.id).toBe(4);
     expect(Array.from(new Uint8Array(painted.message.pixels))).toEqual(Array.from(paintCraftedTexture("linen-normal")));
     expect(painted.transfer).toEqual([painted.message.pixels]);
-    expect(refused?.message).toMatchObject({ id: 5, ok: false });
+    expect(refused?.message).toEqual({ id: 5, ok: false, error: "Not a crafted texture: toString" });
   });
 });

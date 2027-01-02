@@ -13,7 +13,7 @@ import {
 } from "../plan-document.js";
 import { PlanDecisionSchema, documentFromRows, planOpaqueGroupId, planTableNumber, type PlanDecision, type PlanRow } from "../plan-rows.js";
 import { TABLE_SETTING_TOKENS } from "../plan-table-service.js";
-import { PLAN_FIXTURE_NAMES, REPORTED_FIXTURE_NAMES, reportedFixture } from "./plan-fixtures/read.js";
+import { PLAN_FIXTURE_NAMES, REPORTED_FIXTURE_NAMES, planFixture, reportedFixture } from "./plan-fixtures/read.js";
 
 // ---------------------------------------------------------------------------
 // documentFromRows answers for every row the database can hold, loses nothing
@@ -62,6 +62,23 @@ describe("the document a plan's rows give", () => {
     const carried = stored.room.pieces.flatMap((piece) => (piece.carried === undefined ? [] : [{ pieceId: piece.id, carried: piece.carried }]));
     expect(carried).toEqual(fixture.carried);
     for (const decision of decisions) expect(PlanDecisionSchema.parse(decision)).toEqual(decision);
+  });
+
+  it("keeps odd-values.json as first written, and differs from it now only by the four groups of text it carries", () => {
+    // Studio's own tests hold the file; what the answer now adds to it is in odd-values.report.json.
+    const first = planFixture("odd-values");
+    const now = reportedFixture("odd-values");
+    const changed = now.document.room.pieces.filter((piece, n) => JSON.stringify(piece) !== JSON.stringify(first.document.room.pieces[n]));
+    expect(changed.map(({ id, groupId }) => [id, groupId])).toEqual([
+      ["78d5ada8-5db8-4f61-afdd-808b8d6051b1", opaqueGroup(now.plan.id, "table four")],
+      ["c2fdf4a0-ded9-40ef-ab9b-ea29067b4fea", opaqueGroup(now.plan.id, "four@hall")],
+      ["2a46edb6-a343-45c1-aaf3-3e44594c3882", opaqueGroup(now.plan.id, "")],
+      ["f5852bc3-5fc7-4f97-a6c0-27f60fbb4a4d", opaqueGroup(now.plan.id, "g".repeat(121))],
+    ]);
+    expect(said(now.decisions).filter((one) => !one.startsWith("kept-on-server")).sort()).toEqual([
+      ...Array.from({ length: 4 }, () => "group-opaque groupId"), ...Array.from({ length: 3 }, () => "note-unreadable notes"),
+      "number-replaced rotationY", "number-replaced scale",
+    ]);
   });
 
   it("has numbers where the database answers text, and a zero where it would be negative", () => {

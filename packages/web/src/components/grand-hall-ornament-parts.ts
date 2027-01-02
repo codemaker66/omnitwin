@@ -6,7 +6,7 @@
  * `GrandHallOrnaments` renders this description as the per-mesh tree and bakes
  * merged draw batches from it for surfaces that are fully opaque.
  *
- *   - Crown moulding, skirting, and brass chair rails
+ *   - Crown moulding, skirting, and raised dark-timber wainscot panels
  *   - Pilasters framing the three arched windows on one long wall
  *   - Curtain-dressed arched-window facades with cool daylight panes
  *   - Ochre mural frieze, three opposite-wall double doors, and short-end focal wall cues
@@ -211,17 +211,23 @@ function skirting(width: number, length: number): OrnamentSurfaceCluster {
 }
 
 // ---------------------------------------------------------------------------
-// Chair rails over the lower wall, broken at the doors. No raised dark panels:
-// on the window wall they read as black blocker squares between the frames,
-// curtains and pilasters, and at the short ends as extra doors or blockers.
+// Raised wainscot panels — dark lower-wall timber rather than flat colour
 // ---------------------------------------------------------------------------
 
 const WAINSCOT_PANEL_HEIGHT = 1.55;
 const WAINSCOT_PANEL_Y = 1.25;
+export const WAINSCOT_PANEL_TOP_Y = WAINSCOT_PANEL_Y + WAINSCOT_PANEL_HEIGHT / 2;
 const WAINSCOT_PANEL_INSET = 0.17;
+export const WINDOW_WALL_RESERVED_BAY_HALF_WIDTH = 2.15;
 
 export function computeWindowWallCenters(width: number): readonly number[] {
   return [-width * 0.29, 0, width * 0.29] as const;
+}
+
+export function isInWindowWallOpeningBay(x: number, width: number): boolean {
+  return computeWindowWallCenters(width).some(
+    (center) => Math.abs(x - center) <= WINDOW_WALL_RESERVED_BAY_HALF_WIDTH,
+  );
 }
 
 const FRONT_DOOR_WIDTH = 1.42;
@@ -269,12 +275,40 @@ export function computeOppositeLongWallChairRailSegments(width: number): readonl
   return segments;
 }
 
+export function computeVisibleLongWainscotPanelCenters(
+  _width: number,
+  side: "back" | "front",
+): readonly number[] {
+  // The arched-window wall already carries tall window frames, curtains,
+  // pilasters, and daylight panes. Dark raised panels on this wall read as
+  // black blocker squares in the placeholder renderer, so keep them off the
+  // window wall. The opposite long wall keeps rails and the explicit door
+  // assemblies, but not repeated dark panel blocks.
+  if (side === "front") return [];
+  return [];
+}
+
+export function computeVisibleShortWainscotPanelCenters(
+  _length: number,
+  _side: "left" | "right",
+): readonly number[] {
+  // The short ends carry distinct architectural cues rather than repeated
+  // lower-wall plaques. Keep their treatment to continuous rails and explicit
+  // focal elements so the placeholder does not imply extra doors or blockers.
+  return [];
+}
+
 function wainscotRaisedPanels(width: number, length: number): OrnamentSurfaceCluster {
   const halfW = width / 2;
   const halfL = length / 2;
 
+  const backLongX = computeVisibleLongWainscotPanelCenters(width, "back");
+  const frontLongX = computeVisibleLongWainscotPanelCenters(width, "front");
   const backLongChairRailSegments = [{ centerX: 0, width: width - 0.65 }] as const;
   const frontLongChairRailSegments = computeOppositeLongWallChairRailSegments(width);
+  const leftShortZ = computeVisibleShortWainscotPanelCenters(length, "left");
+  const rightShortZ = computeVisibleShortWainscotPanelCenters(length, "right");
+  const shortPanelSpacing = length / 5;
   const longChairRailY = WAINSCOT_PANEL_Y + WAINSCOT_PANEL_HEIGHT / 2 + 0.12;
 
   return {
@@ -286,6 +320,11 @@ function wainscotRaisedPanels(width: number, length: number): OrnamentSurfaceClu
         `raised-wainscot-${sideIndex === 0 ? "back" : "front"}`,
         [
           group([
+            ...(sideIndex === 0 ? backLongX : frontLongX).map((x, i) => mesh(
+              box((width / 12) * 0.72, WAINSCOT_PANEL_HEIGHT, 0.055),
+              standard(i % 2 === 0 ? PANEL_DARK_OAK : PANEL_SHADOW, 0.74, 0),
+              { position: [x, WAINSCOT_PANEL_Y, z] },
+            )),
             ...(sideIndex === 0 ? backLongChairRailSegments : frontLongChairRailSegments).map((segment) => mesh(
               box(segment.width, 0.1, 0.075),
               standard(BRASS_GOLD, 0.45, 0.25),
@@ -302,6 +341,11 @@ function wainscotRaisedPanels(width: number, length: number): OrnamentSurfaceClu
         `raised-wainscot-${sideIndex === 0 ? "left" : "right"}`,
         [
           group([
+            ...(sideIndex === 0 ? leftShortZ : rightShortZ).map((z, i) => mesh(
+              box(0.055, WAINSCOT_PANEL_HEIGHT, shortPanelSpacing * 0.72),
+              standard(i % 2 === 0 ? PANEL_DARK_OAK : PANEL_SHADOW, 0.74, 0),
+              { position: [x, WAINSCOT_PANEL_Y, z] },
+            )),
             mesh(box(0.075, 0.1, length - 0.65), standard(BRASS_GOLD, 0.45, 0.25), {
               position: [x, WAINSCOT_PANEL_Y + WAINSCOT_PANEL_HEIGHT / 2 + 0.12, 0],
             }),

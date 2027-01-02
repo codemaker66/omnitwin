@@ -86,7 +86,7 @@ function saloon(revision = 1, standing: readonly FixtureThing[] = []): SurveyedR
   const frame = buildRoomFrame(record.room.outline);
   const reliefs = { walls: null, ceiling: null };
   return {
-    entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision }, record, frame,
+    entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision }, record, frame, reliefs,
     geometry: buildRoomGeometry(record, frame, reliefs), things: standing.map(loadedThing),
   };
 }

@@ -355,6 +355,12 @@ export function rebaseOntoServer({ server, base, local, yielded, changedOverColl
   return { objects, lostToRemoteDelete: lost };
 }
 
+/** Ids this client changed since the base it last confirmed: changed, newly
+ *  placed, and deleted (in base, gone from local). */
+export function locallyModifiedIds(base: readonly EditorObject[], local: readonly EditorObject[]): ReadonlySet<string> {
+  return changedBetween(base, local);
+}
+
 /** Ids that differ between two documents: changed, added or removed. */
 export function changedBetween(before: readonly EditorObject[], after: readonly EditorObject[]): Set<string> {
   const beforeById = new Map(before.map((object) => [object.id, object]));

@@ -1,8 +1,12 @@
 import { act, cleanup, render } from "@testing-library/react";
-import { lazy, Suspense, type ReactElement } from "react";
+import { lazy, Suspense, useContext, type ReactElement } from "react";
 import {
   createMemoryRouter,
+  MemoryRouter,
+  Route,
   RouterProvider,
+  Routes,
+  UNSAFE_NavigationContext,
   useLocation,
   useNavigate,
   type RouteObject,
@@ -22,7 +26,7 @@ import { TWIN_FIXTURE_MANIFEST } from "../__fixtures__/twin-fixture.js";
 // and the dive's two writes in one tick put the old viewpoint back (both
 // measured on master, 26 Oct 2026, T-674).
 //
-// Every case runs under a data router (the
+// Every case runs under a declarative MemoryRouter, under a data router (the
 // kind the app runs on: router.tsx's createBrowserRouter shares this core),
 // and under a data router whose routes have loaders, where navigations finish
 // a tick later. Writes are made through functions captured before the tick,
@@ -61,6 +65,17 @@ interface Mounted {
   readonly commitsAtOnce: boolean;
 }
 
+let navigator: unknown = null;
+function NavigatorProbe(): null {
+  navigator = useContext(UNSAFE_NavigationContext).navigator;
+  return null;
+}
+
+function memoryHistoryAddress(): string {
+  const { location } = navigator as { location: { pathname: string; search: string } };
+  return `${location.pathname}${location.search}`;
+}
+
 let disposeRouter: (() => void) | null = null;
 
 function dataRouter(entry: string, loaders: boolean): Mounted {
@@ -83,6 +98,21 @@ function dataRouter(entry: string, loaders: boolean): Mounted {
 }
 
 const ROUTERS: Record<string, (entry: string) => Mounted> = {
+  "a MemoryRouter": (entry) => ({
+    ui: (
+      <Suspense fallback="loading">
+        <MemoryRouter initialEntries={[entry]}>
+          <NavigatorProbe />
+          <Routes>
+            <Route path="/twin" element={<Harness />} />
+            <Route path="/other" element={<NeverLoads />} />
+          </Routes>
+        </MemoryRouter>
+      </Suspense>
+    ),
+    address: memoryHistoryAddress,
+    commitsAtOnce: true,
+  }),
   "a data router": (entry) => dataRouter(entry, false),
   "a data router with loaders": (entry) => dataRouter(entry, true),
 };
@@ -127,6 +157,7 @@ beforeEach(() => {
   walk = null;
   mode = null;
   navigateTo = null;
+  navigator = null;
   rafClock = 0;
   rafCallbacks.clear();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback): number => {

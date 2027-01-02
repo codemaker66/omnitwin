@@ -238,7 +238,6 @@ const firstFloorSchema = z.object({
   version: z.literal(1),
   source: z.object({ file: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/), page: z.number().int().positive() }),
   registration: z.object({
-    /** Plan points (PDF) to planner (x, z): rows x and z of an affine map. */
     affine: z.tuple([z.tuple([z.number(), z.number(), z.number()]), z.tuple([z.number(), z.number(), z.number()])]),
     residuals: z.object({ fitted: z.record(z.string(), residual) }),
   }),
@@ -256,8 +255,11 @@ export interface PlanPolygon {
 export interface FirstFloorPlan {
   readonly walls: readonly PlanPolygon[];
   readonly floor: readonly PlanPolygon[];
+  /** Plan points (PDF) to planner (x, z): rows x and z of an affine map. */
+  readonly affine: readonly [readonly [number, number, number], readonly [number, number, number]];
   /** The registration's residuals against the scanned walls, per region (median and p90, metres). */
   readonly residuals: Readonly<Record<string, { readonly metres: number; readonly median: number; readonly p90: number }>>;
+  readonly sourceSha256: string;
 }
 
 /** Reads first-floor-2010.json, rejecting anything malformed. */
@@ -265,10 +267,18 @@ export function parseFirstFloor(value: unknown): FirstFloorPlan {
   const parsed = firstFloorSchema.safeParse(value);
   if (!parsed.success) throw new Error(`Grand Hall first floor: ${parsed.error.issues[0]?.message ?? "malformed"}`);
   const data = parsed.data;
+  const toPolygon = (entry: z.infer<typeof polygon>): PlanPolygon => ({
+    id: entry.id,
+    source: entry.source,
+    outline: entry.outline.map(([x, zz]): PlanPoint => [x, zz]),
+    holes: entry.holes.map((hole) => hole.map(([x, zz]): PlanPoint => [x, zz])),
+  });
   return {
-    walls: data.walls,
-    floor: data.floor,
+    walls: data.walls.map(toPolygon),
+    floor: data.floor.map(toPolygon),
+    affine: data.registration.affine,
     residuals: data.registration.residuals.fitted,
+    sourceSha256: data.source.sha256,
   };
 }
 

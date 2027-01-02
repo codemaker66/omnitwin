@@ -97,12 +97,14 @@ describe("native SOG data adapter", () => {
     await expect(decodeSogArchive(await archive(source.meta, source.images), decode)).rejects.toThrow("safe files");
   });
 
-  it("rejects corrupt palettes and mismatched images", async () => {
+  it("rejects corrupt palettes, mismatched images and cancellation", async () => {
     const source = fixture(2, true);
     (source.meta.shN as { bands: number }).bands = 3;
     const bytes = await archive(source.meta, source.images);
     await expect(decodeSogArchive(bytes, source.decode)).rejects.toThrow("degree");
     await expect(decodeSogArchive(bytes, () => Promise.resolve({ width: 2, height: 1, data: new Uint8ClampedArray(8) }))).rejects.toThrow("dimensions");
+    const controller = new AbortController(); controller.abort();
+    await expect(decodeSogArchive(bytes, source.decode, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("rejects lossy or oversized WebP before invoking libwebp", () => {

@@ -67,7 +67,7 @@ describe("instancing parity", () => {
       "utf8",
     );
 
-    expect(source.match(/normalizeFurnitureScale\(item\.scale\)/g)?.length)
+    expect(source.match(/normalizedFurniturePresentationScale\(item\.scale\)/g)?.length)
       .toBe(2);
     expect(source).toContain("castShadow={shadows.castShadow}");
     expect(source).toContain("receiveShadow={shadows.receiveShadow}");

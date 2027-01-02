@@ -52,7 +52,7 @@ import { fetchSurveyRecord, SurveyLoadError, type SurveyLoadFailure } from "./lo
 import { assertReliefIds, parseReliefContainer, type ReliefMesh } from "./relief-container.js";
 import { buildRoomFrame, type RoomFrame } from "./room-frame.js";
 import {
-  buildCeilingGeometry, buildFloorGeometry, buildWallsGeometry, holdCeilingToWalls, reliefSpan, type RoomGeometry,
+  buildCeilingGeometry, buildFloorGeometry, buildWallsGeometry, holdCeilingToWalls, type RoomGeometry, type RoomReliefs,
 } from "./room-geometry.js";
 import type { SurveyedRoomEntry } from "./room-registry.js";
 import type { SurveyRecord, SurveyThing } from "./survey-record.js";
@@ -105,6 +105,8 @@ export interface SurveyedRoom {
   readonly entry: SurveyedRoomEntry;
   readonly record: SurveyRecord;
   readonly frame: RoomFrame;
+  /** The measured reliefs as read from their files. */
+  readonly reliefs: RoomReliefs;
   /** The room's surfaces as plain arrays, built from the record and the reliefs. */
   readonly geometry: RoomGeometry;
   /** What stands in the room, in the record's order; none for a room whose record lists nothing. */
@@ -189,6 +191,18 @@ export const THING_BOUNDS_TOLERANCE = 0.001;
 
 const AXES = ["x", "y", "z"] as const;
 
+/** The lowest and highest value of one axis (0 x, 1 y, 2 z) of a mesh's positions. */
+function positionSpan(positions: Float32Array, axis: 0 | 1 | 2): readonly [number, number] {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = axis; i < positions.length; i += 3) {
+    const value = positions[i] ?? 0;
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return [low, high];
+}
+
 /**
  * Refuses a mesh whose own box is not the record's `bounds`: a "geometry"
  * failure naming the file, each axis the two differ on and by how much. Such
@@ -199,7 +213,7 @@ const AXES = ["x", "y", "z"] as const;
 function holdToRecordedBounds(entry: SurveyedRoomEntry, thing: SurveyThing, mesh: ThingMesh): void {
   const apart: string[] = [];
   for (const axis of [0, 1, 2] as const) {
-    const [low, high] = reliefSpan(mesh.positions, axis);
+    const [low, high] = positionSpan(mesh.positions, axis);
     const ends = [["starts", "start", low, thing.bounds.min[axis]], ["ends", "end", high, thing.bounds.max[axis]]] as const;
     for (const [meshVerb, boundsVerb, own, recorded] of ends) {
       const by = Math.abs(own - recorded);
@@ -296,6 +310,7 @@ async function load(entry: SurveyedRoomEntry, signal: AbortSignal, onProgress: (
     Promise.all(listedThings.map((thing) => counted(loadThing(entry, record, thing, signal)))),
   ]);
   signal.throwIfAborted();
+  const reliefs: RoomReliefs = { walls, ceiling };
   const frame = built(entry, SURVEY_RECORD_FILE, () => buildRoomFrame(record.room.outline));
   const geometry: RoomGeometry = {
     walls: built(entry, record.relief.file, () => buildWallsGeometry(record, frame, walls)),
@@ -305,7 +320,7 @@ async function load(entry: SurveyedRoomEntry, signal: AbortSignal, onProgress: (
   // A flat ceiling against the walls as measured. The record's own heights already agree
   // (survey-record.ts), so what disagrees here is the walls' relief.
   built(entry, record.relief.file, () => { holdCeilingToWalls(record, geometry.walls, geometry.ceiling); });
-  return { entry, record, frame, geometry, things };
+  return { entry, record, frame, reliefs, geometry, things };
 }
 
 /**
@@ -346,7 +361,7 @@ const IDLE: SurveyedRoomState = { status: "idle" };
 const STARTING: SurveyedRoomState = { status: "loading", settled: 0, expected: null };
 
 interface Held {
-  /** The load the state belongs to: an entry's slug, folder and revision. */
+  /** The load the state belongs to: an entry and an attempt at it. */
   readonly key: string | null;
   readonly state: SurveyedRoomState;
 }
@@ -362,12 +377,15 @@ const NOTHING_HELD: Held = { key: null, state: IDLE };
  * the same entry come back it is loaded afresh, never shown first as it stood
  * before (a room mounted, unmounted and mounted again would fetch its
  * photographs and hold the frames to compile twice; a failure would flash).
+ *
+ * `attempt` loads the same entry again: a caller that offers another try
+ * after a failure raises it by one.
  */
-export function useSurveyedRoom(entry: SurveyedRoomEntry | null): SurveyedRoomState {
+export function useSurveyedRoom(entry: SurveyedRoomEntry | null, attempt = 0): SurveyedRoomState {
   const slug = entry?.slug ?? null;
   const base = entry?.base ?? null;
   const revision = entry?.revision ?? null;
-  const key = slug === null || base === null || revision === null ? null : `${slug}@${base}?r=${String(revision)}`;
+  const key = slug === null || base === null || revision === null ? null : `${slug}@${base}?r=${String(revision)}#${String(attempt)}`;
   const [held, setHeld] = useState<Held>(NOTHING_HELD);
 
   useEffect(() => {
@@ -385,7 +403,7 @@ export function useSurveyedRoom(entry: SurveyedRoomEntry | null): SurveyedRoomSt
     );
     return () => {
       controller.abort();
-      // The load has left (another entry, or none): what was held for it goes with it.
+      // The load has left (another entry, another attempt, or none): what was held for it goes with it.
       setHeld(NOTHING_HELD);
     };
   }, [base, key, revision, slug]);

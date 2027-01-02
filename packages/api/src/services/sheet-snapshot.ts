@@ -123,8 +123,8 @@ function hydrateSnapshotRow(row: SnapshotRow): ConfigurationSheetSnapshot {
 // Noted as cleanup candidate for Phase 2 review.
 // ---------------------------------------------------------------------------
 
-/** The extraction's inputs for a layout, its room's frame included. */
-async function loadExtractionInputs(
+/** The extraction's inputs for a layout, its room's frame included; exported for its test. */
+export async function loadExtractionInputs(
   db: Database,
   configId: string,
 ): Promise<ExtractionInput | null> {
@@ -196,6 +196,8 @@ async function loadExtractionInputs(
 
   return {
     placements,
+    // Only the source hash of this extraction is used, and it does not count accessories.
+    accessoryMap: new Map(),
     metadata,
     // The room's frame, the middle of its floor included; the source hash keeps only its width and length.
     room: roomFrameOf(space),

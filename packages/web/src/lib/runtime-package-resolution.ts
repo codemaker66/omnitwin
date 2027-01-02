@@ -316,9 +316,11 @@ export interface RuntimeAssetOptions {
  * reported as `staged` and labelled as unregistered, never as reviewed.
  */
 export function decideRuntimeAsset(
+  _manualUrl: string | null,
   published: RuntimePackage | null,
   options: RuntimeAssetOptions = {},
 ): RuntimeAssetDecision {
+  void _manualUrl;
   if (published !== null) {
     const packageUrl = usablePackageUrl(published);
     if (packageUrl !== null) {

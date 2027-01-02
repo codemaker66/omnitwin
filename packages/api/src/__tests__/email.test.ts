@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import Fastify from "fastify";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
@@ -9,6 +11,10 @@ import {
   enquiryRejected,
   formatCalendarDay,
 } from "../services/email-templates.js";
+
+// ---------------------------------------------------------------------------
+// Email template tests
+// ---------------------------------------------------------------------------
 
 /** The words a reader sees: styles, tags and react-email's comment markers
  *  stripped (the hold-reminders precedent). */
@@ -246,6 +252,24 @@ describe("formatCalendarDay", () => {
   });
 });
 
+describe("email preview URLs", () => {
+  it("uses planner routes in local preview sample data", async () => {
+    const sources = await Promise.all([
+      readFile(resolve("emails/enquiry-approved.tsx"), "utf-8"),
+      readFile(resolve("emails/config-approved.tsx"), "utf-8"),
+      readFile(resolve("emails/config-changes-requested.tsx"), "utf-8"),
+      readFile(resolve("emails/config-rejected.tsx"), "utf-8"),
+    ]);
+    const combined = sources.join("\n");
+
+    expect(combined).toContain("/plan/");
+    expect(combined).not.toContain("/editor/");
+    // The approval sample passes the stored calendar date, as the route does,
+    // so the preview shows the email's own wording of it.
+    expect(sources[0]).toMatch(/eventDate: "\d{4}-\d{2}-\d{2}"/u);
+  });
+});
+
 describe("enquiryRejected", () => {
   const baseData = {
     venueName: "Trades Hall Glasgow",
@@ -318,10 +342,12 @@ interface FakeDb {
   };
 }
 
-function makeFakeDb(): FakeDb {
+function makeFakeDb(): FakeDb & { __lastUpdateKey: string | null } {
   const rows: FakeRow[] = [];
+  let lastUpdateKey: string | null = null;
   const fake = {
     rows,
+    __lastUpdateKey: lastUpdateKey,
     insert: (_table: unknown) => ({
       values: (v: Partial<FakeRow>): Promise<void> => {
         const key = v.idempotencyKey ?? "";
@@ -361,6 +387,7 @@ function makeFakeDb(): FakeDb {
             if (patch.lastError !== undefined) target.lastError = patch.lastError;
             if (patch.attemptCount !== undefined) target.attemptCount = patch.attemptCount;
             if (patch.sentAt !== undefined) target.sentAt = patch.sentAt;
+            lastUpdateKey = target.idempotencyKey;
           };
           return {
             then: (onFulfilled, onRejected) => {
@@ -378,7 +405,9 @@ function makeFakeDb(): FakeDb {
       }),
     }),
   };
-  return fake as FakeDb;
+  // Expose last-update tracker via getter so closures can observe it.
+  Object.defineProperty(fake, "__lastUpdateKey", { get: () => lastUpdateKey });
+  return fake as FakeDb & { __lastUpdateKey: string | null };
 }
 
 interface CapturedLog {

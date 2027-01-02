@@ -135,8 +135,9 @@ export type ImpliedAccessory = z.infer<typeof ImpliedAccessorySchema>;
 // (rectangular) linen has no stated quantity, so trestles imply nothing.
 //
 // Accessories are also not the place for technical consequences. A lectern's
-// water and a projector's cabling already stand as `equipmentTags`
-// ("water-supply", "av-cable-path") on the catalogue entry; duplicating them here
+// water and a projector's cabling already travel as `equipmentTags`
+// ("water-supply", "av-cable-path") on the catalogue entry, which the event
+// sheet extractor renders as technical requirements; duplicating them here
 // produced a second, unsourced instruction for the same thing.
 export const ACCESSORY_RULES: Readonly<Record<string, readonly ImpliedAccessory[]>> = {
   // --- Tables → the venue's own linen ---
@@ -161,7 +162,7 @@ export const ACCESSORY_RULES: Readonly<Record<string, readonly ImpliedAccessory[
   // No stage skirt appears in the venue's equipment document.
   "Platform": [],
   "Narrow Platform": [],
-  // AV consequences stand as equipmentTags, not as accessories.
+  // AV consequences travel as equipmentTags, not as accessories.
   "Laser Projector": [],
   "Projector Screen": [],
   "Table Microphone": [],

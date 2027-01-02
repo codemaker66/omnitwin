@@ -177,6 +177,7 @@ describe("the first floor from the 2010 plan", () => {
   it("reads the published plan, every polygon with the plan's paths it came from", () => {
     expect(plan.walls.length).toBeGreaterThan(10);
     expect(plan.floor.length).toBeGreaterThan(0);
+    expect(plan.sourceSha256).toMatch(/^[0-9a-f]{64}$/);
     for (const polygon of [...plan.walls, ...plan.floor]) {
       expect(polygon.source).toMatch(/^FIRST 2010\.pdf p1/);
       expectClosedSimple(polygon.outline, polygon.id);

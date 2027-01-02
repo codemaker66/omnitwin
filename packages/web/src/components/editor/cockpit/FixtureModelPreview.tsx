@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { GLTFLoader, type GLTF } from "three-stdlib";
@@ -121,7 +121,9 @@ export function FixtureModelPreview({ model }: { readonly model: SelectedFixture
       <Canvas camera={{ position: [2, 1.6, 2], fov: 40 }} dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
         <ambientLight intensity={0.9} />
         <directionalLight position={[3, 5, 2]} intensity={1.1} />
-        <ModelMesh model={model} onError={onError} onReady={onReady} />
+        <Suspense fallback={null}>
+          <ModelMesh model={model} onError={onError} onReady={onReady} />
+        </Suspense>
         <OrbitControls enablePan={false} enableZoom={false} autoRotate autoRotateSpeed={2.4} />
       </Canvas>
       {readyModel !== model && <ActivityStatus className="lens-panel__model-loading">Loading fixture model…</ActivityStatus>}

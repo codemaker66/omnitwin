@@ -21,13 +21,13 @@ import {
 // the dive's two writes in one tick put the old viewpoint back.
 //
 // The router itself knows the current address. A data router's state (or, while
-// a navigation is pending, the place it is going) changes the moment a
-// navigation is made, so an edit reads the
+// a navigation is pending, the place it is going) and a declarative router's
+// history both change the moment a navigation is made, so an edit reads the
 // address there, decides from it whether to write and how (push or replace),
 // and changes only its own keys. React Router has no public read for this; the
 // contexts below are its own (InventoryNavigationGuard uses the data-router one
 // to tell which kind of router it is under). The rendered params remain the
-// fallback under a router of another kind, as tests use.
+// fallback for a router that exposes neither.
 //
 // An edit made after the visitor has left the tour's page, as a hop that lands
 // while the next page's chunk is still loading would, is dropped: the tour's
@@ -47,6 +47,22 @@ interface Address {
   readonly search: string;
 }
 
+/** A declarative router's navigator is its history, which knows where it is. */
+function historyAddress(navigator: object): Address | null {
+  if (!("location" in navigator)) {
+    return null;
+  }
+  const { location } = navigator;
+  return typeof location === "object" &&
+    location !== null &&
+    "pathname" in location &&
+    typeof location.pathname === "string" &&
+    "search" in location &&
+    typeof location.search === "string"
+    ? { pathname: location.pathname, search: location.search }
+    : null;
+}
+
 /** The router's own pathnames carry its basename; rendered ones do not. */
 function withBasename(basename: string, pathname: string): string {
   return basename === "/" ? pathname : `${basename.replace(/\/+$/u, "")}${pathname}`;
@@ -56,7 +72,7 @@ export function useTwinSearchParams(): readonly [URLSearchParams, EditSearchPara
   const [searchParams, setSearchParams] = useSearchParams();
   const { pathname } = useLocation();
   const dataRouter = useContext(UNSAFE_DataRouterContext);
-  const { basename } = useContext(UNSAFE_NavigationContext);
+  const { basename, navigator } = useContext(UNSAFE_NavigationContext);
 
   // The newest committed render: the page the tour stands on, its params for
   // the fallback, and a setter from the current router hooks.
@@ -73,7 +89,7 @@ export function useTwinSearchParams(): readonly [URLSearchParams, EditSearchPara
         const { location, navigation } = dataRouter.router.state;
         now = navigation.location ?? location;
       } else {
-        now = {
+        now = historyAddress(navigator) ?? {
           pathname: withBasename(basename, rendered.pathname),
           search: `?${rendered.searchParams.toString()}`,
         };
@@ -87,7 +103,7 @@ export function useTwinSearchParams(): readonly [URLSearchParams, EditSearchPara
         rendered.setSearchParams(params, options);
       }
     },
-    [basename, dataRouter],
+    [basename, dataRouter, navigator],
   );
 
   return [searchParams, editSearchParams] as const;

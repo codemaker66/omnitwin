@@ -213,6 +213,7 @@ describe("Trades Hall room registry", () => {
     ]);
 
     for (const room of TRADES_HALL_RUNTIME_ROOMS) {
+      expect(room.slug).toBe(room.roomSlug);
       expect(room.defaultStatus).toMatch(/needs_/u);
       expect(room.registryRuntimeStatus).toBe("not_registered");
       expect(room.internalVisualEnabled).toBe(true);

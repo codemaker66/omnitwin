@@ -66,7 +66,7 @@ describe("TravelControls click aim", () => {
   it("aims with the pose the camera holds, not the one it last rendered", () => {
     const onTravel = vi.fn<(id: string) => void>();
     render(
-      <TravelControls hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
+      <TravelControls enabled hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
     );
     // The ?look= seed, written as InitialLookRig writes it: no frame since.
     camera.quaternion.setFromEuler(FACE_PLUS_X);
@@ -80,7 +80,7 @@ describe("TravelControls click aim", () => {
   it("finds nothing when the camera really does face away", () => {
     const onTravel = vi.fn<(id: string) => void>();
     render(
-      <TravelControls hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
+      <TravelControls enabled hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
     );
 
     clickCentre();
@@ -94,13 +94,13 @@ describe("TravelControls readiness", () => {
     const onTravel = vi.fn<(id: string) => void>();
     camera.quaternion.setFromEuler(FACE_PLUS_X);
     const view = render(
-      <TravelControls hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
+      <TravelControls enabled hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
     );
     expect(canvas.getAttribute("data-walk-ready")).toBe("scan_000");
 
     // Mid-hop a click is ignored, and the signal is withdrawn with it.
     view.rerender(
-      <TravelControls hopping currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
+      <TravelControls enabled hopping currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={onTravel} />,
     );
     expect(canvas.hasAttribute("data-walk-ready")).toBe(false);
     clickCentre();
@@ -108,11 +108,18 @@ describe("TravelControls readiness", () => {
 
     // Arrival re-arms it for the new viewpoint.
     view.rerender(
-      <TravelControls hopping={false} currentNode={AHEAD} neighbors={[HERE.id]} nodesById={NODES} onTravel={onTravel} />,
+      <TravelControls enabled hopping={false} currentNode={AHEAD} neighbors={[HERE.id]} nodesById={NODES} onTravel={onTravel} />,
     );
     expect(canvas.getAttribute("data-walk-ready")).toBe("scan_001");
 
     view.unmount();
+    expect(canvas.hasAttribute("data-walk-ready")).toBe(false);
+  });
+
+  it("is never set while travel is disabled", () => {
+    render(
+      <TravelControls enabled={false} hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={vi.fn()} />,
+    );
     expect(canvas.hasAttribute("data-walk-ready")).toBe(false);
   });
 });
@@ -133,6 +140,7 @@ const CROSS_NEIGHBOURS = [RIGHT_HAND.id, LEFT_HAND.id, STRAIGHT_ON.id, BEHIND.id
 function standAtCrossing(onTravel: (id: string) => void): void {
   render(
     <TravelControls
+      enabled
       hopping={false}
       currentNode={CROSSING}
       neighbors={CROSS_NEIGHBOURS}
@@ -282,6 +290,7 @@ describe("TravelControls keys", () => {
           </button>
         </div>
         <TravelControls
+          enabled
           hopping={false}
           currentNode={CROSSING}
           neighbors={CROSS_NEIGHBOURS}

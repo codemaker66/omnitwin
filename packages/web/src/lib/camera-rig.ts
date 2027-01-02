@@ -173,6 +173,7 @@ export const DAMPING_FACTOR = 0.2;
  * would have made it feel twice as fast to cross.
  */
 export const PAN_SPEED = 10;
+export const EDGE_SCROLL_ZONE = 40;
 export const DAMPING_SETTLE_FRAMES = 24;
 export const ZOOM_IMPULSE = 0.025;
 export const ZOOM_FRICTION = 0.16;
@@ -269,6 +270,7 @@ export function isCameraKeyboardInputLocked(target: EventTarget | null): boolean
 }
 
 export interface CameraKeyboardPlannerState {
+  readonly catalogueDrawerOpen: boolean;
   readonly catalogueSelectionActive: boolean;
   readonly catalogueDragActive: boolean;
   readonly cameraReferenceDraftOpen: boolean;
@@ -281,6 +283,7 @@ export interface CameraKeyboardPlannerState {
 
 export function isCameraKeyboardPanSuspendedByPlannerState(state: CameraKeyboardPlannerState): boolean {
   return (
+    state.catalogueDrawerOpen ||
     state.catalogueSelectionActive ||
     state.catalogueDragActive ||
     state.cameraReferenceDraftOpen ||
@@ -302,6 +305,28 @@ export function computeKeyboardPanDirection(
   if (pressedKeys.has("ArrowDown")) dz += 1;
   if (pressedKeys.has("ArrowLeft")) dx -= 1;
   if (pressedKeys.has("ArrowRight")) dx += 1;
+
+  if (dx === 0 && dz === 0) return [0, 0];
+
+  const length = Math.sqrt(dx * dx + dz * dz);
+  return [dx / length, dz / length];
+}
+
+export function computeEdgeScrollDirection(
+  mouseX: number,
+  mouseY: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  zone: number,
+): readonly [number, number] {
+  let dx = 0;
+  let dz = 0;
+
+  if (mouseX < zone) dx = -1;
+  else if (mouseX > viewportWidth - zone) dx = 1;
+
+  if (mouseY < zone) dz = -1;
+  else if (mouseY > viewportHeight - zone) dz = 1;
 
   if (dx === 0 && dz === 0) return [0, 0];
 

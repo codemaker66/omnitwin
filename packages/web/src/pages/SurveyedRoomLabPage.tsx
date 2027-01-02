@@ -55,6 +55,7 @@ declare global {
       status: () => RoomLabStatus;
       /** Poses the camera: a named pose, a wall's index or id, or a position and target. False when it is none of them. */
       setPose: (pose: string | number | RoomPose) => boolean;
+      exposure: () => number;
       setExposure: (exposure: number) => void;
       setGlow: (glow: number) => void;
     };
@@ -145,8 +146,8 @@ export function SurveyedRoomLabPage(): ReactElement {
   }, [poseFor, room]);
 
   // The bridge reads the page as it is now, not as it was when installed.
-  const latest = useRef({ state, photos, pose, wallIds, poseFor });
-  useEffect(() => { latest.current = { state, photos, pose, wallIds, poseFor }; });
+  const latest = useRef({ state, photos, pose, exposure, wallIds, poseFor });
+  useEffect(() => { latest.current = { state, photos, pose, exposure, wallIds, poseFor }; });
 
   useEffect(() => {
     window.__roomLab = {
@@ -173,6 +174,7 @@ export function SurveyedRoomLabPage(): ReactElement {
         setPose(next);
         return true;
       },
+      exposure: () => latest.current.exposure,
       setExposure,
       setGlow,
     };

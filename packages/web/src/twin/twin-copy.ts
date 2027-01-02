@@ -52,6 +52,11 @@ export const TWIN_PREPARING_LINE =
 export const TWIN_DISCLOSURE =
   "Positions and dimensions are estimates. Confirm details with the venue.";
 
+/** Ready-state placeholder stage line until the viewer lands (Task 9). */
+export function twinStageLine(nodeCount: number): string {
+  return `${String(nodeCount)} scan ${nodeCount === 1 ? "point" : "points"}.`;
+}
+
 /** 1-based viewpoint number parsed off a scan id (scan_035 → 36), or null when
  *  the id carries no numeric suffix. The manifest guarantees id ↔ index. */
 function viewpointNumber(nodeId: string): number | null {
@@ -188,6 +193,8 @@ export function allTwinCopy(): readonly string[] {
     TWIN_MODEL_LOADING_LINE,
     TWIN_PREPARING_LINE,
     TWIN_DISCLOSURE,
+    twinStageLine(1),
+    twinStageLine(149),
     twinNodeLabel("scan_000", "Trades Hall Glasgow"),
     twinNodeLabel("scan_046", "Trades Hall Glasgow"),
     twinNodeLabelVenue("Trades Hall Glasgow"),

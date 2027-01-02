@@ -233,12 +233,22 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     expect(source).not.toMatch(/\.update\(|\.delete\(/);
     // Access check runs in both handlers before touching the log.
     expect((source.match(/verifyConfigAccess\(/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    // The bounded ingestion contract is the parse gate (not bare ActionSchema).
+    expect(source).toContain("ActionLogBatchSchema");
+    // Claim safety: operator clock and server clock stay distinct fields.
+    expect(source).toContain("recordedTs");
+    expect(source).toContain("receivedAt");
   });
 
   it("stores every payload and inverse through the allergy-note redaction", async () => {
     const source = await readFile(resolve("src/routes/action-log.ts"), "utf8");
     expect(source).toContain("payload: redactAllergyNote(entry.payload)");
     expect(source).toContain("inverse: redactAllergyNote(entry.inverse)");
+  });
+
+  it("pins the route registration prefix", async () => {
+    const index = await readFile(resolve("src/index.ts"), "utf8");
+    expect(index).toContain('prefix: "/configurations/:configId/actions"');
   });
 });
 

@@ -47,6 +47,8 @@ const PART_MINUTES: Readonly<Record<DayPart, readonly [number, number]>> = {
 const MINUTES_PER_DAY = 1440;
 const DAY_MS = 86_400_000;
 
+// --- Thresholds, kept in one place so the tests can name them -------------
+
 /** Comparable past dates needed before a season can be called hot or cold. */
 export const MIN_COMPARABLE_DATES = 6;
 /** Records (bookings, enquiries, quote lines) a figure must rest on. */

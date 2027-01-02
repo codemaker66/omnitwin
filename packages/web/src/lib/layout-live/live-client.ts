@@ -27,7 +27,7 @@ import {
   applyRemoteOps,
   diffLiveOps,
   expireOverlay,
-  changedBetween,
+  locallyModifiedIds,
   reconcileOverlay,
   rekeyRemotePlacements,
   retireOverlayBefore,
@@ -552,7 +552,7 @@ export class LayoutLiveClient {
     // A colleague's change after this person's: theirs is the later one now.
     forgetChangedOverColleague(claimedIds);
 
-    const modified = changedBetween(editor.baseObjects, editor.objects);
+    const modified = locallyModifiedIds(editor.baseObjects, editor.objects);
     const yielding = claimedIds.filter((id) => modified.has(id));
     if (yielding.length > 0) editor.yieldObjectsToRemote(yielding);
 

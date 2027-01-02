@@ -157,7 +157,8 @@ export interface NeighbourWarmQueueOptions<T> {
 /**
  * Which neighbours to pre-warm, nearest-first, capped at `budget`.
  *
- * Duplicate ids are collapsed; exact distance ties fall back to id
+ * Candidates with a non-finite pose are dropped (they would poison the sort
+ * with NaN); duplicate ids are collapsed; exact distance ties fall back to id
  * order so the queue is stable across re-renders of the same arrival.
  */
 export function planNeighbourWarm(
@@ -178,6 +179,9 @@ export function planNeighbourWarm(
     const dy = candidate.position[1] - origin[1];
     const dz = candidate.position[2] - origin[2];
     const distance = Math.hypot(dx, dy, dz);
+    if (!Number.isFinite(distance)) {
+      continue;
+    }
     seen.add(candidate.id);
     ranked.push({ id: candidate.id, distance });
   }

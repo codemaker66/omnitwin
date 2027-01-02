@@ -548,7 +548,7 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
   const glass = useMemo(() => (sunlit && reflection !== null
     ? createGlassMaterial({ environment: reflection, capturePoint: HALL_CAPTURE_POINT, photos: resources.photos, section: resources.section, preset: glassPreset })
     : null), [glassPreset, reflection, resources, sunlit]);
-  useEffect(() => () => { glass?.dispose(); }, [glass]);
+  useEffect(() => () => { glass?.material.dispose(); }, [glass]);
   useEffect(() => {
     resources.glazing.set(sunlit);
     invalidate();
@@ -942,7 +942,7 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
           ref={panes}
           name="grand-hall-glazing-panes"
           geometry={glazingPanes()}
-          material={glass}
+          material={glass.material}
           frustumCulled={false}
           raycast={() => undefined}
         />

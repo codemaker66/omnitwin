@@ -317,3 +317,14 @@ export function deriveRoomCamera(extentM: readonly [number, number, number]): De
     },
   };
 }
+
+/**
+ * Whether this room's alignment has been reviewed by a human.
+ *
+ * `review` means the tool derived a frame it does not vouch for — usually a
+ * whole-floor capture in which the room is only a part. The room still renders;
+ * the caller is expected to say so rather than present it as settled.
+ */
+export function roomAlignmentIsConfident(roomSlug: string): boolean {
+  return roomSplatBundle(roomSlug)?.alignmentConfidence === "confident";
+}

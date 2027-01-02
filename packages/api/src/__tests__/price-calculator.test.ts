@@ -11,6 +11,10 @@ import {
   type PricingRuleInput,
 } from "../services/price-calculator.js";
 
+// ---------------------------------------------------------------------------
+// Helper: make a rule
+// ---------------------------------------------------------------------------
+
 function makeRule(overrides: Partial<PricingRuleInput> & Pick<PricingRuleInput, "name" | "type" | "amount">): PricingRuleInput {
   return {
     currency: "GBP",
@@ -31,17 +35,29 @@ function makeRule(overrides: Partial<PricingRuleInput> & Pick<PricingRuleInput, 
 
 const SPACE_ID = "s1";
 
+// ---------------------------------------------------------------------------
+// computeHours
+// ---------------------------------------------------------------------------
+
 describe("computeHours", () => {
   it("calculates 4 hours", () => { expect(computeHours("10:00", "14:00")).toBe(4); });
   it("calculates 8 hours", () => { expect(computeHours("09:00", "17:00")).toBe(8); });
   it("returns 0 for same time", () => { expect(computeHours("10:00", "10:00")).toBe(0); });
 });
 
+// ---------------------------------------------------------------------------
+// getDayOfWeek / getMonth
+// ---------------------------------------------------------------------------
+
 describe("date helpers", () => {
   it("getDayOfWeek returns saturday for 2026-03-21", () => { expect(getDayOfWeek("2026-03-21")).toBe("saturday"); });
   it("getMonth returns december for 2026-12-25", () => { expect(getMonth("2026-12-25")).toBe("december"); });
   it("getMonth returns march for 2026-03-15", () => { expect(getMonth("2026-03-15")).toBe("march"); });
 });
+
+// ---------------------------------------------------------------------------
+// calculatePrice
+// ---------------------------------------------------------------------------
 
 describe("calculatePrice", () => {
   it("flat rate calculation", () => {

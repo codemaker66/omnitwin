@@ -292,7 +292,7 @@ function expectThePlannerUntouched(): void {
   expect([...selection.selectedIds]).toEqual([]);
   expect(selection.marqueeActive).toBe(false);
   expect(isCameraKeyboardPanSuspendedByPlannerState({
-    catalogueSelectionActive: false, catalogueDragActive: false, cameraReferenceDraftOpen: false,
+    catalogueDrawerOpen: false, catalogueSelectionActive: false, catalogueDragActive: false, cameraReferenceDraftOpen: false,
     guidelineActive: false, markupActive: false, measurementActive: false,
     selectedItemCount: selection.selectedIds.size, marqueeActive: selection.marqueeActive,
   })).toBe(false);

@@ -347,10 +347,13 @@ export function hasDoorScheduleContent(s: DoorSchedule): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Equipment Tags — what a piece of the catalogue asks of the room.
+// Equipment Tags — implicit requirements triggered by placing an asset.
 //
-// Nothing in the product reads them today. Several catalogue entries may
-// share a tag.
+// Tags live here (in event-requirements) rather than in asset-catalogue
+// because they are a property of the event sheet, not of the catalog
+// itself. Multiple catalog entries may share a tag. The extraction
+// engine reads `asset.equipmentTags` (declared in asset-catalogue) and
+// unions them into a "Technical requirements" section on the sheet.
 //
 //   power-outlet      — 13A socket must be routable to this placement
 //                       (projector, laptop, mic, string-light table)

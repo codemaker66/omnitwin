@@ -5,11 +5,12 @@ import type {
 } from "./event-requirements.js";
 
 // ---------------------------------------------------------------------------
-// Event-sheet rendering helpers — pure functions for the sheet's page in the
-// web app (HallkeeperPage).
+// Event-sheet rendering helpers — pure functions shared across every
+// renderer (tablet HallkeeperPage, pdfkit PDF, email templates).
 //
-// This module intentionally DOES NOT touch the geometry side: the API makes
-// the manifest (manifest-generator-v2.ts). Here are only the human-metadata
+// This module intentionally DOES NOT touch the geometry side (manifest,
+// equipment tags). Those stay in the extractor because they need the
+// canonical-asset catalogue. This module only handles human-metadata
 // transforms: accessibility → severity-ranked callouts, door schedule →
 // chronologically-sorted summary.
 // ---------------------------------------------------------------------------

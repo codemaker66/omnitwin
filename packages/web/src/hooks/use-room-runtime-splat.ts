@@ -155,7 +155,7 @@ export function useRoomRuntimeSplat(): RoomRuntimeSplat {
   // staged branches build fresh objects per call, and churning them through
   // the scene during the develop window is pure waste.
   const currentPackage = canReadRegistry && packageKey === requestKey ? pkg : null;
-  const decision = useMemo(() => deviceDay?.decision ?? decideRuntimeAsset(currentPackage, {
+  const decision = useMemo(() => deviceDay?.decision ?? decideRuntimeAsset(null, currentPackage, {
     room: roomSlug,
     // The production hold covers staged captures as well as the registry.
     allowStagedCapture: splatsAvailable,

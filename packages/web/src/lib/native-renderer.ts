@@ -199,7 +199,7 @@ export function applyNativeRendererSettings(renderer: SettingsRenderer, settings
 /**
  * R3F's store, as NativeCanvas uses it. R3F 8 annotates `gl` as WebGLRenderer,
  * but its runtime holds whatever renderer the Canvas factory returned (see
- * NativeCanvas's buildRenderer), and consumers read it back through
+ * NativeCanvas's createRenderer), and consumers read it back through
  * `getNativeRenderer`. The setter's argument is R3F's own, widened by exactly
  * the native renderer; a RootState is one of these stores without assertion.
  */

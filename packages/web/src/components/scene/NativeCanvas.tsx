@@ -58,6 +58,8 @@ export interface NativeLiveFrame {
 
 export interface NativeCanvasProps extends Omit<CanvasProps, "gl"> {
   readonly gl?: NativeCanvasOptions;
+  /** Development qualification of Three's native WebGL2 backend. */
+  readonly forceWebGL?: boolean;
   /** Defaults to "planner" inside the editor's PlannerWorkContext, otherwise "walk". */
   readonly surface?: NativeCanvasSurface;
   /**
@@ -91,17 +93,20 @@ function rendererBackend(native: WebGPURenderer | null): string {
 const SURFACE_COPY: Record<NativeCanvasSurface, {
   readonly restoring: string | null;
   readonly stopped: string;
+  readonly cannotStart: string;
   /** Whether the planner's own 2D view may stand in, where the editor offers one. */
   readonly offers2d: boolean;
 }> = {
   planner: {
     restoring: "Your layout is safe; nothing you placed was lost.",
     stopped: "The 3D view stopped. Your layout is safe; nothing you placed was lost.",
+    cannotStart: "The 3D view couldn’t start.",
     offers2d: true,
   },
   walk: {
     restoring: null,
     stopped: "The 3D view stopped.",
+    cannotStart: "The 3D view couldn’t start.",
     offers2d: false,
   },
 };
@@ -262,7 +267,7 @@ interface LaunchOptions {
  * (lib/native-renderer-recovery.ts owns when and how often).
  */
 export function NativeCanvas({
-  children, gl: options = {}, frameloop = "always", onCreated, surface: surfaceProp, onUnavailable,
+  children, gl: options = {}, forceWebGL = false, frameloop = "always", onCreated, surface: surfaceProp, onUnavailable,
   onLiveFrame, suppressInitOverlay = false, style, ...props
 }: NativeCanvasProps): ReactElement {
   const plannerWork = usePlannerWork();
@@ -317,8 +322,8 @@ export function NativeCanvas({
   const restorations = useRef(0);
   /** This view, for the once-per-view ?graphicsReset drill. */
   const drillOwner = useRef({});
-  const callbacks = useRef({ onCreated, onUnavailable, onLiveFrame, options });
-  callbacks.current = { onCreated, onUnavailable, onLiveFrame, options };
+  const callbacks = useRef({ onCreated, onUnavailable, onLiveFrame, options, forceWebGL });
+  callbacks.current = { onCreated, onUnavailable, onLiveFrame, options, forceWebGL };
 
   const coverUntilFirstFrame = useCallback((covered: boolean): void => {
     if (!covered && captureReturn.current !== null) {
@@ -457,7 +462,7 @@ export function NativeCanvas({
   }, [breakOnGpuErrors]);
 
   const buildRenderer = useCallback((
-    canvas: HTMLCanvasElement | OffscreenCanvas, reuse: LostRenderer["backend"] | null = null,
+    canvas: HTMLCanvasElement | OffscreenCanvas, reuse: LostRenderer["backend"] | null,
   ): WebGPURenderer => {
     const configuration = callbacks.current;
     const parameters: ConstructorParameters<typeof WebGPURenderer>[0] = {
@@ -467,8 +472,9 @@ export function NativeCanvas({
       ...configuration.options,
       powerPreference: configuration.options.powerPreference === "low-power" ? "low-power" : "high-performance",
       // A canvas keeps its context type for life: a reused WebGL canvas can never draw WebGPU.
-      forceWebGL: reuse === "webgl2" || (import.meta.env.DEV
-        && new URLSearchParams(window.location.search).get("nativeWebGL") === "1"),
+      forceWebGL: reuse === "webgl2" || (import.meta.env.DEV && (
+        configuration.forceWebGL || new URLSearchParams(window.location.search).get("nativeWebGL") === "1"
+      )),
     };
     const native = new WebGPURenderer(parameters);
     const draw = native.render.bind(native);
@@ -630,6 +636,11 @@ export function NativeCanvas({
     // narrower; backend-specific consumers must use isNativeRenderer.
     return native;
   }, [fail, lose]);
+
+  const createRenderer = useCallback(
+    (canvas: HTMLCanvasElement | OffscreenCanvas): WebGPURenderer => buildRenderer(canvas, null),
+    [buildRenderer],
+  );
 
   const launch = useCallback((native: WebGPURenderer, state: RootState, {
     created, prepare, onActive, onFailed,
@@ -974,7 +985,7 @@ export function NativeCanvas({
         <NativeCanvasFailureBoundary key={attempt} onError={fail}>
           <Canvas
             {...props}
-            gl={buildRenderer}
+            gl={createRenderer}
             onCreated={startRenderer}
             frameloop={status === "ready" && !recovering && !precompiling ? frameloop : "never"}
             style={{ width: "100%", height: "100%" }}
@@ -1012,7 +1023,7 @@ export function NativeCanvas({
         }}>
           <div style={{ width: "100%", maxWidth: 440, lineHeight: 1.5 }}>
             <p style={{ margin: "0 0 16px" }}>
-              {stoppedWhileRunning ? copy.stopped : "The 3D view couldn’t start."}{" "}
+              {stoppedWhileRunning ? copy.stopped : copy.cannotStart}{" "}
               {continueIn2d !== null ? "Try again, or continue in 2D." : "Try again in a moment."}
             </p>
             <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>

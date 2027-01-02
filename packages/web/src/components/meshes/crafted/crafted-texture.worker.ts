@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 import {
+  isCraftedTextureId,
   paintCraftedTexture,
   type CraftedTexturePaintAnswer,
   type CraftedTexturePaintRequest,
@@ -23,6 +24,10 @@ const scope = self as PainterScope;
 
 scope.onmessage = (event: MessageEvent<CraftedTexturePaintRequest>) => {
   const { id, texture } = event.data;
+  if (!isCraftedTextureId(texture)) {
+    scope.postMessage({ id, ok: false, error: `Not a crafted texture: ${String(texture)}` });
+    return;
+  }
   try {
     const pixels = paintCraftedTexture(texture);
     scope.postMessage({ id, ok: true, pixels: pixels.buffer }, [pixels.buffer]);

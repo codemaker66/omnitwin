@@ -25,6 +25,10 @@ interface FurnitureProxyProps {
   readonly scale?: number;
 }
 
+export function normalizedFurniturePresentationScale(scale: number | undefined): number {
+  return normalizeFurnitureScale(scale);
+}
+
 /** Draws a catalogue item: its crafted model, or an empty group for a table dressing. */
 export function FurnitureProxy({
   item,
@@ -40,7 +44,7 @@ export function FurnitureProxy({
       name={name}
       position={[position[0], position[1], position[2]]}
       rotation={[0, rotationY, 0]}
-      scale={normalizeFurnitureScale(scale)}
+      scale={normalizedFurniturePresentationScale(scale)}
     >
       {resolveFurnitureMeshKind(item) === "crafted"
         ? <CraftedFurniture item={item} opacity={opacity} colorOverride={colorOverride} />

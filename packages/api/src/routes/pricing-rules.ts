@@ -48,6 +48,10 @@ function refusePricingRead(reply: FastifyReply): FastifyReply {
   return reply.status(403).send({ error: PRICE_READ_REFUSAL, code: "FORBIDDEN" });
 }
 
+// ---------------------------------------------------------------------------
+// Zod schemas
+// ---------------------------------------------------------------------------
+
 /** An id as PostgreSQL writes it, in lower case. PostgreSQL reads an id the
  *  same however its letters are cased, and so does this route: one venue is
  *  one suggestion to hold, and one room is one room to compare and to price. */
@@ -231,6 +235,10 @@ function changedSinceSeen(existing: PricingRuleRow, seen: PricingRuleSeen | unde
 // A delete marks the rule and switches it off; the admin's Undo sends back
 // whether it was on.
 const RestoreRuleBody = z.object({ isActive: z.boolean().default(true) });
+
+// ---------------------------------------------------------------------------
+// Plugin
+// ---------------------------------------------------------------------------
 
 export async function pricingRuleRoutes(
   server: FastifyInstance,

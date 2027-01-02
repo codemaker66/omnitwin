@@ -154,6 +154,8 @@ describe("loading a surveyed room", () => {
     expect(room.entry).toBe(SALOON);
     expect(room.record.slug).toBe("saloon");
     expect(room.frame.walls).toHaveLength(12);
+    expect(room.reliefs.walls?.size).toBe(12);
+    expect(room.reliefs.ceiling?.id).toBe("ceiling");
     expect(room.geometry.walls.runs.map((run) => run.measured)).toEqual(Array.from({ length: 12 }, () => true));
     expect(room.geometry.ceiling.measured).toBe(true);
     expect(room.geometry.floor.indices).toHaveLength(30);
@@ -171,6 +173,7 @@ describe("loading a surveyed room", () => {
     const room = await loadSurveyedRoom(SALOON, undefined, (step) => { progress.push(step); });
     expect(fake).toHaveBeenCalledTimes(2);
     expect(progress).toEqual([{ settled: 1, expected: 2 }, { settled: 2, expected: 2 }]);
+    expect(room.reliefs.ceiling).toBeNull();
     expect(room.geometry.ceiling.measured).toBe(false);
   });
 
@@ -513,12 +516,12 @@ describe("useSurveyedRoom", () => {
     expect(state.room.entry).toEqual({ ...SALOON, revision: 2 });
   });
 
-  /** The hook under an entry a test can change, with the status of every render kept. */
+  /** The hook under an entry and attempt a test can change, with the status of every render kept. */
   function renderLoad(initial: SurveyedRoomEntry | null) {
     const seen: SurveyedRoomState["status"][] = [];
-    const initialProps: { entry: SurveyedRoomEntry | null } = { entry: initial };
-    const hook = renderHook(({ entry }: { entry: SurveyedRoomEntry | null }) => {
-      const state = useSurveyedRoom(entry);
+    const initialProps: { entry: SurveyedRoomEntry | null; attempt?: number } = { entry: initial };
+    const hook = renderHook(({ entry, attempt }: { entry: SurveyedRoomEntry | null; attempt?: number }) => {
+      const state = useSurveyedRoom(entry, attempt);
       seen.push(state.status);
       return state;
     }, { initialProps });
@@ -555,6 +558,22 @@ describe("useSurveyedRoom", () => {
     rerender({ entry: SALOON });
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     expect(seen).not.toContain("failed");
+  });
+
+  it("loads the same entry again for a new attempt, which is how a failure is retried", async () => {
+    const files = saloonFiles();
+    const fake = serveSaloon(files, { "survey.json": () => new Response("busy", { status: 503 }) });
+    const { result, rerender } = renderLoad(SALOON);
+    await waitFor(() => { expect(result.current.status).toBe("failed"); });
+    // The same entry and attempt: the failure stands and nothing is asked for again.
+    rerender({ entry: { ...SALOON }, attempt: 0 });
+    expect(result.current.status).toBe("failed");
+    expect(fake).toHaveBeenCalledTimes(1);
+    fake.mockRestore();
+    serveSaloon(files);
+    rerender({ entry: SALOON, attempt: 1 });
+    expect(result.current).toEqual({ status: "loading", settled: 0, expected: null });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
   });
 
   it("stops its load when it unmounts", async () => {

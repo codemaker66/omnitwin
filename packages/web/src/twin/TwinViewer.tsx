@@ -1764,6 +1764,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
               }}
             />
             <TravelControls
+              enabled
               hopping={hopping}
               currentNode={currentNode}
               neighbors={walk.neighbors}

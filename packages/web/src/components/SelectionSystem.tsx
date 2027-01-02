@@ -68,6 +68,10 @@ import {
   isPointInRect,
 } from "../lib/selection.js";
 
+// ---------------------------------------------------------------------------
+// Floor plane raycast helper
+// ---------------------------------------------------------------------------
+
 const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
 /** The level plane a carried piece is held on: the height it was grabbed at. */
 const _grabPlane = new Plane(new Vector3(0, 1, 0), 0);
@@ -203,6 +207,10 @@ function screenUpOnFloor(cam: Camera): FloorDirection {
  *
  * Must be inside the R3F Canvas.
  */
+/** Finds the floor mesh in the scene (cached after first lookup). */
+// Floor mesh raycast removed — drag uses math-plane intersection instead
+// to work with any room polygon shape.
+
 /** The group whose direct children are the per-item `furniture-{id}` roots. */
 const PLACED_FURNITURE_GROUP = "placed-furniture";
 const FURNITURE_ROOT_PREFIX = "furniture-";
@@ -313,6 +321,7 @@ export function SelectionSystem(): null {
   const wallClickKey = useRef<WallKey | null>(null);
   const rightClickStart = useRef<{ x: number; y: number } | null>(null);
   const rightClickMoved = useRef(false);
+  const suppressNextContextMenu = useRef(false);
   const marqueeRafId = useRef<number>(0);
   /**
    * A finger on the canvas with the selection tools idle belongs to the camera:
@@ -324,6 +333,8 @@ export function SelectionSystem(): null {
   const gestureIdMap = useRef<ReadonlyMap<string, string> | null>(null);
   const dragPointerId = useRef<number | null>(null);
   const cancelPointerGesture = useRef<() => void>(() => undefined);
+  // floorCache removed — drag uses math plane intersection
+
   // Stable ref for invalidate — avoids effect teardown when invalidate ref changes
   const invalidateRef = useRef(invalidate);
   invalidateRef.current = invalidate;
@@ -554,6 +565,7 @@ export function SelectionSystem(): null {
       const placedItems = usePlacementStore.getState().placedItems;
       // Selected items plus their groups, seeded from the dragged item.
       const allMovingIds = dragMovingIds(primaryId, selectedIds, placedItems);
+      // Move all items in the moving set (selected + group members)
       const primary = placedItems.find((p) => p.id === primaryId);
       if (primary === undefined) return;
       let frame = computeFluidFurnitureDragFrame(
@@ -972,6 +984,7 @@ export function SelectionSystem(): null {
         return;
       }
       if (useMarkupStore.getState().active) return;
+      // Only handle left-click
       if (event.button !== 0) return;
       // Don't interfere with placement mode
       if (useCatalogueStore.getState().selectedItemId !== null) return;
@@ -998,6 +1011,7 @@ export function SelectionSystem(): null {
       // Refresh cached rect at interaction start (handles canvas resize)
       cachedRect = canvasEl.getBoundingClientRect();
 
+      // Raycast to find if we clicked on a placed furniture item
       const found = interactionTargetAt(event.clientX, event.clientY);
       dragItemId.current = found.itemId;
       // A plain press on a wall is a press on the floor under it when Alt-click hides walls.
@@ -1116,6 +1130,10 @@ export function SelectionSystem(): null {
         rightClickStart.current = null;
         return;
       }
+      if (suppressNextContextMenu.current) {
+        suppressNextContextMenu.current = false;
+        return;
+      }
       // Contextmenu coordinates differ across platforms, especially on Linux
       // Chromium in CI. Keep this path as browser-menu suppression only; the
       // right-button release handler owns true-click POV creation.
@@ -1159,8 +1177,10 @@ export function SelectionSystem(): null {
         event.clientY,
       );
 
+      // Haven't exceeded drag threshold yet
       if (!isDragging.current && !isMarquee.current && dist <= DRAG_THRESHOLD_PX) return;
 
+      // Starting a new drag action
       if (!isDragging.current && !isMarquee.current) {
         if (dragItemId.current !== null) {
           // Furniture was clicked — start drag-move
@@ -1218,6 +1238,8 @@ export function SelectionSystem(): null {
             raycaster,
           );
           useSelectionStore.getState().startMarquee(
+            dragStartScreen.current.x,
+            dragStartScreen.current.y,
             floorPos?.x ?? 0,
             floorPos?.z ?? 0,
           );
@@ -1233,8 +1255,11 @@ export function SelectionSystem(): null {
 
         cancelAnimationFrame(marqueeRafId.current);
         marqueeRafId.current = requestAnimationFrame(() => {
+          // Update marquee end point (screen + world coords)
           const floorPos = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);
           useSelectionStore.getState().updateMarquee(
+            clientX,
+            clientY,
             floorPos?.x ?? 0,
             floorPos?.z ?? 0,
           );
@@ -1326,7 +1351,10 @@ export function SelectionSystem(): null {
           screenDistance(start.x, start.y, event.clientX, event.clientY) <= DRAG_THRESHOLD_PX
         ) {
           event.preventDefault();
+          suppressNextContextMenu.current = true;
           openCameraReferenceDraft(event.clientX, event.clientY);
+        } else if (start !== null) {
+          suppressNextContextMenu.current = true;
         }
         rightClickMoved.current = false;
         return true;
@@ -1369,6 +1397,7 @@ export function SelectionSystem(): null {
       if (event.button !== 0) return;
 
       if (isMarquee.current) {
+        // Cancel any pending rAF from marquee drag
         cancelAnimationFrame(marqueeRafId.current);
         // End marquee — selection was already updated live
         useSelectionStore.getState().endMarquee();
@@ -1389,6 +1418,7 @@ export function SelectionSystem(): null {
           useVisibilityStore.getState().toggleWall(wallClickKey.current);
           wallClickKey.current = null;
         } else {
+          // Clicked on empty space — clear selection
           useSelectionStore.getState().clearSelection();
         }
         invalidateRef.current();
@@ -1428,6 +1458,7 @@ export function SelectionSystem(): null {
       if (useCatalogueStore.getState().selectedItemId !== null) return;
       if (useMeasurementStore.getState().active || useGuidelineStore.getState().active) return;
 
+      // Find which placed item was double-clicked
       cachedRect = canvasEl.getBoundingClientRect();
       const ndcX = ((event.clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
       const ndcY = -((event.clientY - cachedRect.top) / cachedRect.height) * 2 + 1;

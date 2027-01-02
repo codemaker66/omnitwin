@@ -17,6 +17,7 @@ import {
   isTextureResident,
   whenTextureResident,
 } from "./texture-residency.js";
+import { EQUIRECT_U_FLIP, EQUIRECT_U_OFFSET } from "./twin-basis.js";
 import { retainCubeTexture, useCubeTiles } from "./useCubeTiles.js";
 import {
   EQUIRECT_ZOOM_FOV_DEG,
@@ -36,9 +37,8 @@ import {
 // map — threeDirToE57, pinned by test) and reads the pano at
 // u = az/2π, v = ½ + asin(z_e)/π. Because the pano is world-aligned the mesh
 // carries NO pose rotation — poses only position nodes. There are no faces,
-// no seams, no per-face table and no calibration dial: checked 2026-07-04 against
-// scan_000 (raw pano composition), scan_039 (etched window text) and scan_145
-// (entrance signage), the raster and this mapping agree with no flip and no offset.
+// no seams and no per-face table; the EQUIRECT_U_FLIP / EQUIRECT_U_OFFSET
+// constants in twin-basis are the single calibration surface.
 //
 // CUBE-FACES (legacy bundles): the six-face path, kept verbatim so older
 // forged bundles keep rendering. The shader remaps three directions into the
@@ -151,6 +151,8 @@ const equirectFragmentShader = /* glsl */ gradeGLSL + `
 uniform sampler2D uMap;
 uniform float uOpacity;
 uniform float uCrownStart;
+uniform float uUSign;
+uniform float uUOffset;
 // Continuous light: per-node gain*wb, applied in LINEAR space so the physics
 // is right (a scanner exposure step is a linear scale). Identity when absent.
 uniform vec3 uExposure;
@@ -164,7 +166,7 @@ void main() {
   // Extractor raster: u = az/2π with az = atan2(y_e, x_e); v row 0 = zenith,
   // and the flipY texture upload puts that zenith row at v = 1.
   float az = atan(e.y, e.x);
-  float u = az / (2.0 * PI); // RepeatWrapping absorbs winding
+  float u = uUSign * az / (2.0 * PI) + uUOffset; // RepeatWrapping absorbs winding
   float v = 0.5 + asin(clamp(e.z, -1.0, 1.0)) / PI;
   vec4 c = texture2D(uMap, vec2(u, v));
   // Nadir fill — the floor's own pole pinches to a swirl straight down (and the
@@ -208,6 +210,8 @@ interface EquirectPanoUniforms extends GradeUniforms {
   uMap: IUniform<Texture | null>;
   uOpacity: IUniform<number>;
   uCrownStart: IUniform<number>;
+  uUSign: IUniform<number>;
+  uUOffset: IUniform<number>;
   uExposure: IUniform<Vector3>;
 }
 
@@ -434,6 +438,8 @@ function EquirectPanoStage({
       uMap: { value: null },
       uOpacity: { value: 1 },
       uCrownStart: { value: PANO_CROWN_START },
+      uUSign: { value: EQUIRECT_U_FLIP ? -1 : 1 },
+      uUOffset: { value: EQUIRECT_U_OFFSET },
       uExposure: { value: new Vector3(1, 1, 1) },
       ...makeGradeUniforms(),
     };

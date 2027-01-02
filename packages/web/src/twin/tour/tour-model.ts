@@ -75,6 +75,7 @@ export interface TourStop {
 
 /** An ordered sequence of stops. */
 export interface Tour {
+  readonly id: string;
   readonly title: string;
   readonly stops: readonly TourStop[];
 }
@@ -136,6 +137,8 @@ export interface BuildTourOptions {
   readonly looks?: Readonly<Record<string, TwinLook>>;
   /** How long to stand at each stop, in ms. */
   readonly dwellMs?: number;
+  readonly title?: string;
+  readonly id?: string;
 }
 
 /**
@@ -282,7 +285,8 @@ export function buildTour(nodeIds: readonly string[], options: BuildTourOptions 
   });
 
   return {
-    title: TOUR_DEFAULT_TITLE,
+    id: options.id ?? "default",
+    title: options.title ?? TOUR_DEFAULT_TITLE,
     stops,
   };
 }
@@ -292,8 +296,19 @@ export function buildDefaultTour(options: BuildTourOptions = {}): Tour {
   return buildTour(DEFAULT_TOUR_NODE_ORDER, options);
 }
 
+/** True when `index` addresses a real stop. */
+function inRange(tour: Tour, index: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index < tour.stops.length;
+}
+
 /**
  * The stop after `index`, or null at the end of a non-looping tour.
+ *
+ * An out-of-range or non-integer index enters at the FIRST stop rather than
+ * returning null. That is the wrapping rule for the case that actually happens —
+ * a host starting the tour from "nowhere" (-1, or a stale index into a tour that
+ * has since been rebuilt shorter) — and null there would read as "the tour is
+ * over" before it began.
  */
 export function advanceStop(
   tour: Tour,
@@ -303,13 +318,17 @@ export function advanceStop(
   if (tour.stops.length === 0) {
     return null;
   }
+  if (!inRange(tour, index)) {
+    return 0;
+  }
   if (index < tour.stops.length - 1) {
     return index + 1;
   }
   return options.loop === true ? 0 : null;
 }
 
-/** The stop before `index`, or null at the start of a non-looping tour. */
+/** The stop before `index`, or null at the start of a non-looping tour. An
+ *  out-of-range index enters at the LAST stop, the mirror of advanceStop. */
 export function retreatStop(
   tour: Tour,
   index: number,
@@ -317,6 +336,9 @@ export function retreatStop(
 ): number | null {
   if (tour.stops.length === 0) {
     return null;
+  }
+  if (!inRange(tour, index)) {
+    return tour.stops.length - 1;
   }
   if (index > 0) {
     return index - 1;

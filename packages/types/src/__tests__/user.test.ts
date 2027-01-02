@@ -10,6 +10,10 @@ import {
   CreateUserSchema,
 } from "../user.js";
 
+// ---------------------------------------------------------------------------
+// Test fixtures
+// ---------------------------------------------------------------------------
+
 const VALID_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const VALID_VENUE_UUID = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
 const VALID_DATETIME = "2025-01-15T10:30:00.000Z";
@@ -38,6 +42,10 @@ const validCreateUser = {
   venueId: VALID_VENUE_UUID,
 };
 
+// ---------------------------------------------------------------------------
+// UserIdSchema
+// ---------------------------------------------------------------------------
+
 describe("UserIdSchema", () => {
   it("accepts a valid UUID", () => {
     expect(UserIdSchema.safeParse(VALID_UUID).success).toBe(true);
@@ -51,6 +59,10 @@ describe("UserIdSchema", () => {
     expect(UserIdSchema.safeParse("").success).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// UserRoleSchema
+// ---------------------------------------------------------------------------
 
 describe("UserRoleSchema", () => {
   it.each(USER_ROLES)("accepts '%s'", (role) => {
@@ -93,6 +105,10 @@ describe("UserRoleSchema", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// PlatformRoleSchema
+// ---------------------------------------------------------------------------
+
 describe("PlatformRoleSchema", () => {
   it.each(PLATFORM_ROLES)("accepts '%s'", (role) => {
     expect(PlatformRoleSchema.safeParse(role).success).toBe(true);
@@ -108,6 +124,10 @@ describe("PlatformRoleSchema", () => {
     expect(PlatformRoleSchema.safeParse("superadmin").success).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// EmailSchema
+// ---------------------------------------------------------------------------
 
 describe("EmailSchema", () => {
   it("accepts a valid email", () => {
@@ -378,3 +398,6 @@ describe("CreateUserSchema", () => {
     }
   });
 });
+
+// LoginRequestSchema, RegisterRequestSchema, AuthTokensSchema were deleted —
+// pre-Clerk auth flow no longer exists. System uses Clerk session tokens.

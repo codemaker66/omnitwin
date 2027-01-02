@@ -51,6 +51,7 @@ function files(group: JsonRecord, length: number): string[] {
         throw new Error("Invalid SOG image file list.");
     return group.files.map((file: unknown) => safePath(file));
 }
+function abort(signal?: AbortSignal): void { signal?.throwIfAborted(); }
 /** Reject oversized images BEFORE libwebp allocates its RGBA result. */
 export function inspectSogWebp(bytes: Uint8Array): {
     width: number;
@@ -103,7 +104,8 @@ export function inspectSogWebp(bytes: Uint8Array): {
         throw new Error("SOG WebP canvas and payload dimensions differ.");
     return dimensions;
 }
-export async function decodeSogArchive(buffer: ArrayBuffer, decodeWebp: SplatWebpDecoder): Promise<NativeSplatData> {
+export async function decodeSogArchive(buffer: ArrayBuffer, decodeWebp: SplatWebpDecoder, signal?: AbortSignal): Promise<NativeSplatData> {
+    abort(signal);
     if (buffer.byteLength > MAX_ARCHIVE_BYTES)
         throw new Error("SOG archive exceeds the 512 MiB decode limit.");
     const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(buffer)), { useWebWorkers: false });
@@ -132,10 +134,12 @@ export async function decodeSogArchive(buffer: ArrayBuffer, decodeWebp: SplatWeb
         const metaName = nativeValue(metaNames[0]);
         const prefix = metaName.slice(0, -"meta.json".length);
         const extract = async (name: string): Promise<Uint8Array> => {
+            abort(signal);
             const entry = indexed.get(name);
             if (!entry || entry.directory)
                 throw new Error(`Missing SOG archive file: ${name}`);
-            const result = await entry.getData(new Uint8ArrayWriter(), { checkSignature: true });
+            const result = await entry.getData(new Uint8ArrayWriter(), { checkSignature: true, signal });
+            abort(signal);
             return result;
         };
         if (nativeValue(indexed.get(metaName)).uncompressedSize > 1024 * 1024)
@@ -158,6 +162,7 @@ export async function decodeSogArchive(buffer: ArrayBuffer, decodeWebp: SplatWeb
             const encoded = await extract(prefix + name);
             const dimensions = inspectSogWebp(encoded);
             const decoded = await decodeWebp(encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength));
+            abort(signal);
             if (decoded.width !== dimensions.width || decoded.height !== dimensions.height || decoded.data.length !== dimensions.width * dimensions.height * 4)
                 throw new Error("SOG decoded image dimensions differ from its header.");
             return decoded;
@@ -229,6 +234,7 @@ export async function decodeSogArchive(buffer: ArrayBuffer, decodeWebp: SplatWeb
                 }
             }
         }
+        abort(signal);
         return validateNativeData(data);
     }
     finally {

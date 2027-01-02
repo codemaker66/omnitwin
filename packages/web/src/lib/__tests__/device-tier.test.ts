@@ -135,4 +135,21 @@ describe("useDeviceStore", () => {
     const state = useDeviceStore.getState();
     expect(state.tier).toBe("poster");
   });
+
+  it("override() sets tier without GPU string", () => {
+    useDeviceStore.getState().override("high");
+    const state = useDeviceStore.getState();
+    expect(state.tier).toBe("high");
+    expect(state.detected).toBe(true);
+    expect(state.gpuRenderer).toBeNull();
+  });
+
+  it("override() replaces previously detected tier", () => {
+    useDeviceStore.getState().detect("Google SwiftShader");
+    expect(useDeviceStore.getState().tier).toBe("poster");
+
+    useDeviceStore.getState().override("medium");
+    const state = useDeviceStore.getState();
+    expect(state.tier).toBe("medium");
+  });
 });

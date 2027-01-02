@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type FurnitureMeshKind,
+  normalizedFurniturePresentationScale,
   resolveFurnitureMeshKind,
   standaloneFurnitureMeshUrl,
 } from "../FurnitureProxy.js";
@@ -113,5 +114,14 @@ describe("furniture mesh dispatch", () => {
       .toBeNull();
     expect(standaloneFurnitureMeshUrl({ ...platform, meshUrl: "/platform.glb" }))
       .toBeNull();
+  });
+});
+
+describe("furniture item scale", () => {
+  it("preserves valid persisted scale and safely defaults invalid values", () => {
+    expect(normalizedFurniturePresentationScale(1.25)).toBe(1.25);
+    expect(normalizedFurniturePresentationScale(undefined)).toBe(1);
+    expect(normalizedFurniturePresentationScale(0)).toBe(1);
+    expect(normalizedFurniturePresentationScale(Number.NaN)).toBe(1);
   });
 });

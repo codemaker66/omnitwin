@@ -1,18 +1,26 @@
-import { useEffect, useMemo, useRef, type ReactElement } from "react";
+import { Suspense, useEffect, useMemo, useRef, type ReactElement } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
 import {
   BufferAttribute,
   BufferGeometry,
+  DoubleSide,
   DynamicDrawUsage,
+  MeshBasicMaterial,
+  type Object3D,
 } from "three";
 import type { TwinNavEdge, TwinScanNode } from "@omnitwin/types";
-import { e57PointToThree } from "../twin-basis.js";
+import { E57_TO_THREE_QUAT, e57PointToThree } from "../twin-basis.js";
 import { NAV_MARKER_FLOOR_DROP_M } from "../NavMarkers.js";
+import { buildParallaxBatch, type ParallaxBatch } from "../ParallaxStage.js";
 import {
   CONSTELLATION_HALO_MATERIAL,
+  CONSTELLATION_OCCLUDER_MATERIAL,
+  CONSTELLATION_OCCLUDER_RENDER_ORDER,
   CONSTELLATION_RENDER_ORDER,
   CONSTELLATION_WEIGHTED_MATERIAL,
   constellationNeedsReweight,
+  constellationOccluderPosition,
   makeConstellationWeightBuffer,
   writeConstellationWeights,
 } from "./constellation-depth.js";
@@ -62,14 +70,25 @@ import {
 // 4. Depth. In walk mode NOTHING writes depth (PanoStage's sphere has
 //    depthWrite off; ParallaxStage's mesh is mounted only mid-hop, which is
 //    exactly when this component is unmounted), so the `depthTest` this
-//    component has always carried has nothing to lose to and every mark in the
-//    building draws through every wall. Measured: from scan_028, 37 of the 83
-//    same-storey marks are behind geometry. The falloff curve lives in
+//    component has always carried had nothing to lose to and every mark in the
+//    building drew through every wall. Measured: from scan_028, 37 of the 83
+//    same-storey marks are behind geometry. Give this component
+//    `occluderMeshUrl` and it mounts a depth-only prepass of the real building
+//    — one extra draw, no colour — and the graph becomes genuinely occluded,
+//    per pixel, including edges clipped exactly where they cross a wall.
+//
+//    THAT PROP IS NOT PASSED BY ANYTHING TODAY. The app's only mount site is
+//    TwinViewer, which renders <FloorConstellation nodes edges currentId /> and
+//    nothing else, so what ships right now is the unoccluded map — the same one
+//    that shipped before any of this existed. The occlusion path is implemented,
+//    tested and inert. What the parent has to do to fire it is one prop, spelled
+//    out on `occluderMeshUrl` in FloorConstellationProps below. The mechanism,
+//    the render-order stack and the falloff curve all live in
 //    constellation-depth.
 //
 // Draw cost is a handful of calls regardless of node count: one lineSegments
-// for every edge, one points for every mark, three rings for the halo.
-// Geometry is built once per
+// for every edge, one points for every mark, three rings for the halo, plus one
+// batched depth pass when an occluder is supplied. Geometry is built once per
 // input change in useMemo and disposed on unmount — R3F only auto-disposes what
 // it created from a JSX intrinsic, and these buffers are handed in as props.
 // renderOrder is set on each drawn object and never on a group: three does not
@@ -99,7 +118,7 @@ export const CONSTELLATION_COLOR = "#8a7346";
 /** Halo colour — the brighter --gold-2, so "you are here" outranks the graph. */
 export const CONSTELLATION_HALO_COLOR = "#f0c66b";
 
-/** Resting opacities. */
+/** Resting opacities, all scaled by the caller's `opacity`. */
 export const CONSTELLATION_EDGE_OPACITY = 0.3;
 export const CONSTELLATION_MARK_OPACITY = 0.55;
 
@@ -129,7 +148,7 @@ export const CONSTELLATION_HALO_RINGS: readonly {
 /** Ring tessellation — 96 segments stays smooth at a ~2 m radius. */
 const HALO_RING_SEGMENTS = 96;
 
-/*
+/**
  * The graph's renderOrder must be ABOVE the panorama's, not below it.
  *
  * The instinct is to sit at -1 so the graph reads as the layer underneath the
@@ -141,11 +160,17 @@ const HALO_RING_SEGMENTS = 96;
  * depth behind to defend itself. It was being drawn and erased every frame.
  *
  * The nav rings get away with renderOrder 0 only because they share the pano's
- * bucket and win on distance. The graph sits above the pano; the number is
- * in constellation-depth.ts. The cost: a mark coinciding with
+ * bucket and win on distance. The graph sits above the pano AND above the
+ * occluder that now runs between them — the numbers, and the reason the
+ * occluder has to be sandwiched there rather than run as an opaque prepass,
+ * are in constellation-depth.ts. The cost is unchanged: a mark coinciding with
  * a nav ring paints over it, which is fine, since a 7.5 cm dim mark inside a
  * 45 cm bright ring is not a legibility problem, whereas an invisible layer is.
+ *
+ * The occluder position is computed once — it is a pure join of twin-basis's
+ * calibrated mesh offset with the drop, and both are module constants.
  */
+const OCCLUDER_POSITION = constellationOccluderPosition();
 
 /** One scan pose, resolved to its position on the floor in three space. */
 export interface ConstellationPoint {
@@ -348,17 +373,162 @@ export function disposeConstellationGeometries(geometries: ConstellationGeometri
   geometries.marks.dispose();
 }
 
+/** The depth-only building, and the scene it was built from. */
+export interface ConstellationOccluderResource {
+  /** The `gltf.scene` this was batched from — the cache's identity. */
+  readonly scene: Object3D;
+  readonly material: MeshBasicMaterial;
+  /** null when the GLB contained no drawable mesh at all. */
+  readonly batch: ParallaxBatch | null;
+}
+
+/**
+ * The one occluder the page keeps. Module scope, not component state, and that
+ * is the fix for a measured stall rather than a premature optimisation.
+ *
+ * TwinViewer mounts this component as `{!hopping && <FloorConstellation …/>}`,
+ * so it is unmounted and remounted on EVERY hop — that is the parent's mount
+ * policy and this module cannot change it. Rebuilding the batch per mount was
+ * measured on 2026-08-05 against the flagship bundle at 123–161 ms of main
+ * thread (four consecutive runs over the real 144-primitive, 419,218-vertex
+ * GLB), which lands as a visible hitch at the exact moment the visitor arrives
+ * somewhere. Holding one batch across mounts makes the second and every later
+ * arrival free.
+ *
+ * What it costs is one batch's vertex buffer — about 5 MB of VRAM — held for as
+ * long as the page shows one building. That is bounded on purpose: a second
+ * scene evicts and disposes the first, so this can never grow to two. A caller
+ * leaving the twin entirely should call disposeConstellationOccluderCache.
+ */
+let occluderResource: ConstellationOccluderResource | null = null;
+
+/**
+ * Get the depth-only batch for a GLB scene, building it only the first time.
+ *
+ * Exported because it is the whole of the cache's contract and the only way to
+ * pin it: that a repeat acquire does NOT rebuild is the entire point, and it is
+ * invisible from the rendered tree.
+ */
+export function acquireConstellationOccluder(scene: Object3D): ConstellationOccluderResource {
+  const held = occluderResource;
+  if (held !== null && held.scene === scene) {
+    return held;
+  }
+  // A different building arrived: the old one is now unreachable, so free it
+  // before standing up its replacement rather than keeping both alive.
+  disposeConstellationOccluderCache();
+  const material = new MeshBasicMaterial({ ...CONSTELLATION_OCCLUDER_MATERIAL, side: DoubleSide });
+  const resource: ConstellationOccluderResource = {
+    scene,
+    material,
+    batch: buildParallaxBatch(scene, material),
+  };
+  occluderResource = resource;
+  return resource;
+}
+
+/** Release the held occluder. Safe to call when nothing is held. */
+export function disposeConstellationOccluderCache(): void {
+  const held = occluderResource;
+  if (held === null) {
+    return;
+  }
+  occluderResource = null;
+  held.batch?.mesh.dispose();
+  held.material.dispose();
+}
+
+/**
+ * The depth-only prepass: the real building, drawn in no colour at all, purely
+ * so the graph has something to lose a depth test to.
+ *
+ * It reuses ParallaxStage's `buildParallaxBatch` rather than growing a second
+ * way to turn this GLB into drawable geometry — one position-only BatchedMesh,
+ * one draw call for all 144 primitives, materials and UVs stripped. The GLB
+ * itself is free: `useGLTF(meshUrl)` hits the same `[GLTFLoader, url]` suspense
+ * entry that ParallaxStage and preloadDollhouse already populate, so nothing is
+ * fetched or decoded twice. (That shared entry is also a hazard this module
+ * inherits rather than creates: the loader configuration is fixed by whichever
+ * consumer mounts first, and DollhouseStage's is the only one that pins a
+ * version-matched meshopt decoder. This call matches ParallaxStage's exactly, so
+ * it changes nothing about who wins in walk mode.)
+ *
+ * The root carries E57_TO_THREE_QUAT so the mesh lands in the same three-space
+ * as the poses (the contract DollhouseStage pins), and OCCLUDER_POSITION, which
+ * lowers it clear of the graph's own floor datum.
+ */
+function ConstellationOccluder({ meshUrl }: { readonly meshUrl: string }): ReactElement | null {
+  const invalidate = useThree((state) => state.invalidate);
+  const gltf = useGLTF(meshUrl);
+  const resource = useMemo(() => acquireConstellationOccluder(gltf.scene), [gltf.scene]);
+  // The mesh arrives asynchronously, long after the graph first painted; demand
+  // mode needs telling that the frame it already drew is now wrong. Deliberately
+  // NO disposal on unmount — see occluderResource for why the batch outlives
+  // this component, and what bounds it.
+  useEffect(() => {
+    invalidate();
+  }, [invalidate, resource]);
+
+  if (resource.batch === null) {
+    return null;
+  }
+  return (
+    <group
+      name="twin-constellation-occluder"
+      quaternion={E57_TO_THREE_QUAT}
+      position={OCCLUDER_POSITION}
+    >
+      <primitive object={resource.batch.mesh} renderOrder={CONSTELLATION_OCCLUDER_RENDER_ORDER} />
+    </group>
+  );
+}
+
 export interface FloorConstellationProps {
   readonly nodes: readonly TwinScanNode[];
   readonly edges: readonly TwinNavEdge[];
   /** The node underfoot — picks the storey and carries the halo. */
   readonly currentId: string;
+  /** Master fade, 0–1. Defaults to fully drawn; 0 renders nothing at all. */
+  readonly opacity?: number;
+  /**
+   * The co-registered building mesh, when the viewer can afford it — the same
+   * URL ParallaxStage is given. Supplied, the graph is depth-tested against the
+   * real building and stops showing through walls. Omitted, it draws exactly as
+   * it always has: unoccluded, and honest about it. There is deliberately no
+   * fallback that approximates occlusion from the nav graph or the room map —
+   * a mark hidden by a rule rather than by a wall is a guess about the building,
+   * and this viewer does not guess about the building.
+   *
+   * NOTHING PASSES THIS YET. TwinViewer, the app's only mount site, renders this
+   * component with nodes/edges/currentId alone, so the occlusion path below is
+   * dead in the shipped viewer. Turning it on is exactly one edit, in a file
+   * this module does not own:
+   *
+   *     {!hopping && (
+   *       <FloorConstellation
+   *         nodes={manifest.nodes}
+   *         edges={manifest.edges}
+   *         currentId={walk.currentId}
+   *         occluderMeshUrl={parallaxReady && meshUrl !== null ? meshUrl : undefined}
+   *       />
+   *     )}
+   *
+   * The `parallaxReady && meshUrl !== null` gate is not optional and not a
+   * detail: it is the same device/asset gate TwinViewer already applies to
+   * ParallaxStage, and it is what keeps a ~5 MB batch off machines that were
+   * judged unable to afford the mesh at all. Passing a bare `meshUrl` would put
+   * the building on the weakest devices in the fleet, which is the opposite of
+   * what this prop is for.
+   */
+  readonly occluderMeshUrl?: string;
 }
 
 export function FloorConstellation({
   nodes,
   edges,
   currentId,
+  opacity = 1,
+  occluderMeshUrl,
 }: FloorConstellationProps): ReactElement | null {
   const invalidate = useThree((state) => state.invalidate);
 
@@ -374,6 +544,11 @@ export function FloorConstellation({
     [geometries],
   );
 
+  // `Math.min(Math.max(NaN, 0), 1)` is NaN, and `NaN <= 0` is false, so a
+  // clamp alone would let a broken fade through to the materials as a NaN
+  // opacity. A fade that is not a number draws nothing.
+  const alpha = Number.isFinite(opacity) ? Math.min(Math.max(opacity, 0), 1) : 0;
+
   // The eye the weights were last written for, and a scratch tuple to test the
   // current one against. Separate on purpose: the scratch is mutated every
   // frame and allocates nothing, while the committed eye is only ever a fresh
@@ -386,7 +561,7 @@ export function FloorConstellation({
     // or not the visitor has moved since.
     writtenEyeRef.current = null;
     invalidate();
-  }, [invalidate, geometries]);
+  }, [invalidate, geometries, alpha]);
 
   useFrame(({ camera }) => {
     const eye = eyeRef.current;
@@ -407,12 +582,19 @@ export function FloorConstellation({
   });
 
   const current = plan.current;
-  if (current === null) {
+  if (current === null || alpha <= 0) {
     return null;
   }
 
   return (
     <>
+      {occluderMeshUrl !== undefined && (
+        // Its own boundary, so a graph already on screen is never suspended
+        // back off it while the building streams in behind.
+        <Suspense fallback={null}>
+          <ConstellationOccluder meshUrl={occluderMeshUrl} />
+        </Suspense>
+      )}
       {plan.segments.length > 0 && (
         <lineSegments
           name="twin-constellation-edges"
@@ -422,7 +604,7 @@ export function FloorConstellation({
           <lineBasicMaterial
             {...CONSTELLATION_WEIGHTED_MATERIAL}
             color={CONSTELLATION_COLOR}
-            opacity={CONSTELLATION_EDGE_OPACITY}
+            opacity={CONSTELLATION_EDGE_OPACITY * alpha}
           />
         </lineSegments>
       )}
@@ -436,10 +618,12 @@ export function FloorConstellation({
           color={CONSTELLATION_COLOR}
           size={CONSTELLATION_MARK_SIZE_M}
           sizeAttenuation
-          opacity={CONSTELLATION_MARK_OPACITY}
+          opacity={CONSTELLATION_MARK_OPACITY * alpha}
         />
       </points>
-      {/* "You are here" — concentric ground rings on the standing node. */}
+      {/* "You are here" — concentric ground rings on the standing node. They
+          are depth-tested like everything else, so a ring wide enough to reach
+          a wall is cut by it instead of climbing it. */}
       <group
         name="twin-constellation-halo"
         position={[current.position[0], current.position[1], current.position[2]]}
@@ -454,7 +638,7 @@ export function FloorConstellation({
             <meshBasicMaterial
               {...CONSTELLATION_HALO_MATERIAL}
               color={CONSTELLATION_HALO_COLOR}
-              opacity={ring.opacity}
+              opacity={ring.opacity * alpha}
             />
           </mesh>
         ))}

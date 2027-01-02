@@ -7,21 +7,26 @@ import { decodeSogArchive } from "./native-splat-sog.js";
 import { decodeSplatWebp } from "./native-splat-webp.js";
 import { decodeKsplat } from "./native-splat-ksplat.js";
 function geometryData(geometry: BufferGeometry, format: string): NativeSplatData {
-    const position = geometry.getAttribute("position"), covariance = geometry.getAttribute("covariance"), color = geometry.getAttribute("color");
-    assertSplatCount(position.count);
-    if (!(position.array instanceof Float32Array) || !(covariance.array instanceof Float32Array) || !(color.array instanceof Uint8Array || color.array instanceof Uint8ClampedArray))
-        throw new Error("Native loader returned unexpected attribute types.");
-    const sh: Uint32Array[] = [];
-    for (let band = 1; band <= 3; band++) {
-        const name = `sphericalHarmonics${String(band)}`;
-        if (!geometry.hasAttribute(name))
-            break;
-        const attribute = geometry.getAttribute(name);
-        if (!(attribute.array instanceof Uint32Array))
-            throw new Error("Native loader returned unpacked spherical harmonics.");
-        sh.push(attribute.array);
+    try {
+        const position = geometry.getAttribute("position"), covariance = geometry.getAttribute("covariance"), color = geometry.getAttribute("color");
+        assertSplatCount(position.count);
+        if (!(position.array instanceof Float32Array) || !(covariance.array instanceof Float32Array) || !(color.array instanceof Uint8Array || color.array instanceof Uint8ClampedArray))
+            throw new Error("Native loader returned unexpected attribute types.");
+        const sh: Uint32Array[] = [];
+        for (let band = 1; band <= 3; band++) {
+            const name = `sphericalHarmonics${String(band)}`;
+            if (!geometry.hasAttribute(name))
+                break;
+            const attribute = geometry.getAttribute(name);
+            if (!(attribute.array instanceof Uint32Array))
+                throw new Error("Native loader returned unpacked spherical harmonics.");
+            sh.push(attribute.array);
+        }
+        return validateNativeData({ format, centers: position.array, covariances: covariance.array, colors: new Uint8ClampedArray(color.array.buffer, color.array.byteOffset, color.array.byteLength), sh });
     }
-    return validateNativeData({ format, centers: position.array, covariances: covariance.array, colors: new Uint8ClampedArray(color.array.buffer, color.array.byteOffset, color.array.byteLength), sh });
+    finally {
+        geometry.dispose();
+    }
 }
 /** Standard 32-byte SPLAT records: xyz, scales, RGBA, unsigned wxyz quaternion. */
 export function decodeSplatRecords(buffer: ArrayBuffer): NativeSplatData {
@@ -88,14 +93,15 @@ export function decodeNativePly(buffer: ArrayBuffer, chunkLimit = 250000): Nativ
         throw new Error("PLY contains no vertices.");
     return result;
 }
-export async function decodeNativeSplatBuffer(buffer: ArrayBuffer, url: string): Promise<NativeSplatData> {
+export async function decodeNativeSplatBuffer(buffer: ArrayBuffer, url: string, signal?: AbortSignal): Promise<NativeSplatData> {
+    signal?.throwIfAborted();
     const extension = new URL(url, "https://native-splat.invalid/").pathname.toLowerCase().split(".").pop();
     if (extension === "sog")
-        return decodeSogArchive(buffer, decodeSplatWebp);
+        return decodeSogArchive(buffer, decodeSplatWebp, signal);
     if (extension === "ply")
         return decodeNativePly(buffer);
     if (extension === "spz") {
-        const geometry = await decodeBoundedSpz(buffer);
+        const geometry = await decodeBoundedSpz(buffer, signal);
         return geometryData(geometry, "spz");
     }
     if (extension === "splat")

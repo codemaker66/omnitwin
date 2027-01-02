@@ -67,6 +67,8 @@ export function NativeSplatRendererMount({ runtime, onFirstFrame, minimumDrawnSo
   return null;
 }
 
+export const NativeRendererMount = NativeSplatRendererMount;
+
 /** Loads one source; the host merges all sources in their actual scene-world frame. */
 export function NativeSplatLayer(props: NativeSplatLayerProps): ReactElement | null {
   // A final render boundary also covers future callers and persisted scene state.

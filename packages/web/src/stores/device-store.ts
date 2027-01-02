@@ -14,6 +14,8 @@ export interface DeviceState {
   readonly detected: boolean;
   /** Detect tier from a GPU renderer string. */
   readonly detect: (rendererString: string) => void;
+  /** Manually override the tier (e.g. from user settings). */
+  readonly override: (tier: DeviceTier) => void;
 }
 
 /**
@@ -31,6 +33,13 @@ export const useDeviceStore = create<DeviceState>()((set) => ({
     set({
       tier,
       gpuRenderer: rendererString,
+      detected: true,
+    });
+  },
+
+  override: (tier: DeviceTier) => {
+    set({
+      tier,
       detected: true,
     });
   },
