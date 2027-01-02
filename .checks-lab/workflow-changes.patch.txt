@@ -1,0 +1,1004 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index bf2bd70f9630..201f40c3ac2e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -10,17 +10,22 @@
+ #   typecheck  — `tsc --noEmit` across all packages, zero errors required
+ #   build      — production builds across all packages; it names the web app's
+ #                dist by a digest of its files and passes it to built-site
+-#   native-image — actual Linux API image and native decoder boundary checks
++#   native-image — actual Linux API image: native decoder boundary checks, and
++#                the image's own start command, as far as it goes without a
++#                database
+ #   changes    — decides whether a pull request into the default branch changes
+ #                anything but the record files (the task list, the task record
+ #                files and the session logs); when it does not, every other
+ #                job is skipped except Test, which passes on that decision. It
+ #                also decides whether such a pull request changes only the web
+ #                app, or only the API: the other side's jobs are then skipped,
+-#                and Test passes on that decision too. On a push to the default
+-#                branch it asks instead whether the pull request that brought
+-#                the commit has tested the very same tree whole; if so, every
+-#                job but the audit is skipped, and its summary names that run
++#                and Test passes on that decision too. For a push it names the
++#                last commit before it whose run was green: what changed since
++#                then decides whether the graphics card and the survey tools'
++#                tests are needed. On a push to the default branch it also asks
++#                whether the pull request that brought the commit has tested
++#                the very same tree whole; if so, every job but the audit is
++#                skipped, and its summary names that run
+ #   test       — four parts that run side by side, a check across the API
+ #                shards once they have finished, and one job named Test that
+ #                passes only when all of them did:
+@@ -200,23 +205,33 @@ jobs:
+     # skipped, Test fails and the release gate refuses, as above. The script is
+     # the pull request's own copy; a change to it changes .github, so review
+     # holds it.
++    #
++    # And for a push this job names the commit that three jobs below compare it
++    # with, to see whether the graphics card and the survey tools' tests are
++    # needed: the last one before it whose run was green
++    # (.github/gpu/last-green.mjs). It used to be the head before the push,
++    # whose run this very push may have cancelled: what that run still owed was
++    # then never asked for again. It is chosen here, once, so that all three
++    # look at the same change. No answer leaves nothing to compare with, and
++    # then all three ask for everything.
+     runs-on: ubuntu-latest
+     # The same one-commit checkout as the GPU scope job, and the same limit.
+     timeout-minutes: 10
+     permissions:
+       contents: read
+-      # For the question a push to the default branch is asked: which pull
+-      # request brought it, and what that one's run did.
++      # The runs of the branch are read, to find the last green one. And for the
++      # question a push to the default branch is asked: which pull request
++      # brought it, and what that one's run did.
+       actions: read
+       pull-requests: read
+     outputs:
+       record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}
+       web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}
+       api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}
++      last_green: ${{ steps.last-green.outputs.commit }}
+       tested_before: ${{ steps.before.outputs.tested_before == 'true' }}
+     steps:
+       - name: Checkout the head commit
+-        if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
+         uses: actions/checkout@v5
+ 
+       - name: Which tree does this run test?
+@@ -254,12 +269,21 @@ jobs:
+           echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+ 
+       - name: Setup Node.js
+-        if: steps.trust.outputs.trusted == 'true' || github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
++        if: steps.trust.outputs.trusted == 'true' || github.event_name == 'push'
+         uses: actions/setup-node@v5
+         with:
+           node-version: 22
+           package-manager-cache: false
+ 
++      - name: Which commit before this push was the last one whose run was green?
++        id: last-green
++        if: github.event_name == 'push'
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: |
++          COMMIT=$(node .github/gpu/last-green.mjs --choose) || COMMIT=""
++          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
++
+       - name: Does the change touch anything but plain record files?
+         id: scope
+         if: steps.trust.outputs.trusted == 'true'
+@@ -323,9 +347,14 @@ jobs:
+     if: needs.changes.outputs.record_only != 'true'
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+@@ -352,9 +381,14 @@ jobs:
+     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+@@ -381,9 +415,14 @@ jobs:
+     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+@@ -418,11 +457,16 @@ jobs:
+     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     outputs:
+       dist_sha256: ${{ steps.dist.outputs.sha256 }}
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+@@ -481,9 +525,14 @@ jobs:
+     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.web_only != 'true'
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Build the production Linux API image
+         env:
+@@ -517,6 +566,51 @@ jobs:
+             node --conditions=omnitwin-dist /tmp/native-image-check.mjs \
+             | tee native-image-results/runtime-and-fixtures.jsonl
+ 
++      - name: Start the API with the image's own command, as far as it goes without a database
++        # The check above gives the image a command of its own, so a start command that is wrong, or a file it
++        # cannot load, used to show only when a release came up. Here nothing is put in its place: the image is
++        # run as it is built, in production mode, with made-up settings, no network and a database address where
++        # nobody listens, and has to answer that it is alive (/health/live, which asks nobody else). What it asks
++        # of the database and the sign-in service when it starts gets no answer, and it only logs that. Whether it
++        # is ready for people (/health/ready) needs the database: the API's own suites and Railway look at that.
++        timeout-minutes: 5
++        run: |
++          cat > "$RUNNER_TEMP/made-up-settings" <<'SETTINGS'
++          DATABASE_URL=postgresql://nobody:nothing@127.0.0.1:1/nowhere
++          CLERK_SECRET_KEY=made-up
++          CLERK_WEBHOOK_SECRET=made-up
++          FRONTEND_URL=https://web.example.invalid
++          PUBLIC_API_ORIGIN=https://api.example.invalid
++          RUNTIME_PROFILE_R2_ACCOUNT_ID=made-up
++          RUNTIME_PROFILE_R2_ACCESS_KEY_ID=made-up-runtime
++          RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY=made-up
++          RUNTIME_PROFILE_R2_PRIVATE_BUCKET=made-up-runtime
++          PRIVATE_UPLOADS_R2_ACCOUNT_ID=made-up
++          PRIVATE_UPLOADS_R2_ACCESS_KEY_ID=made-up-uploads
++          PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY=made-up
++          PRIVATE_UPLOADS_R2_BUCKET=made-up-uploads
++          SETTINGS
++          API=$(docker run --detach --network none --memory 2g --cpus 2 --pids-limit 128 \
++            --env-file "$RUNNER_TEMP/made-up-settings" "$(cat native-image-results/image-id.txt)")
++          ALIVE=false
++          for attempt in $(seq 60); do
++            if docker exec "$API" wget -q -T 5 -t 1 -O - http://127.0.0.1:3001/health/live > native-image-results/start-answer.json; then
++              ALIVE=true
++              break
++            fi
++            # Stopped by itself: it will not answer any more.
++            if [ -z "$(docker ps --quiet --filter "id=$API")" ]; then break; fi
++            sleep 1
++          done
++          docker logs "$API" > native-image-results/start-log.txt 2>&1
++          docker rm --force "$API" > /dev/null
++          if [ "$ALIVE" != true ]; then
++            echo "::error::The API did not come up with the image's own start command. What it wrote:"
++            cat native-image-results/start-log.txt
++            exit 1
++          fi
++          echo "The API came up with the image's own start command, and says: $(cat native-image-results/start-answer.json)"
++
+       - name: Upload native image receipts
+         if: always()
+         uses: actions/upload-artifact@v4
+@@ -570,16 +664,9 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too (the root's postinstall): the tests import their compiled files.
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (required by api and web test runtimes)
+-        # api/web tests import from `@omnitwin/types` which resolves to
+-        # `dist/index.js` per the package's `main` / `exports` fields.
+-        # Without this step vite's import-analysis fails at test time with
+-        # "Failed to resolve entry for package @omnitwin/types". Source
+-        # lives in src/ but runtime consumers need the compiled bundle.
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Required PostgreSQL gates (platform, event access and API integration), side by side
+         # Six lanes on one machine, each a network of its own with a PostgreSQL that no other lane
+         # can see (.github/scripts/lanes.mjs says how and why): every file accepts one address
+@@ -651,16 +738,9 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too (the root's postinstall): the tests import their compiled files.
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (required by api and web test runtimes)
+-        # api/web tests import from `@omnitwin/types` which resolves to
+-        # `dist/index.js` per the package's `main` / `exports` fields.
+-        # Without this step vite's import-analysis fails at test time with
+-        # "Failed to resolve entry for package @omnitwin/types". Source
+-        # lives in src/ but runtime consumers need the compiled bundle.
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Claim safety guard
+         run: pnpm --filter @omnitwin/web exec vitest run src/__tests__/public-claim-guard.test.ts
+ 
+@@ -680,7 +760,7 @@ jobs:
+           python-version: "3.12"
+ 
+       - name: Python deps for twin-forge E57 guards
+-        run: python3 -m pip install numpy scipy Pillow pye57
++        run: python3 -m pip install -c .github/python-packages.txt numpy scipy Pillow pye57
+ 
+       - name: Test (Vitest, every package but the API and the web app)
+         # The packages' suites run one file at a time, so on their own they leave three of the
+@@ -735,16 +815,9 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too (the root's postinstall): the tests import their compiled files.
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (required by api and web test runtimes)
+-        # api/web tests import from `@omnitwin/types` which resolves to
+-        # `dist/index.js` per the package's `main` / `exports` fields.
+-        # Without this step vite's import-analysis fails at test time with
+-        # "Failed to resolve entry for package @omnitwin/types". Source
+-        # lives in src/ but runtime consumers need the compiled bundle.
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Test (Vitest, the web app, shard ${{ matrix.shard }} of 4)
+         run: pnpm --filter @omnitwin/web run test --shard=${{ matrix.shard }}/4
+ 
+@@ -796,16 +869,9 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too (the root's postinstall): the tests import their compiled files.
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (required by api and web test runtimes)
+-        # api/web tests import from `@omnitwin/types` which resolves to
+-        # `dist/index.js` per the package's `main` / `exports` fields.
+-        # Without this step vite's import-analysis fails at test time with
+-        # "Failed to resolve entry for package @omnitwin/types". Source
+-        # lives in src/ but runtime consumers need the compiled bundle.
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Test (Vitest, API with its PostgreSQL suites, job ${{ matrix.shard }} of 3)
+         # Each address below names a database that a suite prepares itself: it
+         # migrates it, or builds a schema (or, for the canonical seed, a
+@@ -1044,6 +1110,9 @@ jobs:
+     # Playwright's shorter global timeout leaves room to flush failure details
+     # and upload screenshots/traces before Actions terminates the runner.
+     timeout-minutes: 30
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     env:
+       # Descriptor-pinned capture bytes the planner specs serve; they are
+       # staged before the tests run and never fetched inside them (T-654).
+@@ -1051,6 +1120,8 @@ jobs:
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+@@ -1064,6 +1135,7 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too (the root's postinstall): the web app and its cases read them.
+         run: pnpm install --frozen-lockfile
+ 
+       - name: Restore staged capture fixtures
+@@ -1090,9 +1162,6 @@ jobs:
+           path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
+           key: ${{ steps.capture-fixtures.outputs.cache-primary-key }}
+ 
+-      - name: Build @omnitwin/types (read by the web app)
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: List the cases that other jobs run
+         # Playwright reads one list of cases to leave out, so the GPU worker's file and the cases the
+         # built-site job runs are joined into it. The browser release gate requires each of them from
+@@ -1173,11 +1242,16 @@ jobs:
+     # Above Playwright's 26-minute global timeout in CI, so that a hang still ends in
+     # Playwright's own report and the evidence is uploaded, as the shards' does.
+     timeout-minutes: 35
++    # The code of the change runs here, so the token only reads, and the checkout keeps none of it.
++    permissions:
++      contents: read
+     env:
+       E2E_WEB_SERVER: preview
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+@@ -1191,11 +1265,9 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too (the root's postinstall): the web app's Vite config, which the preview loads, reads them.
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (read by the web app's Vite config, which the preview loads)
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Download the Build job's dist
+         uses: actions/download-artifact@v4
+         with:
+@@ -1256,6 +1328,8 @@ jobs:
+     steps:
+       - name: Checkout gate implementation
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Setup Node.js
+         uses: actions/setup-node@v5
+@@ -1283,6 +1357,11 @@ jobs:
+         # this job, so a failure here fails a required check on every path.
+         run: node --test .github/scripts/*.test.mjs
+ 
++      - name: Verify what the API image is built with and started by
++        # The Dockerfile's Node version against what package.json asks for, one start command for the image,
++        # Railway and the package itself, and the patches that its install needs.
++        run: node --test tools/deployment/*.test.mjs
++
+       - name: Verify committed source and isolated worker boundaries
+         run: |
+           python3 - <<'PY'
+@@ -1359,9 +1438,16 @@ jobs:
+     # slug and a hash, the length of a relief's id) are tied by no test, and
+     # relief-container.ts is not in the list below. Like the GPU scope
+     # job, the comparison reads two snapshots, never history: on a pull request
+-    # the merge commit's first parent (exactly this change), on a push the
+-    # previous head. Any doubt (no base, a base that cannot be fetched, a
+-    # commit that is not a two-parent merge) runs the tests.
++    # the merge commit's first parent (exactly this change), on a push the last
++    # commit before it whose run was green, as the first job named it.
++    # Any doubt (no base, a base that cannot be fetched, a commit that is not a
++    # two-parent merge) runs the tests.
++    #
++    # With them run the tests of two older tools, which read no capture either:
++    # the decoder of the scanner's own recordings (tools/xgrids-xbag, on
++    # made-up ones) and the furniture's lighting (tools/furniture-lighting,
++    # with the two records and the picture that it left in the web app). They
++    # share this job, its installs and its question.
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
+     permissions:
+@@ -1373,25 +1459,29 @@ jobs:
+       - name: Did the survey tools, or a web file their tests read, change?
+         id: scope
+         env:
+-          EVENT_BEFORE: ${{ github.event.before }}
++          LAST_GREEN: ${{ needs.changes.outputs.last_green }}
+         run: |
+           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+             # Read from the commit's header, which this one-commit checkout has.
+             BASE_SHA=$(git cat-file -p HEAD | awk 'BEGIN { header = 1 } header && $0 == "" { header = 0 } header && $1 == "parent" { count++; if (count == 1) first = $2 } END { if (count == 2) print first }')
+           else
+-            BASE_SHA="$EVENT_BEFORE"
++            BASE_SHA="$LAST_GREEN"
+           fi
+           RUN=true
+           if printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+             && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ] \
+             && git fetch --no-tags --depth=1 origin "$BASE_SHA" \
+             && git diff --quiet "$BASE_SHA" HEAD -- tools/surveyed-rooms tools/grand-hall-survey \
++              tools/xgrids-xbag tools/furniture-lighting .github/python-packages.txt \
+               packages/web/src/components/surveyed-room/survey-record.ts \
+               packages/web/src/components/grand-hall/hall-atlas.ts \
+               packages/web/src/components/grand-hall/hall-floor.ts \
+               packages/web/src/components/grand-hall/hall-site.ts \
+               packages/web/src/components/grand-hall/hall-spec.ts \
+-              packages/web/src/components/grand-hall/hall-survey-files.ts; then
++              packages/web/src/components/grand-hall/hall-survey-files.ts \
++              packages/web/src/data/grand-hall-furniture-lighting-probe.ts \
++              packages/web/src/data/grand-hall-furniture-reflection-source.ts \
++              packages/web/src/assets/experiments; then
+             RUN=false
+             echo "The survey tools and the web files their tests read are as they were at $BASE_SHA: their tests are not run."
+           else
+@@ -1426,13 +1516,26 @@ jobs:
+ 
+       - name: Python deps
+         if: steps.scope.outputs.run == 'true'
+-        run: python3 -m pip install numpy scipy Pillow
++        # OpenCV and pycolmap are for the scanner's decoder, whose tests skip themselves without pycolmap.
++        run: python3 -m pip install -c .github/python-packages.txt numpy scipy Pillow opencv-python-headless pycolmap
+ 
+       - name: Static, unit and gate tests (T0, T1, T4)
+         if: steps.scope.outputs.run == 'true'
+         working-directory: tools/surveyed-rooms/tests
+         run: python3 -X utf8 -m unittest test_static test_units test_gates
+ 
++      - name: Tests of the decoder of the scanner's recordings
++        if: steps.scope.outputs.run == 'true'
++        timeout-minutes: 3
++        working-directory: tools/xgrids-xbag
++        run: python3 -X utf8 -m unittest discover -s tests -p "test_*.py"
++
++      - name: Tests of the furniture's lighting
++        if: steps.scope.outputs.run == 'true'
++        timeout-minutes: 3
++        working-directory: tools/furniture-lighting
++        run: python3 -X utf8 -m unittest discover -p "test_*.py"
++
+   gpu-scope:
+     name: GPU scope
+     needs: changes
+@@ -1470,13 +1573,14 @@ jobs:
+       - name: Fetch the base commit the comparison needs
+         id: base
+         env:
+-          EVENT_BEFORE: ${{ github.event.before }}
++          LAST_GREEN: ${{ needs.changes.outputs.last_green }}
+         run: |
+           # gpu-scope.mjs chooses the base: on a pull request the merge commit's first parent
+           # (exactly this change; read from the commit header, which this one-commit checkout
+-          # has), only when the merge has two parents; on a push the previous head. Any
+-          # other case, or a failure here, leaves no base and the change in GPU scope.
+-          BASE_SHA=$(node .github/gpu/gpu-scope.mjs --event "$GITHUB_EVENT_NAME" --before "$EVENT_BEFORE" --head "$GITHUB_SHA") || BASE_SHA=""
++          # has), only when the merge has two parents; on a push the last commit before it whose
++          # run was green, as the first job named it. Any other case, or a failure here,
++          # leaves no base and the change in GPU scope.
++          BASE_SHA=$(node .github/gpu/gpu-scope.mjs --event "$GITHUB_EVENT_NAME" --last-green "$LAST_GREEN" --head "$GITHUB_SHA") || BASE_SHA=""
+           echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+           if printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$' && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
+             git fetch --no-tags --depth=1 origin "$BASE_SHA" || echo "Base $BASE_SHA could not be fetched; the change stays in GPU scope."
+@@ -1512,6 +1616,8 @@ jobs:
+     steps:
+       - name: Checkout reviewed source
+         uses: actions/checkout@v5
++        with:
++          persist-credentials: false
+ 
+       - name: Setup Node.js
+         uses: actions/setup-node@v5
+@@ -1565,6 +1671,8 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 12
+     permissions:
++      # One run of the branch is read, to see that the commit a push is compared with was green.
++      actions: read
+       contents: read
+     outputs:
+       gpu_required: ${{ steps.scope.outputs.required }}
+@@ -1587,12 +1695,18 @@ jobs:
+       - name: Independently decide the GPU scope
+         id: scope
+         env:
+-          EVENT_BEFORE: ${{ github.event.before }}
++          LAST_GREEN: ${{ needs.changes.outputs.last_green }}
++          GH_TOKEN: ${{ github.token }}
+         run: |
+           mkdir -p browser-gate-evidence
+-          # The same base as the GPU scope job, chosen by the same function in gpu-scope.mjs. A base that
+-          # cannot be had leaves the change in GPU scope here, and the gate refuses if that job says otherwise.
+-          BASE_SHA=$(node .github/gpu/gpu-scope.mjs --event "$GITHUB_EVENT_NAME" --before "$EVENT_BEFORE" --head "$GITHUB_SHA") || BASE_SHA=""
++          # The same base as the GPU scope job, chosen by the same function in gpu-scope.mjs. On a push that is
++          # the commit the first job named, and it is not taken on trust: GitHub is asked here whether it comes
++          # before this one and its run was green. A base that cannot be had, or that is not what it was said to
++          # be, leaves the change in GPU scope here, and the gate refuses if that job says otherwise.
++          if [ "$GITHUB_EVENT_NAME" = push ]; then
++            LAST_GREEN=$(node .github/gpu/last-green.mjs --confirm "$LAST_GREEN") || LAST_GREEN=""
++          fi
++          BASE_SHA=$(node .github/gpu/gpu-scope.mjs --event "$GITHUB_EVENT_NAME" --last-green "$LAST_GREEN" --head "$GITHUB_SHA") || BASE_SHA=""
+           if printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$' && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
+             for attempt in 1 2 3; do
+               git fetch --no-tags --depth=1 origin "$BASE_SHA" && break
+@@ -1602,11 +1716,9 @@ jobs:
+           node .github/gpu/gpu-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --output browser-gate-evidence/gpu-scope.json
+ 
+       - name: Install exact frozen dependencies
++        # Builds the shared types too (the root's postinstall), which the cases import where they are listed.
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build shared runtime for test discovery
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Independently collect every browser case and committed source
+         run: |
+           pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > browser-gate-evidence/full-inventory.json
+diff --git a/.github/workflows/cleanup.yml b/.github/workflows/cleanup.yml
+index 339c08ecae47..673244adb27d 100644
+--- a/.github/workflows/cleanup.yml
++++ b/.github/workflows/cleanup.yml
+@@ -46,6 +46,16 @@ on:
+     - cron: "0 2 * * *"
+   workflow_dispatch:
+ 
++# One clean-up at a time, one started by hand among them. A second one waits for
++# the first to end: a pass that is under way is never cut off.
++concurrency:
++  group: scheduled-cleanup
++  cancel-in-progress: false
++
++# The job's token reads this repository and nothing more.
++permissions:
++  contents: read
++
+ # A download of the code that stands still or crawls is given up and tried again (ci.yml says why).
+ env:
+   GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 6b1815f8cb01..6b263e2ae980 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -1,19 +1,25 @@
+ # =============================================================================
+-# OMNITWIN — Production deploy pipeline
++# OMNITWIN — Production migrations, the second and audited pass
+ # =============================================================================
+-# Runs only on push to master, AFTER the CI workflow has passed (gated
+-# via workflow_run). Applies pending DB migrations against the
+-# production DATABASE_URL, then Railway's native GitHub integration
+-# rebuilds + redeploys the container image automatically.
++# It deploys nothing. Railway's GitHub integration builds and deploys the API
++# on the push to master itself, when a file it is built from has changed, and
++# waits neither for CI nor for this workflow; Vercel does the same for the web.
++# Both are usually live long before this starts.
+ #
+-# Since 10 October 2026 Railway also migrates BEFORE it promotes a new
++# This runs AFTER the CI workflow has passed for a push to master (gated via
++# workflow_run), and after the production Environment's reviewer has let it
++# through. It applies the DB migrations that are still pending against the
++# production DATABASE_URL.
++#
++# Since 10 October 2026 Railway migrates BEFORE it promotes a new
+ # container: its pre-deploy command (declared in .railway/railway.ts and
+ # applied to Railway's stored settings) runs the same tail gate and
+ # the pending migrations inside the built image (src/scripts/
+ # migrate-before-deploy.ts), so the API never runs ahead of its schema the
+ # way it did for eleven minutes on 9 October (0087). This workflow stays
+ # as the audited second pass with the explicit 0044 approval gate; when
+-# Railway has already migrated it finds nothing pending.
++# Railway has already migrated, which is the rule, it finds nothing pending.
++# The order in full: docs/engineering/deploy-ordering.md.
+ #
+ # Railway deploy is deliberately NOT triggered from this workflow —
+ # coupling deploy orchestration into our repo would mean a Railway-
+@@ -93,9 +99,6 @@ jobs:
+       - name: Install dependencies
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (required by api)
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Verify migration tail and explicit 0044 approval
+         env:
+           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+@@ -119,6 +122,7 @@ jobs:
+     steps:
+       - name: Print deploy context
+         run: |
+-          echo "Migrations applied for commit ${{ github.event.workflow_run.head_sha }}."
+-          echo "Railway's GitHub integration is triggering the container build + deploy."
+-          echo "Monitor progress: https://railway.app/"
++          echo "The production database has every migration of commit ${{ github.event.workflow_run.head_sha }}."
++          echo "This workflow deployed nothing. Railway builds and deploys the API on the push itself, without waiting for CI or for this run,"
++          echo "and migrates before it puts the new build live. It builds only when a file the API is built from has changed."
++          echo "Which commit the API runs now: https://api.venviewer.com/health/version"
+diff --git a/.github/workflows/event-rules.yml b/.github/workflows/event-rules.yml
+index 9f34a99cdbe5..ea272d48704f 100644
+--- a/.github/workflows/event-rules.yml
++++ b/.github/workflows/event-rules.yml
+@@ -93,11 +93,9 @@ jobs:
+           package-manager-cache: false
+ 
+       - name: Install dependencies
++        # Builds the shared types too, which the API reads (the root's postinstall).
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (required by api)
+-        run: pnpm --filter @omnitwin/types build
+-
+       # The schedule always joins: inputs.join is empty on a schedule, and the
+       # first test (not a run by hand) is already true. A run by hand joins
+       # only when its join box is ticked.
+diff --git a/.github/workflows/journeys.yml b/.github/workflows/journeys.yml
+index 8b46c8692d68..bcc1e98042ea 100644
+--- a/.github/workflows/journeys.yml
++++ b/.github/workflows/journeys.yml
+@@ -106,11 +106,9 @@ jobs:
+           cache: pnpm
+ 
+       - name: Install dependencies
++        # Builds the shared types too, which the API and the web app's dev server read (the root's postinstall).
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types (read by the API and by the web app's dev server)
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Install Playwright's Chromium
+         # Without --with-deps, as ci.yml's browser shards install it; the reasons are there.
+         run: pnpm --filter @omnitwin/web exec playwright install chromium
+diff --git a/.github/workflows/production-receipt.yml b/.github/workflows/production-receipt.yml
+index 79f79559be13..1eaaf1272e27 100644
+--- a/.github/workflows/production-receipt.yml
++++ b/.github/workflows/production-receipt.yml
+@@ -15,11 +15,15 @@
+ # check differs. With browser "true" a second job opens the public pages in
+ # Chromium: the production route pass (e2e/production-live-route-pass.spec.ts,
+ # which mutates nothing), and photographs of the front door, a retired address,
+-# an unknown address and /pricing signed out, kept for 14 days.
++# an unknown address and /pricing signed out, kept for 14 days. That job names
++# the web build it looked at, from Vercel's deployments at GitHub, before and
++# after, and fails when the commit is not in it: pages of a release without it
++# are no evidence for it, and no picture of them is taken. A later release that
++# holds the commit counts, as it does for the API, and is named.
+ #
+ # It also runs every day at about 05:30 UTC, with the browser pass on, so a
+ # broken live page is seen within a day. That run reads the commit the web's
+-# newest successful production deployment was built from, so the route pass is
++# production build that is served was made from, so the route pass is
+ # the spec the live pages were built with, and it says when that commit is not
+ # the default branch's head. A red scheduled run is the signal; nothing waits
+ # on it, and it changes nothing a dispatched receipt would not.
+@@ -33,7 +37,7 @@ on:
+   workflow_dispatch:
+     inputs:
+       sha:
+-        description: Full commit SHA expected in production, or "deployed" for the commit of the web's newest successful production deployment. Empty means the head of the chosen branch.
++        description: Full commit SHA expected in production, or "deployed" for the commit of the web's production build that is served. Empty means the head of the chosen branch.
+         required: false
+         default: ""
+       routes:
+@@ -45,7 +49,7 @@ on:
+         required: false
+         default: ""
+       wait-minutes:
+-        description: Minutes to wait for the API to report a build that contains the commit (0 to 20).
++        description: Minutes to wait for the API to report a build that contains the commit, and with browser on for the web to serve the commit's own build (0 to 20).
+         required: false
+         default: "10"
+       browser:
+@@ -71,10 +75,21 @@ jobs:
+   choose:
+     name: Choose the commit
+     runs-on: ubuntu-latest
+-    timeout-minutes: 5
++    timeout-minutes: 8
+     outputs:
+       sha: ${{ steps.choose.outputs.sha }}
+     steps:
++      - name: Checkout the receipt's own scripts
++        uses: actions/checkout@v5
++        with:
++          persist-credentials: false
++          sparse-checkout: .github
++
++      - name: Setup Node.js
++        uses: actions/setup-node@v5
++        with:
++          node-version: 22
++
+       - name: Choose the commit this receipt reads
+         id: choose
+         env:
+@@ -91,20 +106,14 @@ jobs:
+             echo "sha=${ASKED:-$BRANCH_HEAD}" >> "$GITHUB_OUTPUT"
+             exit 0
+           fi
+-          # The newest production deployment of the web whose latest status is
+-          # success. The API's own build can be older: Railway rebuilds it only
+-          # when a file it is built from changes.
+-          web=""
+-          # A failed read gives no deployment, and the branch head is read instead.
+-          while IFS=$'\t' read -r id sha; do
+-            [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+-            state=$(gh api "repos/$REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""' 2>/dev/null || true)
+-            if [[ "$state" == "success" ]]; then web=$sha; break; fi
+-          done < <(gh api "repos/$REPOSITORY/deployments?environment=Production&per_page=10" \
+-            --jq '.[] | select(.creator.login == "vercel[bot]") | [.id, .sha] | @tsv')
+-          api=$(curl -fsS --max-time 20 "$API/health/version" | jq -r '.gitSha // empty' 2>/dev/null || true)
++          # The web build that is served, by the same script that names it when
++          # the pages are opened. The API's own build can be older: Railway
++          # rebuilds it only when a file it is built from changes.
+           note "## The commit this receipt reads"
+-          note "- the web's newest successful production deployment: \`${web:-none found}\`"
++          # A failed read, or one that cannot tell, names no build, and the branch head is read instead.
++          node .github/scripts/served-web-build.mjs --newest --output web-build.json | tee -a "$GITHUB_STEP_SUMMARY" || true
++          web=$(jq -r 'select(.verdict == "same") | .served.sha' web-build.json 2>/dev/null || true)
++          api=$(curl -fsS --max-time 20 "$API/health/version" | jq -r '.gitSha // empty' 2>/dev/null || true)
+           note "- the API's running build: \`${api:-no answer}\`"
+           note "- the head of \`$GITHUB_REF_NAME\`: \`$BRANCH_HEAD\`"
+           if [[ "$web" =~ ^[0-9a-f]{40}$ ]]; then
+@@ -112,8 +121,8 @@ jobs:
+             note "- read: the web's deployed commit"
+           else
+             chosen=$BRANCH_HEAD
+-            echo "::warning::No successful production deployment of the web was found, so the receipt reads the head of $GITHUB_REF_NAME."
+-            note "- read: the head of \`$GITHUB_REF_NAME\`, because no successful production deployment of the web was found"
++            echo "::warning::Which web build is served is not known, so the receipt reads the head of $GITHUB_REF_NAME."
++            note "- read: the head of \`$GITHUB_REF_NAME\`, because which web build is served is not known"
+           fi
+           if [[ "$chosen" != "$BRANCH_HEAD" ]]; then
+             note "- the commit read is not the head of \`$GITHUB_REF_NAME\`: a red result is about the deployed commit"
+@@ -142,6 +151,20 @@ jobs:
+           set -euo pipefail
+           note() { printf '%s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+           status_of() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$1" || true; }
++          # Sets want and path from one STATUS:PATH, or says what is wrong with it.
++          read_check() {
++            if [[ ! "$1" =~ ^([0-9]{3}):(/[A-Za-z0-9/_.-]*)$ ]]; then
++              note "- \`$1\` is not STATUS:PATH"
++              return 1
++            fi
++            want=${BASH_REMATCH[1]}
++            path=${BASH_REMATCH[2]}
++            # curl prints 000 when nothing answered: a check that expects it would pass while the site is down.
++            if [[ ! "$want" =~ ^[1-5] ]]; then
++              note "- \`$1\` cannot be checked: no answer has the status $want, and 000 only stands for no answer at all"
++              return 1
++            fi
++          }
+           # True when no file changed between a build and the expected commit
+           # matches the watch list at the expected commit: the paths Railway
+           # rebuilds the API for. The list is read from
+@@ -167,7 +190,8 @@ jobs:
+           failed=0
+ 
+           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit"; exit 1; }
+-          [[ "$WAIT_MINUTES" =~ ^[0-9]+$ ]] && (( WAIT_MINUTES <= 20 )) || { echo "::error::wait-minutes must be 0 to 20"; exit 1; }
++          # 10# reads 08 as eight and 020 as twenty: the shell takes a number with a zero in front for an octal one.
++          [[ "$WAIT_MINUTES" =~ ^0*[0-9]{1,2}$ ]] && WAIT_MINUTES=$((10#$WAIT_MINUTES)) && (( WAIT_MINUTES <= 20 )) || { echo "::error::wait-minutes must be 0 to 20"; exit 1; }
+ 
+           note "## Production receipt for \`$EXPECTED_SHA\`"
+           note ""
+@@ -221,13 +245,7 @@ jobs:
+             note ""
+             note "### API routes without sign-in"
+             for check in $ROUTE_CHECKS; do
+-              if [[ ! "$check" =~ ^([0-9]{3}):(/[A-Za-z0-9/_.-]*)$ ]]; then
+-                note "- \`$check\` is not STATUS:PATH"
+-                failed=1
+-                continue
+-              fi
+-              want=${BASH_REMATCH[1]}
+-              path=${BASH_REMATCH[2]}
++              read_check "$check" || { failed=1; continue; }
+               got=$(status_of "$API$path")
+               if [[ "$got" == "$want" ]]; then
+                 note "- $path: $got, as expected"
+@@ -242,13 +260,7 @@ jobs:
+           note "### Web"
+           note "- $WEB/: $(status_of "$WEB/")"
+           for check in $WEB_ROUTE_CHECKS; do
+-            if [[ ! "$check" =~ ^([0-9]{3}):(/[A-Za-z0-9/_.-]*)$ ]]; then
+-              note "- \`$check\` is not STATUS:PATH"
+-              failed=1
+-              continue
+-            fi
+-            want=${BASH_REMATCH[1]}
+-            path=${BASH_REMATCH[2]}
++            read_check "$check" || { failed=1; continue; }
+             answer=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 20 "$WEB$path" || true)
+             got=${answer%% *}
+             target=${answer#* }
+@@ -269,13 +281,22 @@ jobs:
+     if: ${{ github.event_name == 'schedule' || inputs.browser == 'true' }}
+     # Pinned with ci.yml's e2e: Playwright 1.59.1 cannot install Chromium on Ubuntu 26.04 (ubuntu-latest).
+     runs-on: ubuntu-24.04
+-    timeout-minutes: 25
++    # Up to 20 of them are the wait for the web's own build of the commit.
++    timeout-minutes: 45
+     steps:
+       - name: Checkout the commit
+         uses: actions/checkout@v5
+         with:
+           ref: ${{ needs.choose.outputs.sha }}
+ 
++      - name: Checkout the receipt's own scripts
++        # From the branch the receipt was started on: the commit above can be older than they are.
++        uses: actions/checkout@v5
++        with:
++          path: receipt-scripts
++          persist-credentials: false
++          sparse-checkout: .github
++
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+         with:
+@@ -290,9 +311,6 @@ jobs:
+       - name: Install dependencies
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Install Chromium
+         # Same as ci.yml's e2e step (#383): one --with-deps try capped at 180 s
+         # (normally 20-35 s), then Chromium alone from Playwright's download
+@@ -315,6 +333,17 @@ jobs:
+           echo "Chromium was installed without apt (the Ubuntu mirror was unreachable), so some system fonts may be substituted. This receipt compares no pixels, so its result is unaffected." >> "$GITHUB_STEP_SUMMARY"
+           pnpm --filter @omnitwin/web exec playwright install chromium
+ 
++      - name: Which web build is served, before the pages are opened?
++        id: build
++        env:
++          GH_TOKEN: ${{ github.token }}
++          EXPECTED_SHA: ${{ needs.choose.outputs.sha }}
++          WAIT_MINUTES: ${{ inputs.wait-minutes || '0' }}
++        run: |
++          set -o pipefail
++          echo "### Public pages" >> "$GITHUB_STEP_SUMMARY"
++          node receipt-scripts/.github/scripts/served-web-build.mjs --commit "$EXPECTED_SHA" --wait-minutes "$WAIT_MINUTES" --output production-evidence/web-build-before.json | tee -a "$GITHUB_STEP_SUMMARY"
++
+       - name: Run the production route pass
+         env:
+           E2E_BASE_URL: https://venviewer.com
+@@ -324,14 +353,22 @@ jobs:
+         run: pnpm --filter @omnitwin/web exec playwright test e2e/production-live-route-pass.spec.ts --project=chromium --reporter=line
+ 
+       - name: Photograph the public pages
+-        if: ${{ !cancelled() }}
++        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+         run: |
+           set -o pipefail
+-          echo "### Public pages" >> "$GITHUB_STEP_SUMMARY"
+           pnpm --filter @omnitwin/web exec node ../../.github/scripts/photograph-production.mjs "$GITHUB_WORKSPACE/production-evidence/photographs" | tee -a "$GITHUB_STEP_SUMMARY"
+ 
++      - name: Which web build is served, now that the pages were looked at?
++        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
++        env:
++          GH_TOKEN: ${{ github.token }}
++          EXPECTED_SHA: ${{ needs.choose.outputs.sha }}
++        run: |
++          set -o pipefail
++          node receipt-scripts/.github/scripts/served-web-build.mjs --commit "$EXPECTED_SHA" --wait-minutes 0 --output production-evidence/web-build-after.json | tee -a "$GITHUB_STEP_SUMMARY"
++
+       - name: Say whether the route pass kept its report
+-        if: ${{ !cancelled() }}
++        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+         run: |
+           if [[ -f production-evidence/route-pass/report.json ]]; then
+             echo "- The route pass report is kept with the evidence." >> "$GITHUB_STEP_SUMMARY"
+diff --git a/.github/workflows/record-baselines.yml b/.github/workflows/record-baselines.yml
+index e6f8cbe78d7d..1ff97892422c 100644
+--- a/.github/workflows/record-baselines.yml
++++ b/.github/workflows/record-baselines.yml
+@@ -11,9 +11,14 @@
+ # use, and commits ONLY the changed PNGs under packages/web/e2e/*-snapshots/ to
+ # the named branch.
+ #
+-# It never writes to master or main. A person reviews the committed images on
+-# the branch (fetch it and look) before anything merges, and the ordinary CI run
+-# on the branch still has to pass: this records evidence, it approves nothing.
++# It never writes to master, main or a release branch. A person reviews the
++# committed images on the branch (fetch it and look) before anything merges, and
++# the ordinary CI run on the branch still has to pass: this records evidence, it
++# approves nothing.
++#
++# Every case that was asked for has to run and to compare a picture. When one is
++# skipped or compares none, the run says which, fails and commits nothing
++# (.github/scripts/recorded-cases.mjs).
+ # A push made with GITHUB_TOKEN does not start CI by itself, so the next push by
+ # a person runs the full gate on the recorded images.
+ # =============================================================================
+@@ -24,7 +29,7 @@ on:
+   workflow_dispatch:
+     inputs:
+       branch:
+-        description: "Branch to record on and commit to (never master or main)"
++        description: "Branch to record on and commit to (never master, main or release/...)"
+         required: true
+       specs:
+         description: "Space-separated cases, each e2e/<file>.spec.ts or e2e/<file>.spec.ts:<line>"
+@@ -54,7 +59,7 @@ jobs:
+           SPECS: ${{ inputs.specs }}
+         run: |
+           set -euo pipefail
+-          if [[ "$BRANCH" == "master" || "$BRANCH" == "main" || "$BRANCH" == *".."* || ! "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
++          if [[ "$BRANCH" == "master" || "$BRANCH" == "main" || "$BRANCH" == "release" || "$BRANCH" == release/* || "$BRANCH" == *".."* || ! "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+             echo "::error::Refusing to record on branch '$BRANCH'."
+             exit 1
+           fi
+@@ -69,6 +74,12 @@ jobs:
+         with:
+           ref: ${{ inputs.branch }}
+ 
++      - name: Take the rule for a recording from the branch this was started on
++        # The branch above can be older than the rule is. Outside the checkout, where it is no changed file.
++        run: |
++          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
++          git show "$GITHUB_SHA:.github/scripts/recorded-cases.mjs" > "$RUNNER_TEMP/recorded-cases.mjs"
++
+       - name: Install pnpm
+         uses: pnpm/action-setup@v4.4.0
+         with:
+@@ -83,9 +94,6 @@ jobs:
+       - name: Install dependencies
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: Build @omnitwin/types
+-        run: pnpm --filter @omnitwin/types build
+-
+       - name: Install Playwright browsers
+         # Exactly as ci.yml's browser shards install it, which compare the pictures. Playwright's
+         # --with-deps would add nine fonts here that the shards do not have (FreeFont, Unifont, IPA,
+@@ -96,6 +104,7 @@ jobs:
+         run: pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
+ 
+       - name: Record the named cases
++        id: record
+         working-directory: packages/web
+         env:
+           SPECS: ${{ inputs.specs }}
+@@ -105,7 +114,8 @@ jobs:
+           read -ra cases <<< "$SPECS"
+           # Same app, renderer, display and headless shell as the E2E CPU shards. A case that
+           # fails for any reason other than its screenshot fails this step, and
+-          # nothing is committed.
++          # nothing is committed. Nor is anything when one was skipped or compared
++          # no picture: recorded-cases.mjs reads SPECS and fails the run then.
+           #
+           # --update-snapshots=all, not =changed (T-758). "changed" rewrites an
+           # image only when the comparison FAILS, so a stored image that still
+@@ -118,12 +128,13 @@ jobs:
+           # for every case named, in every spec: a spec with a looser tolerance
+           # (the 0.02-ratio visual suites) also gets each image whose bytes
+           # moved within it, and those are reviewed like any other.
+-          xvfb-run --auto-servernum pnpm exec playwright test "${cases[@]}" --update-snapshots=all --reporter=line
++          xvfb-run --auto-servernum pnpm exec playwright test "${cases[@]}" --update-snapshots=all --reporter=line,"$RUNNER_TEMP/recorded-cases.mjs"
+ 
+       - name: Commit the changed baselines
+         env:
+           BRANCH: ${{ inputs.branch }}
+           SPECS: ${{ inputs.specs }}
++          COMPARED: ${{ steps.record.outputs.compared }}
+           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+         run: |
+           set -euo pipefail
+@@ -136,7 +147,8 @@ jobs:
+             exit 1
+           fi
+           if [ -z "$changed" ]; then
+-            echo "No baseline changed; nothing to commit."
++            [ -n "$COMPARED" ] || { echo "::error::It is not known what was compared, so it cannot be said that nothing changed."; exit 1; }
++            echo "No baseline changed: $COMPARED drawn again, and all as they were. Nothing to commit."
+             exit 0
+           fi
+           echo "$changed"

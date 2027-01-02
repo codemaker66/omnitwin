@@ -1,0 +1,565 @@
+%% green A a green run of another branch is taken
+@LG
+ && run.head_branch === branch
+=>
+@@
+%% green B a run that no push started is taken
+@LG
+run.event === 'push' && run.head_branch
+=>
+run.head_branch
+@@
+%% green C a run of another workflow is taken
+@LG
+String(run.path).split('@')[0] === WORKFLOW
+=>
+true
+@@
+%% green D a run that failed or was cancelled is taken for green
+@LG
+run.conclusion === 'success'
+=>
+true
+@@
+%% green E a commit beside this one, or after it, is taken for an older one
+@LG
+  return answer.status === 'ahead' && answer.merge_base_commit?.sha === commit;
+=>
+  return answer.status !== 'identical';
+@@
+%% green F only the newest green run is tried
+@LG
+commits.slice(0, CANDIDATES)
+=>
+commits.slice(0, 1)
+@@
+%% green G the oldest green run is taken
+@LG
+other.run_number - one.run_number
+=>
+one.run_number - other.run_number
+@@
+%% green H the gate does not ask whether the commit's run was green
+@LG
+  if (!greenRuns(await get(runsOf({ branch, head_sha: commit, per_page: 5 })), branch).some((run) => run.head_sha === commit))
+    return none(`${commit} has no green run on ${branch}`);
+=>
+@@
+%% green I the gate does not ask whether the commit comes before this one
+@LG
+  return await isAncestor(commit, head, get) ? { commit, why: `${commit} comes
+=>
+  return true ? { commit, why: `${commit} comes
+@@
+%% green J a GitHub that does not answer fails the step
+@LG
+  catch (error) { return none(`it could not be told: ${error.message}`); }
+=>
+  catch (error) { throw error; }
+@@
+%% green K the gate's own question is given up as early as the other
+@LG
+confirming ? CONFIRM_WINDOW_MS : WINDOW_MS
+=>
+WINDOW_MS
+@@
+%% green L whatever started the run, a commit is chosen
+@LG
+env.GITHUB_EVENT_NAME !== 'push' || 
+=>
+@@
+%% green M a copy of the repository asks about this one
+@LG
+ || env.GITHUB_REPOSITORY !== REPOSITORY
+=>
+@@
+%% green N what is no commit is asked about all the same
+@LG
+  if (!COMMIT.test(commit)) return none('what was chosen is no commit');
+=>
+@@
+%% green O an answer without a list of runs counts as an empty one
+@LG
+  if (!Array.isArray(answer?.workflow_runs)) throw new Error('GitHub gave no list of runs');
+=>
+  if (!Array.isArray(answer?.workflow_runs)) return [];
+@@
+%% green P the first job's own run counts too
+@LG
+.filter((commit) => commit !== head)
+=>
+@@
+%% scope A the tour's page does not ask for the card
+@GS
+  ['tour', /^packages\/web\/src\/pages\/TwinPage\.tsx$/u],
+=>
+@@
+%% scope B the names and sizes of the tour's pictures do not ask for the card
+@GS
+  ['tour', /^packages\/types\/src\/twin\.ts$/u],
+=>
+@@
+%% scope C a file that cannot be read counts as harmless
+@GS
+catch { reasons.push({ path, rule: 'could not be read' }); return null; }
+=>
+catch { return null; }
+@@
+%% scope D the lock file's changed lines that cannot be read count as harmless
+@GS
+read(changedLines)?.some(
+=>
+(() => { try { return changedLines(path); } catch { return []; } })()?.some(
+@@
+%% scope E a push is compared with nothing
+@GS
+  return typeof lastGreen === 'string' ? lastGreen : '';
+=>
+  return '';
+@@
+%% scope F the old text of a changed file is not read
+@GS
+status === 'A' ? null : read(readBase)
+=>
+null
+@@
+%% scope G git's failure to read a file counts as no such file
+@GS
+const textAt = (commit, path, cwd) => git(['show', `${commit}:${path}`], cwd);
+=>
+const textAt = (commit, path, cwd) => { try { return git(['show', `${commit}:${path}`], cwd); } catch { return null; } };
+@@
+%% scope H a file that is new is looked for in the old state
+@GS
+status === 'A' ? null : read(readBase)
+=>
+read(readBase)
+@@
+%% request A a request too large to be published is issued
+@HG
+assert(bytes.length <= REQUEST_FILE_LIMIT, 
+=>
+assert(true, 
+@@
+%% request B only the small one of the two files is measured
+@HG
+[['request.json', requestBytes], ['trusted.json', trustedBytes]]
+=>
+[['request.json', requestBytes]]
+@@
+%% request C the maker allows twice what the others take
+@HG
+export const REQUEST_FILE_LIMIT = 2 * 1024 * 1024;
+=>
+export const REQUEST_FILE_LIMIT = 4 * 1024 * 1024;
+@@
+%% publish A the statuses are not read again before the first send
+@PR
+let waits = send === 1 ? null : queuedWaits;
+=>
+let waits = queuedWaits;
+@@
+%% publish B a status found before the first send is taken for this publication's own
+@PR
+send > 1 && thisPublication(found)
+=>
+thisPublication(found)
+@@
+%% publish C another's status does not stop the first send
+@PR
+        if (verdict === 'this-publication') { status = found; break; }
+        assert(verdict === 'absent',
+=>
+        if (verdict === 'this-publication') { status = found; break; }
+        assert(verdict !== undefined,
+@@
+%% publish D what was read before the send is not kept
+@PR
+        await record(kept, { beforeSend: send, readAt: stamp(), verdict, status: found });
+=>
+@@
+%% publish E the first reading before a send is made once and never again
+@PR
+        try { found = await steadyRead(() => matchingStatus(api, request)); }
+        catch (error) {
+          if (send === 1) throw error;
+=>
+        try { found = await (send === 1 ? matchingStatus(api, request) : steadyRead(() => matchingStatus(api, request))); }
+        catch (error) {
+          if (send === 1) throw error;
+@@
+%% worker A the marker is not held against the two files
+@RW
+    if ready != {'schemaVersion': 1, 'requestSha256': request_sha256, 'trustedSha256': trusted_sha256}:
+=>
+    if False:
+@@
+%% worker B half a second is enough
+@RW
+    if left < 1:
+=>
+    if left < 0:
+@@
+%% worker C the run may outlive its request
+@RW
+        limit = min(LONGEST_RUN_SECONDS, seconds_left(expiry))
+=>
+        limit = LONGEST_RUN_SECONDS
+@@
+%% worker D the size is not looked at before the file is read
+@RW
+ or path.stat().st_size > MAX_REQUEST_FILE
+=>
+@@
+%% worker E a file that grew while it was read is taken
+@RW
+    if len(content) > MAX_REQUEST_FILE:
+=>
+    if False:
+@@
+%% worker F the request need not name the trusted file
+@RW
+    if request['trustedSha256'] != trusted_sha256:
+=>
+    if False:
+@@
+%% worker G the result names another request
+@RW
+'requestSha256': request_sha256,
+             'runNonce'
+=>
+'requestSha256': '0' * 64,
+             'runNonce'
+@@
+%% worker H a link is followed
+@RW
+    if path.is_symlink() or not path.is_file() or path.stat()
+=>
+    if not path.is_file() or path.stat()
+@@
+%% worker I an expired request is seen only after the source was checked
+@RW
+    seconds_left(expiry)
+    if not paths['lease']
+=>
+    if not paths['lease']
+@@
+%% served A the newest deployment is served, whatever became of it
+@SW
+builds.findIndex((build) => build.state === 'success')
+=>
+(builds.length > 0 ? 0 : -1)
+@@
+%% served B doubt is not said
+@SW
+  if (doubt !== undefined) return { verdict: 'unclear', served, doubt };
+=>
+@@
+%% served C a build that failed is waited for
+@SW
+newer.some((build) => !OVER.has(build.state))
+=>
+newer.length > 0
+@@
+%% served D anybody's deployment counts as the web's
+@SW
+one.creator?.login === 'vercel[bot]' && Number.isSafeInteger(one.id)
+=>
+Number.isSafeInteger(one.id)
+@@
+%% served E anybody's status counts as Vercel's word
+@SW
+one.context === 'Vercel' && one.creator?.login === 'vercel[bot]'
+=>
+one.context === 'Vercel'
+@@
+%% served F another project's status counts as this one's
+@SW
+one.context === 'Vercel' && one.creator?.login === 'vercel[bot]'
+=>
+one.creator?.login === 'vercel[bot]'
+@@
+%% served G a landing that Vercel never spoke of is passed over
+@SW
+< SPEAKS_WITHIN_MS ? null : 'unclear');
+=>
+< SPEAKS_WITHIN_MS ? null : 'failure');
+@@
+%% served H what a merge brought with it counts as a release
+@SW
+  for (let one = commits[0]; one !== undefined; one = bySha.get(one.parents?.[0]?.sha)) yield one;
+=>
+  yield* commits;
+@@
+%% served I a later release does not count for a commit it holds
+@SW
+    if (later.get(other) === true) answer.verdict = 'later';
+=>
+@@
+%% served J a release beside the commit counts for it
+@SW
+  return answer.status === 'ahead' && answer.merge_base_commit?.sha === commit;
+=>
+  return answer.status !== undefined;
+@@
+%% served K it waits ten minutes longer than was asked
+@SW
+|| now() >= until) return
+=>
+|| now() >= until + 600_000) return
+@@
+%% served L doubt is not looked at a second time
+@SW
+unclear ? Math.max(long, began + AGREE_WITHIN_MS) : long
+=>
+long
+@@
+%% served M a deployment that another took the place of is held against its commit's old word
+@SW
+  if (listed === 'inactive' || said === null) return listed;
+=>
+  if (said === null) return listed;
+@@
+%% served N thirty minutes may be asked for
+@SW
+Number(text) > 20
+=>
+Number(text) > 30
+@@
+%% served O the pages of another build are no failure
+@SW
+  if (!['same', 'later'].includes(answer.verdict)) process.exitCode = 1;
+=>
+@@
+%% served P a build that took long is passed over
+@SW
+  return builds.sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
+=>
+  return builds;
+@@
+%% served Q a commit's last word is held against its earlier build too
+@SW
+build.state !== 'inactive' && !asked.has(build.sha)
+=>
+build.state !== 'inactive'
+@@
+%% served R the two words of Vercel need not agree
+@SW
+  if ((listed === 'success') !== (said === 'success')) return 'unclear';
+=>
+@@
+%% served S a GitHub that does not answer is told as another build
+@SW
+    process.stdout.write(`- which web build is served could not be told: ${error.message}\n`);
+    process.exitCode = 1;
+=>
+    process.stdout.write(`- which web build is served could not be told: ${error.message}\n`);
+@@
+%% served T an expected answer of 000 passes while the site is down
+@PW
+if [[ ! "$want" =~ ^[1-5] ]]; then
+=>
+if [[ ! "$want" =~ ^[0-9] ]]; then
+@@
+%% served U a wait of 08 is an error of the shell
+@PW
+WAIT_MINUTES=$((10#$WAIT_MINUTES))
+=>
+WAIT_MINUTES=$((WAIT_MINUTES))
+@@
+%% served V a photograph is taken of whatever is served
+@PW
+      - name: Photograph the public pages
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+=>
+      - name: Photograph the public pages
+        if: ${{ !cancelled() }}
+@@
+%% served W the look before the pages cannot fail its step
+@PW
+          set -o pipefail
+          echo "### Public pages"
+=>
+          echo "### Public pages"
+@@
+%% served X the scripts are those of the commit that is looked at
+@PW
+          path: receipt-scripts
+=>
+          path: receipt-scripts
+          ref: ${{ needs.choose.outputs.sha }}
+@@
+%% record A a case that was skipped is no fault
+@RC
+    if (!ran) wrong.push(`${name} did not run: it was skipped`);
+    else if
+=>
+    if (!ran) continue;
+    else if
+@@
+%% record B a case that compared no picture is no fault
+@RC
+else if (pictures === 0) wrong.push(`${name} compared no picture`);
+=>
+@@
+%% record C a request that no case answers is no fault
+@RC
+wrong.push(`${request} names no case`);
+=>
+;
+@@
+%% record D a recording with faults ends well
+@RC
+      return { status: 'failed' };
+=>
+      return undefined;
+@@
+%% record E a run that failed already is judged once more
+@RC
+    if (status !== 'passed') return undefined;
+=>
+@@
+%% record F a picture inside another step is not counted
+@RC
+: picturesIn(step.steps ?? [])
+=>
+: 0
+@@
+%% record G pictures may be written to a release branch
+@RB
+ || "$BRANCH" == release/*
+=>
+@@
+%% record H the recording is not held to the rule
+@RB
+--reporter=line,"$RUNNER_TEMP/recorded-cases.mjs"
+=>
+--reporter=line
+@@
+%% record I nothing changed, though nobody knows what was compared
+@RB
+            [ -n "$COMPARED" ] || { echo "::error::It is not known what was compared, so it cannot be said that nothing changed."; exit 1; }
+=>
+@@
+%% record J the rule is that of the branch that is recorded on
+@RB
+git show "$GITHUB_SHA:.github/scripts/recorded-cases.mjs"
+=>
+git show "HEAD:.github/scripts/recorded-cases.mjs"
+@@
+%% before A a landing that changes the scanner's decoder may rest on its request's run
+@TB
+ 'tools/xgrids-xbag/',
+=>
+@@
+%% before B a landing that changes the rooms' survey record may rest on its request's run
+@TB
+    'packages/web/src/components/surveyed-room/survey-record.ts',
+=>
+@@
+%% shares A a table without any time is taken
+@EW
+  if (![...times.values()].some((seconds) => seconds > 0)) throw new Error('no case has a time above zero, so there are no shares to give');
+=>
+@@
+%% shares B the table is written before anybody has looked at the shares
+@EW
+    const { shares, costs } = sharesByTime(groups, table, count);
+    if (folder) writeFileSync(TIMES, `${JSON.stringify(table, null, 2)}\n`);
+=>
+    if (folder) writeFileSync(TIMES, `${JSON.stringify(table, null, 2)}\n`);
+    const { shares, costs } = sharesByTime(groups, table, count);
+@@
+%% flow A the survey tools' tests are compared with the push before
+@CI
+          LAST_GREEN: ${{ needs.changes.outputs.last_green }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+=>
+          LAST_GREEN: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+@@
+%% flow B the gate takes the first job's word for the commit
+@CI
+            LAST_GREEN=$(node .github/gpu/last-green.mjs --confirm "$LAST_GREEN") || LAST_GREEN=""
+=>
+            true
+@@
+%% flow C a question that fails ends the first job
+@CI
+          COMMIT=$(node .github/gpu/last-green.mjs --choose) || COMMIT=""
+=>
+          COMMIT=$(node .github/gpu/last-green.mjs --choose)
+@@
+%% flow D the image is started with a network
+@CI
+docker run --detach --network none --memory 2g
+=>
+docker run --detach --memory 2g
+@@
+%% flow E an API that never answers passes
+@CI
+            cat native-image-results/start-log.txt
+            exit 1
+=>
+            cat native-image-results/start-log.txt
+@@
+%% flow F an API that stopped is asked sixty times
+@CI
+            if [ -z "$(docker ps --quiet --filter "id=$API")" ]; then break; fi
+=>
+@@
+%% flow G a change to the scanner's decoder does not run its tests
+@CI
+              tools/xgrids-xbag tools/furniture-lighting .github/python-packages.txt \
+=>
+              tools/furniture-lighting .github/python-packages.txt \
+@@
+%% flow H a new version of a Python package does not run the tests that use it
+@CI
+tools/furniture-lighting .github/python-packages.txt \
+=>
+tools/furniture-lighting \
+@@
+%% flow I a second nightly clean-up cuts the first one off
+@CU
+  cancel-in-progress: false
+=>
+  cancel-in-progress: true
+@@
+%% flow J the clean-up's token may write
+@CU
+  contents: read
+=>
+  contents: write
+@@
+%% flow K the migrations go without the owner's approval
+@DP
+    environment: production
+=>
+@@
+%% flow L a package comes in any version
+@PP
+scipy==1.18.1
+=>
+scipy
+@@
+%% image A the image starts with a command that cannot find its packages
+@DF
+CMD ["node", "--conditions=omnitwin-dist", "dist/index.js"]
+=>
+CMD ["node", "dist/index.js"]
+@@
+%% image B the package's own start command cannot find its packages
+@AP
+"start": "node --conditions=omnitwin-dist dist/index.js"
+=>
+"start": "node dist/index.js"
+@@
+%% image C the build may take a note for the thing itself
+@DI
+**/*.tsbuildinfo
+=>
+**/*.tsbuild
+@@

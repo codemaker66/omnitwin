@@ -96,6 +96,12 @@ slow. No intent is written and no status is sent after the limit.
 A GPU job still not in progress at the limit ends publication with `Request
 expired while the GPU job was not in progress ...`.
 
+The upload of the evidence can take minutes, and what was known of GitHub's
+statuses is then as old as the upload. So before the first status send they are
+read once more, and the run after them, whether or not anything had to wait. Any
+status under this request's context stops publication there. That reading is kept
+as `status-before-send.json`.
+
 A wait leaves what was known of GitHub's statuses as old as itself. After one,
 the statuses are read again, and the run after them: before the intent, a status
 under this request's context stops publication; before a status send, another

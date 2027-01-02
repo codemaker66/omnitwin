@@ -99,7 +99,8 @@ export const PEOPLE_PASS_BUDGET_MS = 150_000;
 export const PEOPLE_RETENTION_START_VARIABLE = "PEOPLE_RETENTION_STARTS_ON";
 
 /** The switch as an operator reads it: unset, not a date, or the day the
- *  pass starts (from 00:00 UTC that day; the nightly job runs at 02:00). */
+ *  pass starts (from 00:00 UTC that day; the nightly job is scheduled for
+ *  02:00 UTC and is often started hours later: cleanup.yml says when). */
 export function describePeopleRetentionStart(value: string | undefined, now: Date = new Date()): string {
   return peopleRetentionSwitch(value, now).reason;
 }

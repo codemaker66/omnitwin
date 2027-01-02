@@ -90,7 +90,9 @@ This is source reasoning; actual GPU integration still needs paired validation.
 
 ## Reproduce the derivation
 
-From the worktree root, with the already installed Python/Pillow/NumPy:
+The two test files need no panorama; CI runs them when this folder or the files they
+read change ("Survey tools" in `.github/workflows/ci.yml`). By hand, from the worktree
+root, with the already installed Python/Pillow/NumPy:
 
 ```powershell
 python -B tools/furniture-lighting/test_measure_panorama.py

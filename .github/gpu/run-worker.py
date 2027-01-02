@@ -19,6 +19,9 @@ HERE = Path(__file__).resolve().parent
 BWRAP_SHA256 = '52231e1caf55bcbc667b269f49c63599a6f7db4767ae6a039580d0ff853db712'
 ENV = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/tmp'}
 RUNNER_FILES = ['run-worker.py', 'worker-inner.sh', 'probe-runtime.cjs', 'gpu-tests.txt']
+# As hosted-gate.mjs, which makes the request, and the publisher have it (REQUEST_FILE_LIMIT there).
+MAX_REQUEST_FILE = 2 * 1024 * 1024
+LONGEST_RUN_SECONDS = 180
 
 
 def digest(path):
@@ -33,9 +36,35 @@ def runner_check(source):
 
 
 def read_json(path):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 20 * 1024 * 1024:
-        raise ValueError('Invalid input file')
-    return json.loads(path.read_bytes())
+    """What a request file says and the digest of exactly those bytes, read once and only when its size is known."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_REQUEST_FILE:
+        raise ValueError(f'Invalid input file: {path.name} is missing, no plain file or over {MAX_REQUEST_FILE} bytes')
+    with path.open('rb') as stream:
+        content = stream.read(MAX_REQUEST_FILE + 1)
+    if len(content) > MAX_REQUEST_FILE:
+        raise ValueError(f'Invalid input file: {path.name} grew while it was read')
+    return json.loads(content), hashlib.sha256(content).hexdigest()
+
+
+def read_request(directory):
+    """The downloaded request, whole. READY.json is written last and names the digests of the other two, and nothing
+    can be published without it: a folder that is not complete is refused here, before the lease and the run."""
+    request, request_sha256 = read_json(directory / 'request.json')
+    trusted, trusted_sha256 = read_json(directory / 'trusted.json')
+    ready, _ = read_json(directory / 'READY.json')
+    if ready != {'schemaVersion': 1, 'requestSha256': request_sha256, 'trustedSha256': trusted_sha256}:
+        raise ValueError('Request folder is incomplete or changed: READY.json does not name these two files')
+    if request['trustedSha256'] != trusted_sha256:
+        raise ValueError('Request binding mismatch')
+    return request, trusted, request_sha256
+
+
+def seconds_left(expiry):
+    """Whole seconds of the request's life. One with less than a second left is as good as expired."""
+    left = int(expiry - time.time())
+    if left < 1:
+        raise ValueError('Request expired')
+    return left
 
 
 def source_check(workspace, source):
@@ -95,19 +124,15 @@ def main():
         raise ValueError('Explicit prepared workspace required')
     if digest(paths['bwrap']) != BWRAP_SHA256:
         raise ValueError('Unreviewed bubblewrap binary')
-    request_bytes = (paths['request_dir'] / 'request.json').read_bytes()
-    request = read_json(paths['request_dir'] / 'request.json')
-    trusted = read_json(paths['request_dir'] / 'trusted.json')
+    request, trusted, request_sha256 = read_request(paths['request_dir'])
     if not re.fullmatch('[A-Za-z0-9_-]{32}', request['runNonce']):
         raise ValueError('Invalid run nonce')
     if (request['runNonce'] != trusted['runNonce']
             or request['sourceCommit'] != trusted['source']['commitSha']
-            or request['sourceTree'] != trusted['source']['treeSha']
-            or request['trustedSha256'] != digest(paths['request_dir'] / 'trusted.json')):
+            or request['sourceTree'] != trusted['source']['treeSha']):
         raise ValueError('Request binding mismatch')
     expiry = datetime.datetime.fromisoformat(request['expiresAt'].replace('Z', '+00:00')).timestamp()
-    if time.time() >= expiry:
-        raise ValueError('Request expired')
+    seconds_left(expiry)
     if not paths['lease'].parent.is_dir() or paths['lease'].is_symlink():
         raise ValueError('Explicit existing lease parent required')
     with paths['lease'].open('a') as lease:
@@ -122,9 +147,11 @@ def main():
             if path.is_symlink() or not path.resolve().is_relative_to(workspace.resolve()):
                 raise ValueError('Cache mount must remain inside workspace without a symlink')
             path.mkdir(exist_ok=True)
+        # Checking the source took its time. A run that the request does not outlive can qualify nothing.
+        limit = min(LONGEST_RUN_SECONDS, seconds_left(expiry))
         output.mkdir(mode=0o700)
         save(output / 'source-before.json', before)
-        command = ['timeout', '--signal=TERM', '--kill-after=5s', '180s', str(paths['bwrap']),
+        command = ['timeout', '--signal=TERM', '--kill-after=5s', f'{limit}s', str(paths['bwrap']),
                    '--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-net', '--unshare-uts', '--unshare-cgroup',
                    '--uid', '65534', '--gid', '65534', '--cap-drop', 'ALL', '--disable-userns',
                    '--new-session', '--die-with-parent', '--clearenv',
@@ -154,7 +181,7 @@ def main():
         if runner_hashes != {name: digest(HERE / name) for name in RUNNER_FILES}:
             raise ValueError('Runner changed during execution')
         save(output / 'source-after.json', after)
-        save(output / 'execution.json', {'schemaVersion': 1, 'requestSha256': hashlib.sha256(request_bytes).hexdigest(),
+        save(output / 'execution.json', {'schemaVersion': 1, 'requestSha256': request_sha256,
              'runNonce': request['runNonce'], 'source': trusted['source'], 'exitCode': result.returncode,
              'startedAt': started, 'endedAt': ended, 'elapsedMs': elapsed_ms,
              'exclusiveBenchmarkLease': True, 'bwrapSha256': BWRAP_SHA256, 'runnerHashes': runner_hashes})

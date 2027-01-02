@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-checks-1",
+     "dir": ".",
+     "run": "git apply .checks-lab/workflow-changes.patch.txt && rm .checks-lab/workflow-changes.patch.txt && git add -A .github/workflows .checks-lab && git -c user.name=lab -c user.email=lab@example.invalid commit -q -m laid && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-checks-1; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}

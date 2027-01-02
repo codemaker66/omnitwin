@@ -98,6 +98,11 @@
       "permanent": false
     },
     {
+      "source": "/tour/",
+      "destination": "/venues/trades-hall/twin",
+      "permanent": false
+    },
+    {
       "source": "/landing",
       "destination": "/",
       "permanent": false
@@ -275,15 +280,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/splats/:path*",
-      "destination": "/index.html"
-    },
-    {
       "source": "/splats/:path*/",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/landing",
       "destination": "/index.html"
     },
     {
@@ -291,23 +288,11 @@
       "destination": "/index.html"
     },
     {
-      "source": "/welcome",
-      "destination": "/index.html"
-    },
-    {
       "source": "/welcome/",
       "destination": "/index.html"
     },
     {
-      "source": "/living-hall",
-      "destination": "/index.html"
-    },
-    {
       "source": "/living-hall/",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/editor",
       "destination": "/index.html"
     },
     {
@@ -531,22 +516,6 @@
       "destination": "/index.html"
     },
     {
-      "source": "/trades-house/discover-your-craft",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/trades-house/discover-your-craft/",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/quiz",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/quiz/",
-      "destination": "/index.html"
-    },
-    {
       "source": "/venues/:venueSlug/captures/:roomSlug?",
       "destination": "/index.html"
     },
@@ -579,19 +548,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/venues/:venueSlug/rooms/:roomSlug",
-      "destination": "/index.html"
-    },
-    {
       "source": "/venues/:venueSlug/rooms/:roomSlug/",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/tour",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/tour/",
       "destination": "/index.html"
     },
     {
@@ -758,7 +715,7 @@
       ]
     },
     {
-      "source": "/:dir(images|media|rooms|room-plans|demo)/(.*)",
+      "source": "/:dir(images|media|rooms|room-plans|demo)/(.+)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -848,14 +805,6 @@
           "key": "Cache-Control",
           "value": "public, max-age=3600, stale-while-revalidate=604800"
         }
-      ]
-    },
-    {
-      "source": "/trades-hall/cards",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
-        { "key": "Referrer-Policy", "value": "no-referrer" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" }
       ]
     },
     {

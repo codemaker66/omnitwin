@@ -1,0 +1,4 @@
+{ "LG": ".github/gpu/last-green.mjs", "GS": ".github/gpu/gpu-scope.mjs", "HG": ".github/gpu/hosted-gate.mjs", "PR": ".github/gpu/publish-result.mjs", "RW": ".github/gpu/run-worker.py",
+  "SW": ".github/scripts/served-web-build.mjs", "PW": ".github/workflows/production-receipt.yml", "RC": ".github/scripts/recorded-cases.mjs", "RB": ".github/workflows/record-baselines.yml",
+  "TB": ".github/scripts/tested-before.mjs", "EW": ".github/scripts/e2e-shard-weights.mjs", "CI": ".github/workflows/ci.yml", "CU": ".github/workflows/cleanup.yml", "DP": ".github/workflows/deploy.yml",
+  "PP": ".github/python-packages.txt", "DF": "Dockerfile", "AP": "packages/api/package.json", "DI": ".dockerignore" }

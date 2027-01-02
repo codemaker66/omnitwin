@@ -63,6 +63,8 @@ export default tseslint.config(
     },
   },
   {
+    // Tests of plain code. A test that draws a component (.test.tsx) is left out on purpose and keeps every rule, as the
+    // components do: a line that passes here can fail there, and is then mended, not excused.
     files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
     rules: {
       "@typescript-eslint/no-unsafe-assignment": "off",

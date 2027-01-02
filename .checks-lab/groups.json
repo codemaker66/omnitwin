@@ -1,0 +1,11 @@
+{ "green": ["node", [".github/gpu/last-green.test.mjs"]],
+  "scope": ["node", [".github/gpu/gpu-scope.test.mjs"]],
+  "request": ["node", [".github/gpu/hosted-gate.test.mjs"]],
+  "publish": ["node", [".github/gpu/publish-result.test.mjs"]],
+  "worker": ["python", [".github/gpu/test_run_worker.py"]],
+  "served": ["node", [".github/scripts/production-receipt.test.mjs"]],
+  "record": ["node", [".github/scripts/record-baselines.test.mjs"]],
+  "before": ["node", [".github/scripts/tested-before.test.mjs", ".github/scripts/record-only-scope.test.mjs"]],
+  "shares": ["node", [".github/scripts/e2e-shard-weights.test.mjs"]],
+  "flow": ["node", [".github/scripts/push-base.test.mjs", ".github/scripts/tokens.test.mjs", ".github/scripts/image-start.test.mjs", ".github/scripts/python-tests.test.mjs", ".github/scripts/production-workflows.test.mjs", ".github/scripts/repeated-work.test.mjs", ".github/scripts/record-only-scope.test.mjs", ".github/scripts/tested-before.test.mjs"]],
+  "image": ["node", ["tools/deployment/docker-prerequisites.test.mjs"]] }

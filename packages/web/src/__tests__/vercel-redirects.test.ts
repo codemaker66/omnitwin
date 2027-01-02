@@ -122,8 +122,11 @@ describe("vercel.json redirects", () => {
   const internal = vercel.redirects.filter((r) => r.destination.startsWith("/") && r.has === undefined);
 
   it("sends /tour to the whole-building twin, not to a homepage anchor", () => {
-    const tour = internal.find((r) => r.source === "/tour");
-    expect(tour?.destination).toBe("/venues/trades-hall/twin");
+    for (const source of ["/tour", "/tour/"]) {
+      const tour = internal.find((r) => r.source === source);
+      expect(tour?.destination, source).toBe("/venues/trades-hall/twin");
+      expect(tour?.permanent, source).toBe(false);
+    }
   });
 
   it("never points an internal redirect at an anchor on the homepage", () => {
