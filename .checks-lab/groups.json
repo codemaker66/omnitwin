@@ -1,0 +1,941 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx",
+    "packages/web/src/__tests__/save-send-panel.test.ts",
+    "packages/web/src/pages/fresh/__tests__/FreshEnquiry.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     6
+    ],
+    "lFrom": 38,
+    "most": 48
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     5,
+     6
+    ],
+    "lFrom": 48,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     5,
+     6
+    ],
+    "lFrom": 5,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     6
+    ],
+    "lFrom": 3,
+    "most": 4
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/diary/__tests__/DiaryBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 13
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 121,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 16,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 110,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/__tests__/RoomsHomePage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 344,
+    "most": 100000
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     6
+    ],
+    "lFrom": 0,
+    "most": 9
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     6
+    ],
+    "lFrom": 9,
+    "most": 19
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     6
+    ],
+    "lFrom": 1,
+    "most": 2
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     6
+    ],
+    "lFrom": 2,
+    "most": 3
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/diary/__tests__/DiaryBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 13,
+    "most": 27
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 59
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EventDayOpsPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 10
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/editor-store-guest-notes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 50
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/PolygonEditor.test.tsx",
+    "packages/web/src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts",
+    "packages/web/src/components/dashboard/clients/__tests__/client-file-format.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx",
+    "packages/web/src/api/__tests__/requests-api.test.ts",
+    "packages/web/src/__tests__/route-error-boundary.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     6
+    ],
+    "lFrom": 19,
+    "most": 29
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     6
+    ],
+    "lFrom": 0,
+    "most": 1
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/find/__tests__/find-model.test.ts",
+    "packages/web/src/lib/__tests__/furniture-drag.test.ts",
+    "packages/web/src/components/editor/__tests__/CockpitEvidenceBeam.test.tsx",
+    "packages/web/src/components/dashboard/rota/__tests__/rota-format.test.ts",
+    "packages/web/src/pages/diary/lib/__tests__/drawer-form.test.ts",
+    "packages/web/src/lib/__tests__/slate-save-state.test.ts",
+    "packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts",
+    "packages/web/src/__tests__/dashboard.test.ts",
+    "packages/web/src/__tests__/runtime-visual-asset.test.ts",
+    "packages/web/src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+    "packages/web/src/components/dashboard/clients/__tests__/clients-desk-format.test.ts",
+    "packages/web/src/observability/__tests__/web-vitals.test.ts",
+    "packages/web/src/__tests__/hud-chunk-isolation.test.ts",
+    "packages/web/src/__tests__/house-tokens.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/diary/__tests__/DiaryBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 27,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 121
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 16
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 110
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/__tests__/RoomsHomePage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 344
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/GuestEnquiryModal.test.tsx",
+    "packages/web/src/lib/__tests__/caption-model.test.ts",
+    "packages/web/src/components/__tests__/SectionSlider.labels.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitMinimap.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/ReferenceSceneSettings.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     3,
+     6
+    ],
+    "lFrom": 29,
+    "most": 38
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     4,
+     6
+    ],
+    "lFrom": 4,
+    "most": 5
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 62
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 62,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 59,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EventDayOpsPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 10,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/editor-store-guest-notes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 14,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "chunk": 60,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 50,
+    "most": 100000
+   }
+  }
+ ]
+}

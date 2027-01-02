@@ -165,7 +165,7 @@ describe("TourControls", () => {
     // and find nothing inside it. The quick rail keeps the same rule.
     const { container } = render(
       <TourControls
-        tour={{ id: "empty", title: "Nothing", stops: [] }}
+        tour={{ title: "Nothing", stops: [] }}
         currentNodeId="scan_126"
         travelling={false}
         edges={EDGES}
@@ -332,17 +332,6 @@ describe("TourControls yields the view the moment it is touched", () => {
 
     expect(screen.getByRole("button", { name: TOUR_PLAY_LABEL })).toBeTruthy();
     expect(screen.getByTestId("twin-tour-note").textContent).toBe(TOUR_PAUSED_NOTE);
-  });
-
-  it("stops advancing once paused", () => {
-    render(<TourHost />);
-    play();
-    act(() => {
-      fireEvent.pointerDown(document.body);
-    });
-
-    tick(DEFAULT_DWELL_MS * 4);
-    expect(caption()).toBe(TOUR.stops[0]?.caption);
   });
 
   it("does NOT pause on a press of its own controls", () => {

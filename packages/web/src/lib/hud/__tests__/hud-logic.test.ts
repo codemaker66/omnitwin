@@ -8,7 +8,7 @@ import type { PlacedItem } from "../../placement.js";
 import { setPlannerFeaturesForTesting } from "../../planner-features.js";
 import { cardParamsFor, pieceCardId, stampSetup, type CardId, type CardParamsRequest } from "../../setup-cards.js";
 import { usePlannerEventStore } from "../../../stores/planner-event-store.js";
-import { floorCounts, handCardCounting, handCardIds, handCards } from "../hand-cards.js";
+import { floorCounts, handCardCounting, handCardIds, handCardsFromCounts } from "../hand-cards.js";
 import { journeySteps, nextMove } from "../journey.js";
 import { LAID_CLEARANCE_M, gapToOpenUp, roomFacts, roomStatus, seatLine, warmGangwayDesignWhenIdle, type RoomStatus, type RoomStatusId } from "../room-seals.js";
 
@@ -47,8 +47,8 @@ function rounds(count: number, spacing = 4.5): PlacedItem[] {
   return pieces;
 }
 
-function facts(items: readonly PlacedItem[], guests: number | null, kind: "wedding" | "corporate" | null = null): ReturnType<typeof roomFacts> {
-  return roomFacts({ items, guests, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind, room: GRAND_HALL_RENDER_DIMENSIONS });
+function facts(items: readonly PlacedItem[], guests: number | null): ReturnType<typeof roomFacts> {
+  return roomFacts({ items, guests, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", room: GRAND_HALL_RENDER_DIMENSIONS });
 }
 
 function said(facts: ReturnType<typeof roomFacts>, id: RoomStatusId): RoomStatus {
@@ -76,7 +76,7 @@ describe("the hand", () => {
   });
 
   it("names each card as a guest would, with one fact under the name", () => {
-    const hand = handCards("wedding", [], TURINI);
+    const hand = handCardsFromCounts("wedding", floorCounts([]), TURINI);
     expect(hand.map((card) => card.name)).toEqual([
       "Round of 10", "Top table", "Long table", "Dance floor", "Stage", "Bar", "Poseur table", "Cake table",
     ]);
@@ -86,7 +86,7 @@ describe("the hand", () => {
 
   it("gives every card of both hands a picture", () => {
     for (const kind of ["wedding", "corporate"] as const) {
-      for (const card of handCards(kind, [], TURINI)) expect(card.art, card.name).not.toBeNull();
+      for (const card of handCardsFromCounts(kind, floorCounts([]), TURINI)) expect(card.art, card.name).not.toBeNull();
     }
   });
 
@@ -106,7 +106,7 @@ describe("the hand", () => {
     expect(counts.bySlug.get("bar-counter")).toBe(1);
     expect(counts.bySlug.get(TURINI)).toBeUndefined();
 
-    const hand = handCards("wedding", items, TURINI);
+    const hand = handCardsFromCounts("wedding", counts, TURINI);
     expect(hand.map((card) => card.placed)).toEqual([3, 1, 1, 1, 0, 1, 0, 0]);
   });
 
@@ -174,7 +174,7 @@ describe("the status line", () => {
   });
 
   it("says nothing about doors in a room with none recorded", () => {
-    const status = roomStatus(roomFacts({ items: rounds(2), guests: 20, roomSlug: "saloon", doorSpaces: null, recordedRoom: null, kind: null, room: null }));
+    const status = roomStatus(roomFacts({ items: rounds(2), guests: 20, roomSlug: "saloon", doorSpaces: null, recordedRoom: null, room: null }));
     expect(status.some((entry) => entry.id === "doors")).toBe(false);
   });
 
@@ -193,7 +193,7 @@ describe("the status line", () => {
       facts([], null),
       facts(rounds(8), 120),
       facts(rounds(19), 190),
-      facts([...stamp("round", 0, 0), ...stamp("round", 2.3, 0)], 20, "corporate"),
+      facts([...stamp("round", 0, 0), ...stamp("round", 2.3, 0)], 20),
     ];
     for (const room of rooms) {
       const seats = seatLine(room.plane);
@@ -244,12 +244,11 @@ describe("the journey", () => {
     const reach = (8 - probe) / 2;
     const pair = (gapM: number): PlacedItem[] => [...stamp("round", -(reach + gapM / 2), ROW_Z), ...stamp("round", reach + gapM / 2, ROW_Z)];
 
-    // One layout, its other facts worked out three times over (a guest count typed, the kind of day chosen).
+    // One layout, its other facts worked out twice over (a guest count typed).
     const layout = pair(LAID_CLEARANCE_M);
     asked.mockClear();
     expect(facts(layout, 20).aisles.asLaid).toBe(true);
     expect(facts(layout, 40).aisles.asLaid).toBe(true);
-    expect(facts(layout, 20, "wedding").aisles.asLaid).toBe(true);
     expect(asked).toHaveBeenCalledTimes(1);
     // The same pieces in a new list are a layout that may have changed: asked again.
     expect(facts([...layout], 20).aisles.asLaid).toBe(true);
@@ -388,7 +387,7 @@ describe("the journey", () => {
     expect(said(route, "aisles")).toMatchObject({ attention: true });
 
     // Where the room's size is not known the review cannot be asked, and nothing is excused.
-    const unsized = roomFacts({ items: pair(LAID_CLEARANCE_M), guests: 20, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: null, room: null });
+    const unsized = roomFacts({ items: pair(LAID_CLEARANCE_M), guests: 20, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", room: null });
     expect(unsized.aisles.asLaid).toBe(false);
     expect(gapToOpenUp(unsized.aisles)).toBe(true);
 

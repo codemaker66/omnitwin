@@ -8,8 +8,8 @@ import { BOARD_COPY } from "../../../pages/diary/board-copy.js";
 import { msToWallInput } from "../../../pages/diary/lib/board-time.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { eventDateParts, eventLead, guestsPhrase, requestKind, requestWords, stageLabel, venueDate } from "../enquiries/enquiry-desk-format.js";
-import { dueIsPressing, dueWords } from "../pipeline/pipeline-desk-format.js";
-import { dealStageWords, proposalStatusWords } from "./clients-desk-format.js";
+import { dealStageWords, dueIsPressing, dueWords } from "../pipeline/pipeline-desk-format.js";
+import { proposalStatusWords } from "./clients-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // A client's file in the office's words: every record the venue holds of one

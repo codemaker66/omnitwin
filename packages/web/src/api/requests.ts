@@ -9,7 +9,7 @@ import {
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
-import { ApiError, api } from "./client.js";
+import { api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // The request client (Ship Friday slice 10; goal 19 S4 adds the handlers).
@@ -40,12 +40,6 @@ export async function handoverShift(venueId: string, toUserId: string): Promise<
 /** The most the server gives in one answer. */
 const REQUEST_PAGE = 200;
 
-/** Whether this refusal only says that the server is one release behind and
- *  does not know how to read on (the web and the API go live minutes apart). */
-function cannotReadOn(cause: unknown): boolean {
-  return cause instanceof ApiError && cause.status === 400 && cause.code !== "REQUEST_NOT_IN_VENUE";
-}
-
 /** A venue's requests, newest first: all of them. The server answers a page at
  *  a time, so while a page comes back full the next is asked for, from the
  *  last request read. A page that fails fails the whole read: a list cut
@@ -65,17 +59,11 @@ export async function listVenueRequests(
     const params = new URLSearchParams({ status: options.status ?? "open", limit: String(REQUEST_PAGE) });
     if (options.bookingId !== undefined) params.set("bookingId", options.bookingId);
     if (olderThan !== null) params.set("olderThan", olderThan);
-    let page: readonly VenueRequest[];
-    try {
-      page = await api.get(
-        `/venues/${encodeURIComponent(venueId)}/requests?${params.toString()}`,
-        RequestListSchema,
-        options.signal,
-      );
-    } catch (cause: unknown) {
-      if (olderThan !== null && cannotReadOn(cause)) break;
-      throw cause;
-    }
+    const page = await api.get(
+      `/venues/${encodeURIComponent(venueId)}/requests?${params.toString()}`,
+      RequestListSchema,
+      options.signal,
+    );
     const before = read.size;
     for (const request of page) read.set(request.id, request);
     const last = page.at(-1);

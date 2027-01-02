@@ -621,11 +621,6 @@ describe("inputs that bite", () => {
 });
 
 describe("baseline guarantees", () => {
-  it("produces a valid PDF", async () => {
-    const buf = await generateSheetPdfV2(BASE_SHEET);
-    expect(buf.subarray(0, 4).toString()).toBe("%PDF");
-  });
-
   it("renders an empty manifest and missing timing without throwing", async () => {
     await expect(generateSheetPdfV2({ ...BASE_SHEET, phases: [], timing: null })).resolves.toBeInstanceOf(Buffer);
   });

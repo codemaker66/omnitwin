@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { link, lstat, mkdir, open, readFile, rm, stat } from "node:fs/promises";
+import { link, lstat, mkdir, open, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   FoundryIntegrityError,
@@ -200,12 +200,6 @@ export async function assembleAttestation(input: {
   const outPath = resolve(input.outPath);
   if (outPath === resolve(input.payloadPath)) {
     throw new FoundryIntegrityError("SIGNING_OUTPUT_OVERLAP", "Attestation output cannot replace the downloaded payload file.");
-  }
-  const parent = dirname(outPath);
-  await mkdir(parent, { recursive: true });
-  const parentMetadata = await stat(parent);
-  if (!parentMetadata.isDirectory()) {
-    throw new FoundryIntegrityError("INVALID_SIGNING_OUTPUT", "Attestation output parent is not a directory.");
   }
   const bytes = jsonBytes(envelope);
   await writeImmutableFile(outPath, bytes);

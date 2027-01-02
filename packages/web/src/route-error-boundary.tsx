@@ -284,7 +284,7 @@ function decide(key: object, error: Error): Decision {
 }
 
 /** The root route's ErrorBoundary. */
-export function RouteErrorFallback(): ReactElement | null {
+function RouteErrorFallback(): ReactElement | null {
   const thrown = useRouteError();
   const error = asError(thrown);
   const key: object = typeof thrown === "object" && thrown !== null ? thrown : error;
