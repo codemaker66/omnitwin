@@ -1,0 +1,25 @@
+.pr-pays { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+/* How much, when, and what that comes to: three lines at every width, for the panel is as narrow on a wide screen as on a phone. */
+.pr-pays__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--enq-forest-rule);
+}
+.pr-pays__name { color: var(--enq-forest-ink); font-size: 14.5px; font-weight: 600; }
+.pr-pays__rest { grid-column: 2 / -1; }
+.pr-pays__rest, .pr-pays__comes p { color: var(--enq-forest-ink-2); font-size: 14.5px; }
+.pr-pays input, .pr-pays select { scroll-margin: 190px 0 24px; font-variant-numeric: tabular-nums; }
+.pr-pays__when { grid-column: 1 / 3; }
+.pr-pays__when:is([data-when="acceptance"], [data-when="day"]) { grid-column: 1 / -1; }
+.pr-pays__when[data-when="date"] { grid-column: 1; }
+.pr-pays__date { grid-column: 2 / -1; color-scheme: dark; }
+.pr-pays__comes { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.pr-pays__comes p { margin: 0; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.pr-pays__comes strong { color: var(--enq-forest-ink); font-weight: 600; }
+.pr-pays__comes .enq-quiet { flex: none; }
+/* What is wrong goes last, under the button: nothing moves in the row that is being typed in. */
+.pr-pays__note { grid-column: 1 / -1; margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.45; }
+.pr-pays input[aria-invalid="true"], .pr-pays select[aria-invalid="true"] { border-color: var(--house-amber-lit); }

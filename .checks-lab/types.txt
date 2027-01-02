@@ -1,0 +1,4 @@
+src/__tests__/payments.test.ts
+src/__tests__/proposal-invoices.test.ts
+src/__tests__/invoice.test.ts
+src/__tests__/vat.test.ts

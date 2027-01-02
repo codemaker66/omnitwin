@@ -38,6 +38,7 @@
 
 .client-request-choice:focus-visible,
 .client-request-field select:focus-visible,
+.client-request-field textarea:focus-visible,
 .client-request-field input:focus-visible {
   outline: var(--vv-focus-ring, 2px solid #a9622f);
   outline-offset: var(--vv-focus-ring-offset, 2px);
@@ -46,6 +47,7 @@
 .client-request-field { display: grid; gap: 5px; color: var(--event-muted, #52645b); font-size: 12px; }
 .client-request-field--number { max-width: 160px; }
 .client-request-field input,
+.client-request-field textarea,
 .client-request-field select {
   min-height: 44px;
   padding: 0 12px;
@@ -58,11 +60,22 @@
   box-sizing: border-box;
 }
 
+/* Words of some length: two lines at first, as tall as they need where the
+   browser can. */
+.client-request-field textarea {
+  field-sizing: content;
+  min-height: 64px;
+  max-height: 240px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
 /* The room, and under it the sentence when it is no longer held. */
 .client-request-room { display: grid; gap: 6px; min-width: 0; }
 
 /* A press that is not possible yet keeps readable words on quieter ground. */
-.client-requests .client-event-button:disabled {
+.client-requests .client-event-button:disabled,
+.client-requests .client-event-button[aria-disabled="true"] {
   border-color: var(--event-line, #d7ded4);
   background: transparent;
   color: var(--event-muted, #52645b);
@@ -74,6 +87,7 @@
 .client-request-reopen { justify-self: start; margin-top: 6px; }
 .client-request-error,
 .client-request-closed { margin: 0; color: #9b3a2b; font-size: 13px; line-height: 1.5; }
+.client-requests > .client-request-closed { margin-bottom: 14px; }
 
 .client-request-list { display: grid; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
 .client-request {
@@ -124,6 +138,13 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The client's own words in the same conversation: theirs to know, no answer. */
+.client-request-message[data-own="true"] { border-left-color: #c7d2c4; }
+
+/* Writing back, under the conversation it goes into. */
+.client-request-reply { display: grid; gap: 8px; margin-top: 8px; }
+.client-requests > .client-request-reply { margin: 0 0 16px; }
 
 .client-request-others { margin: 24px 0 0; font: 600 13px/1.4 "Inter", system-ui, sans-serif; color: var(--event-muted, #52645b); }
 .client-request-others + .client-request-list { margin-top: 10px; }

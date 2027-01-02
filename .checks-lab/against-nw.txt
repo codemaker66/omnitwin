@@ -1,0 +1,7 @@
+src/components/invoice/__tests__/invoice-format.test.ts
+src/components/invoice/__tests__/InvoicePaper.test.tsx
+src/components/dashboard/proposals/__tests__/Invoices.test.tsx
+src/components/dashboard/proposals/__tests__/BillTo.test.tsx
+src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.reads.test.tsx
+src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx

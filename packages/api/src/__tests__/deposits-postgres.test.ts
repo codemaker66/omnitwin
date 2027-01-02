@@ -18,6 +18,7 @@ import {
   stripeSignature,
   type AcceptedProposalFixture,
 } from "./helpers/payments-db.js";
+import { QUOTE_VAT_ADDED, QUOTE_VAT_INCLUDED } from "./helpers/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // The deposit flow through its real routes on migrated PostgreSQL, with
@@ -188,6 +189,18 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
   });
 
   describe("the venue asks", () => {
+    it("for a percentage of what the client pays, VAT and all, however the venue writes its prices", async () => {
+      // £1,330.00 with its VAT in it, and £1,506.00 with it added to the same lines.
+      for (const [quote, amountMinor, quoteTotalMinor] of [[QUOTE_VAT_INCLUDED, 33_250, 133_000], [QUOTE_VAT_ADDED, 37_650, 150_600]] as const) {
+        const f = await accepted({ quote });
+        const res = await ask(f, { basis: "percent", percentBasisPoints: 2_500 });
+        expect(res.status).toBe(201);
+        expect(res.body.data).toMatchObject({ amountMinor, quoteTotalMinor });
+        // And the request still holds when the client comes to pay it.
+        expect((await pay(f, res.body.data?.id ?? "")).status).toBe(200);
+      }
+    });
+
     it("for a percentage of the accepted quote, in whole pence, against the proposal's event", async () => {
       const f = await accepted({ totalMinor: 333_333 });
       const res = await ask(f, { basis: "percent", percentBasisPoints: 2_500 });
