@@ -411,6 +411,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/hallkeeper/gangways/:configId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/hallkeeper/gangways/:configId/",
+      "destination": "/index.html"
+    },
+    {
       "source": "/hallkeeper/:configId",
       "destination": "/index.html"
     },

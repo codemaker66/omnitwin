@@ -1,0 +1,3 @@
+src/__tests__/capability-paths.test.ts
+src/__tests__/gangway-marks.test.ts
+src/__tests__/gangways-on-the-floor.test.ts

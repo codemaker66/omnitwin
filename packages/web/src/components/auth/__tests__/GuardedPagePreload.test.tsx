@@ -114,6 +114,7 @@ vi.mock("../../../pages/LoginPage.js", () => ({ LoginPage: () => <div>Sign in pa
 // The Day Board's route module wraps the board in the requests provider.
 vi.mock("../../../pages/hallkeeper/DayBoardRoute.js", () => pageModule("DayBoardRoute"));
 vi.mock("../../../pages/hallkeeper/HallkeeperRoomPlansPage.js", () => pageModule("HallkeeperRoomPlansPage"));
+vi.mock("../../../pages/hallkeeper/HallkeeperGangwaysPage.js", () => pageModule("HallkeeperGangwaysPage"));
 vi.mock("../../../pages/hallkeeper/HallkeeperWalkthroughPage.js", () => pageModule("HallkeeperWalkthroughPage"));
 vi.mock("../../../pages/HallkeeperPage.js", () => pageModule("HallkeeperPage"));
 vi.mock("../../../pages/diary/DiaryBoardPage.js", () => pageModule("DiaryBoardPage"));
@@ -152,6 +153,8 @@ const platformAdmin: Access = { role: "staff", platformRole: "admin" };
 const DENIED: readonly DeniedRoute[] = [
   { path: "/hallkeeper/today", page: "DayBoardRoute", allowed: { role: "hallkeeper", platformRole: "none" }, denied: client, heading: "Access needed" },
   { path: "/hallkeeper/rooms", page: "HallkeeperRoomPlansPage", allowed: planner, denied: client, heading: "Access needed" },
+  // Who sets the room decides on its tight gangways, and the client's side does not.
+  { path: "/hallkeeper/gangways/config-1", page: "HallkeeperGangwaysPage", allowed: { role: "hallkeeper", platformRole: "none" }, denied: planner, heading: "Access needed" },
   // T-616: the fictional workflow walkthrough is Venviewer's own, under /dev.
   // A venue's administrator is a customer, so it turns them away too.
   { path: "/dev/hallkeeper-walkthrough", page: "HallkeeperWalkthroughPage", allowed: platformAdmin, denied: venueAdmin, heading: "Platform access needed" },

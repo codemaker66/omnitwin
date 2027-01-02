@@ -89,11 +89,13 @@ the hallkeeper who takes it sees the client's words only inside that request.
 
 | Decision | Who, by default | Note |
 |---|---|---|
-| Propose a window (a hold on the Diary ladder linked to a plan) | client with a live event link, planner, staff, admin | `canProposeWindow`, hold rank only (S6) |
+| Propose a window (a hold on the Diary ladder linked to a plan) | client or planner whom the venue let in to the event, staff, admin | `canProposeWindow`, hold rank only (S6) |
 | Approve a time (ink, move or resize ink) | staff, admin | today's set also includes manager and sales (`DIARY_WRITE_ROLES`); Blake to say whether both keep it |
 | A quantity beyond the released layout | admin; manager if Blake says so | the decision object (goal 09), never `canManageVenue` |
 | A price change | admin; manager if Blake says so | enforced on pricing-rule writes by `PRICING_WRITE_ROLES` (admin and manager until Blake decides; one line in `utils/query.ts`); each write is recorded in `general_audit_log` |
 | A layout change after release | admin, manager, staff (today's release path) | the Ops Compiler compiles only approved frozen snapshots |
+| One line of an approved sheet, its number or its note, for one event | admin, manager, staff: whoever may approve a layout at the venue; Blake to say whether staff keep it | `canChangeSheetLine` in `utils/query.ts`. It writes nothing to the plan ([note](../engineering/paper-version-check.md#a-line-that-the-venue-changed)). The hallkeeper reads and acknowledges it; nobody from outside the venue has a way in |
+| A tight gangway of a layout sent for approval: accepted, refused or to be changed | admin, manager, staff: whoever may approve the layout. Since 30 December 2026 a hallkeeper of the venue too, by the owner's word: these and nothing else of a review | `decidesGangwaysHere` in `routes/configuration-reviews.ts`; `reviewsHere` for everything else of a review. A layout is approved only once every one is accepted ([note](../engineering/tight-gangways.md)). While they can be decided a hallkeeper is given the plan, with no note, guest or message in it. The layout's owner from outside the venue reads the decisions and their notes once the venue has answered, and nothing of a layout that they took back before |
 | Release staff instructions (the approved sheet) | admin, manager, staff | as today (T-633) |
 
 ## 5. The wall display

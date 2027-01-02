@@ -1,8 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { flushSync } from "react-dom";
-import type { Phase, SeatedChairNote } from "@omnitwin/types";
+import { useMemo } from "react";
+import type { GangwayReviewItem, Phase, PlateBox, SeatedChairNote } from "@omnitwin/types";
 const GOLD = "#986246";
+import { GangwayMarksOnPlan } from "../shared/PlanThumbnail.js";
 import { NOTE_DIGITS_PX, chairNoteMarks } from "../../lib/chair-note-marks.js";
+import { useDrawnScale } from "../../lib/drawn-scale.js";
+import { gangwayMarks } from "../../lib/gangway-marks.js";
 import type { PlanPoint, ProjectedFrozenPlan } from "../../lib/hallkeeper-frozen-plan.js";
 import { collectFloorPlanMarkers, markerColourFor } from "../../lib/hallkeeper-geometry.js";
 
@@ -19,35 +21,19 @@ const ON_PAPER = 0.7;
 /** The same on a screen until the plan is first drawn there: a phone's, which shows the checklist first. */
 const UNMEASURED = 0.35;
 
-/** How many pixels a unit of the plan is wide where it stands. */
-function useDrawnScale(onPaper: boolean): readonly [RefObject<SVGSVGElement>, number] {
-  const drawing = useRef<SVGSVGElement>(null);
-  const [scale, setScale] = useState(onPaper ? ON_PAPER : UNMEASURED);
-  useLayoutEffect(() => {
-    const svg = drawing.current;
-    if (onPaper || svg === null) return;
-    const measure = (): void => {
-      const { width, height } = svg.getBoundingClientRect();
-      const drawn = Math.round(Math.min(width / WIDTH, height / HEIGHT) * 1000) / 1000;
-      // While the plan is put away it has no size, and keeps the last one.
-      if (drawn > 0) setScale(drawn);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    // At once, before the plan is painted at its new size: no number is seen to jump.
-    const watch = new ResizeObserver(() => { flushSync(measure); });
-    watch.observe(svg);
-    return () => { watch.disconnect(); };
-  }, [onPaper]);
-  return [drawing, scale];
-}
+/** The ground of the picture that a piece takes up. */
+const boxAround = (corners: readonly PlanPoint[]): PlateBox => ({
+  left: Math.min(...corners.map(({ x }) => x)), top: Math.min(...corners.map(({ y }) => y)),
+  right: Math.max(...corners.map(({ x }) => x)), bottom: Math.max(...corners.map(({ y }) => y)),
+});
 
 const NO_NOTES: readonly SeatedChairNote[] = [];
 /** On the paper a table's own number stands on the table, and a hallkeeper knows it from there. */
 const NUMBERS_ARE = "Numbers in circles are notes on chairs, not table numbers.";
 
-export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick, chairNotes = NO_NOTES, shownNote = null, onNoteClick }: {
+export function SavedFloorPlan({ plan, gangways, phases, highlightedRowKey, onMarkerClick, chairNotes = NO_NOTES, shownNote = null, onNoteClick }: {
   readonly plan: ProjectedFrozenPlan;
+  readonly gangways: readonly GangwayReviewItem[];
   readonly phases: readonly Phase[];
   readonly highlightedRowKey: string | null;
   readonly onMarkerClick: (rowKey: string) => void;
@@ -69,19 +55,23 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick,
     }
     return byId;
   }, [phases]);
-  const [drawing, scale] = useDrawnScale(onNoteClick === undefined);
+  const onPaper = onNoteClick === undefined;
+  const [drawing, scale] = useDrawnScale({ width: WIDTH, height: HEIGHT, until: onPaper ? ON_PAPER : UNMEASURED, measured: !onPaper });
   // Where they stand does not depend on the note that is looked for: a press moves none of them.
-  const marks = useMemo(() => chairNoteMarks(chairNotes, plan, scale), [chairNotes, plan, scale]);
+  const noteMarks = useMemo(() => chairNoteMarks(chairNotes, plan, scale), [chairNotes, plan, scale]);
   const soughtChairs = new Set(chairNotes.find(({ note }) => note === shownNote)?.chairs);
   const looksForNote = soughtChairs.size > 0;
-  const passedOver = looksForNote ? marks.filter(({ note }) => note !== shownNote) : [], quietNumbers = passedOver.length;
-  const inOrder = [...passedOver, ...marks.filter((mark) => !passedOver.includes(mark))];
+  const passedOver = looksForNote ? noteMarks.filter(({ note }) => note !== shownNote) : [], quietNumbers = passedOver.length;
+  const inOrder = [...passedOver, ...noteMarks.filter((mark) => !passedOver.includes(mark))];
+  // The plates of the tight places give way to them, and to the chairs that they lead to: each of those is looked for.
+  const gangwayPlates = useMemo(() => gangwayMarks(gangways, plan, noteMarks.flatMap(({ plate, chair }) => [plate, boxAround(chair.corners)])), [gangways, plan, noteMarks]);
   // Choose a labelled scale length that fits even a very small saved room.
   const scaleMetres = Math.min(1, 10 ** Math.floor(Math.log10(200 / plan.pointsPerMetre)));
-  return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden" }}>
+  // On paper it goes to the next page whole, and not its frame alone on the first.
+  return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden", breakInside: "avoid" }}>
     <p style={{ margin: "16px 20px 0", color: "#686e5f", fontSize: 13 }}>
       Saved layout · {plan.objects.length} footprints
-      {marks.length > 0 && <span style={{ display: "block" }}>{NUMBERS_ARE}</span>}
+      {noteMarks.length > 0 && <span style={{ display: "block" }}>{NUMBERS_ARE}</span>}
     </p>
     <svg ref={drawing} viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Interactive saved floor plan"
       style={{ display: "block", width: "100%", height: "auto" }}>
@@ -112,6 +102,8 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick,
             : <polygon {...shape} points={pointsAttribute(corners)} />}
         </g>;
       })}
+      {/* The sheet's list says what each of them is; the pieces under them stay the buttons. */}
+      <g aria-hidden="true"><GangwayMarksOnPlan marks={gangwayPlates} square /></g>
       {/* The numbers, each with a line to its chair: all the lines first, so that none runs through a number. The one that is looked for is painted last, and lies on top where a full plan has no ground free. */}
       <g aria-hidden="true" pointerEvents="none">{inOrder.map(({ chair, line }, index) => <line key={chair.object.objectId} data-line-to={chair.object.objectId}
         x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke={GOLD} strokeWidth={looksForNote && index >= quietNumbers ? 2 : 1} vectorEffect="non-scaling-stroke" />)}</g>
@@ -123,7 +115,7 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick,
         </g>;
       })}</g>
       {/* What is pressed, and what the keyboard goes through: always in the order of the numbers. */}
-      {onNoteClick !== undefined && marks.map(({ number, note, chair, press }) => <rect key={chair.object.objectId} data-chair-note={number} data-leads-to={chair.object.objectId}
+      {onNoteClick !== undefined && noteMarks.map(({ number, note, chair, press }) => <rect key={chair.object.objectId} data-chair-note={number} data-leads-to={chair.object.objectId}
         x={press.left} y={press.top} width={press.right - press.left} height={press.bottom - press.top} rx={(press.bottom - press.top) / 2} fill="transparent"
         role="button" tabIndex={0} aria-label={`Note ${String(number)}: ${note}`} aria-pressed={note === shownNote} style={{ cursor: "pointer" }}
         onClick={(event) => { event.stopPropagation(); onNoteClick(note); }}

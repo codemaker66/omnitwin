@@ -4,6 +4,7 @@ import {
   boardRange,
   dayColumns,
   formatInlineDay,
+  formatLongDay,
   formatWallDay,
   formatWallTime,
   hourTicks,
@@ -280,6 +281,17 @@ describe("readWallInput — a typed time that does not happen is said, never mov
     "%j is no date and time", (input) => {
       expect(readWallInput(input)).toEqual({ kind: "unreadable" });
     });
+});
+
+describe("formatLongDay", () => {
+  it("names the day and the month in full, with the year of another year alone, on the venue's clock", () => {
+    const now = Date.parse("2026-12-30T12:00:00.000Z");
+    expect(formatLongDay(Date.parse("2026-12-31T18:00:00.000Z"), now)).toBe("Thursday 31 December");
+    expect(formatLongDay(Date.parse("2027-01-09T14:00:00.000Z"), now)).toBe("Saturday 9 January 2027");
+    expect(formatLongDay(Date.parse("2026-06-13T23:30:00.000Z"), now)).toBe("Sunday 14 June");
+    // The short names of the same day are not taken for the long ones.
+    expect(formatInlineDay(Date.parse("2026-12-31T18:00:00.000Z"), now)).toBe("Thu 31 Dec");
+  });
 });
 
 describe("formatInlineDay (T-619)", () => {

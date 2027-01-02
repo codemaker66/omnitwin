@@ -21,15 +21,21 @@ import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 const { asks, drawn } = vi.hoisted(() => ({
   drawn: { times: 0 },
   asks: {
-    "the venue": vi.fn(), "its hours": vi.fn(), "the day": vi.fn(), "what changed": vi.fn(), "the suppliers": vi.fn(),
-    "the building's checks": vi.fn(), "the rota": vi.fn(), "what was seen": vi.fn(), "the requests": vi.fn(),
+    "the venue": vi.fn(), "its hours": vi.fn(), "the day": vi.fn(), "tomorrow": vi.fn(), "what changed": vi.fn(), "the suppliers": vi.fn(),
+    "the building's checks": vi.fn(), "the rota": vi.fn(), "what was seen": vi.fn(), "the requests": vi.fn(), "what is urgent": vi.fn(),
+    "the gangways that wait": vi.fn(),
   },
 }));
 // Called by the page itself, once each time it is drawn.
 vi.mock("../lib/use-wake-lock.js", () => ({ useWakeLock: () => { drawn.times += 1; } }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: asks["the venue"] }));
 vi.mock("../../../api/operating-settings.js", () => ({ getOperatingSettings: asks["its hours"], updateOperatingSettings: vi.fn() }));
-vi.mock("../../../api/diary.js", () => ({ getCalendar: asks["the day"] }));
+// A day that has not begun is tomorrow's, asked for by its line on the eve; stepped to, it is asked for the same way.
+vi.mock("../../../api/diary.js", () => ({
+  getCalendar: (venueId: string, from: string, ...rest: unknown[]): unknown => asks[Date.parse(from) > Date.now() ? "tomorrow" : "the day"](venueId, from, ...rest),
+}));
+vi.mock("../../../api/event-day-ops.js", () => ({ getOpenUrgentIssues: asks["what is urgent"] }));
+vi.mock("../../../api/gangways-on-the-floor.js", () => ({ getGangwaysWaiting: asks["the gangways that wait"] }));
 vi.mock("../../../api/plan-changes.js", () => ({ getAwaitingAcknowledgement: asks["what changed"] }));
 vi.mock("../../../api/supplier-arrivals.js", () => ({
   listSupplierArrivals: asks["the suppliers"],
@@ -46,6 +52,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: vi.fn(),
   replaceBuildingChecks: vi.fn(),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({ getRotaFloorWeek: asks["the rota"] }));
 vi.mock("../../../api/observations.js", () => ({ listVenueObservations: asks["what was seen"], recordVenueObservation: vi.fn() }));
 vi.mock("../../../api/requests.js", () => ({
@@ -94,8 +102,9 @@ function dayOf(from: string, to: string): CalendarResponse {
 function answerEverything(): void {
   asks["the venue"].mockImplementation(() => Promise.resolve({ id: VENUE, name: "Trades Hall", slug: "trades-hall", timezone: "Europe/London" }));
   asks["its hours"].mockImplementation(() => Promise.resolve(OPERATING_SETTINGS_DEFAULTS));
-  asks["the day"].mockImplementation((_venueId: string, from: string, to: string) => Promise.resolve(dayOf(from, to)));
-  for (const list of ["what changed", "the suppliers", "what was seen", "the requests"] as const) asks[list].mockImplementation(() => Promise.resolve([]));
+  for (const day of ["the day", "tomorrow"] as const) asks[day].mockImplementation((_venueId: string, from: string, to: string) => Promise.resolve(dayOf(from, to)));
+  for (const list of ["what changed", "the suppliers", "what was seen", "the requests", "what is urgent"] as const) asks[list].mockImplementation(() => Promise.resolve([]));
+  asks["the gangways that wait"].mockImplementation(() => Promise.resolve({ layouts: [], total: 0 }));
   asks["the building's checks"].mockImplementation((_venueId: string, day: string) => Promise.resolve({ day, opening: [], lockup: [] }));
   asks["the rota"].mockImplementation((venueId: string, start: string | null) => Promise.resolve({
     venueId, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
@@ -136,6 +145,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useAuthStore.getState().logout();
+  window.localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   _resetTokenGetterForTests();
@@ -161,7 +171,7 @@ describe("a Day Board that opens", () => {
     await openTheBoard();
     fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] ?? document.body);
     await settle();
-    expect(askedSoFar()).toMatchObject({ "the day": 2, "the suppliers": 2, "what changed": 2, "the rota": 2, "what was seen": 2 });
+    expect(askedSoFar()).toMatchObject({ "the day": 2, "the suppliers": 2, "what changed": 2, "the rota": 2, "what was seen": 2, "the gangways that wait": 2 });
   });
 
   it("asks who is coming again with the day, once it comes, where neither could be read at first", async () => {

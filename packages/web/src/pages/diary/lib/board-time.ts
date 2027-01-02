@@ -300,11 +300,20 @@ export function formatWallDay(ms: number, timeZone: string = VENUE_TIME_ZONE): s
  *  the year of `nowMs` ("Sat 20 Mar 2027"). Built from parts because ICU's
  *  en-GB pattern puts a comma after the weekday once a year is present. */
 export function formatInlineDay(ms: number, nowMs: number, timeZone: string = VENUE_TIME_ZONE): string {
-  const parts = cachedFormatter(`inline:${timeZone}`, {
+  return dayInALine(ms, nowMs, timeZone, "short");
+}
+
+/** The same with its names in full: "Saturday 14 November", "Saturday 20 March 2027". */
+export function formatLongDay(ms: number, nowMs: number, timeZone: string = VENUE_TIME_ZONE): string {
+  return dayInALine(ms, nowMs, timeZone, "long");
+}
+
+function dayInALine(ms: number, nowMs: number, timeZone: string, names: "short" | "long"): string {
+  const parts = cachedFormatter(`inline:${names}:${timeZone}`, {
     timeZone,
-    weekday: "short",
+    weekday: names,
     day: "numeric",
-    month: "short",
+    month: names,
     year: "numeric",
   }).formatToParts(new Date(ms));
   const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((entry) => entry.type === type)?.value ?? "";
