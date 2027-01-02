@@ -17,8 +17,10 @@ import {
 import {
   createClientRequestCore,
   createRequestCore,
+  listBookingClients,
   listRequestHandlers,
   listRequestsForClientEvent,
+  listRequestsForVenue,
   readRequest,
   transitionRequestCore,
   type RequestActor,
@@ -275,6 +277,89 @@ describe.skipIf(target === undefined)("the widened request on migrated PostgreSQ
     }
   });
 
+  const phoned = (f: Fixture, over: Partial<Parameters<typeof createRequestCore>[3]> = {}) => ({
+    roomId: f.roomId, bookingId: f.bookingId, eventId: f.eventId, kind: "chairs" as const, quantity: 10, urgency: "soon" as const,
+    detail: "Ten more for the top table.", forClientUserId: f.client.id, idempotencyKey: randomUUID(), ...over,
+  });
+
+  it("writes down what a client asked for by phone as the client's own request, signed by whoever wrote it", async () => {
+    const f = await fixture();
+    const press = phoned(f);
+    const made = granted(await createRequestCore(db, f.hallkeeper, f.venueId, press));
+    // Who asked.
+    expect(made.request).toMatchObject({
+      requestedByUserId: f.client.id, requestedByName: "Morag", requestedByRole: "client", eventId: f.eventId, state: "sent", ownerUserId: null,
+    });
+    // Who wrote it down, on the record and at the head of the conversation.
+    const steps = await db.select().from(schema.requestStatusHistory).where(eq(schema.requestStatusHistory.requestId, made.request.id));
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ toState: "sent", actorUserId: f.hallkeeper.id, actorName: "Elaine", actorRole: "hallkeeper", note: "Asked by phone." });
+    const [thread] = await db.select().from(schema.threads).where(eq(schema.threads.id, made.request.threadId ?? ""));
+    expect(thread).toMatchObject({ audience: "client-facing", eventId: f.eventId, createdByUserId: f.hallkeeper.id });
+    const seen = await clientConversationSnapshot(db, f.client, f.eventId, 0);
+    if ("ok" in seen) throw new Error("the client reads their own event");
+    expect(seen.messages.map(({ kind, authorUserId, authorName, authorRole, body }) => ({ kind, authorUserId, authorName, authorRole, body }))).toEqual([
+      { kind: "request", authorUserId: f.hallkeeper.id, authorName: "Elaine", authorRole: "hallkeeper", body: "Asked by phone.\nChairs × 10 · Soon\nTen more for the top table." },
+    ]);
+    // It is the client's own to follow, and nobody else's on the client's side.
+    expect(granted(await listRequestsForClientEvent(db, f.client, f.eventId)).map((request) => request.id)).toEqual([made.request.id]);
+    expect(refused(await listRequestsForClientEvent(db, f.stranger, f.eventId)).status).toBe(403);
+    const notices = await db.select({ body: schema.eventPlanNotifications.body }).from(schema.eventPlanNotifications)
+      .where(eq(schema.eventPlanNotifications.venueId, f.venueId));
+    expect(new Set(notices.map((notice) => notice.body))).toEqual(new Set(["Morag asked by phone · Soon — Ten more for the top table."]));
+
+    // The same press sent again is the same request, also once the link has gone.
+    expect(granted(await createRequestCore(db, f.hallkeeper, f.venueId, press))).toMatchObject({ replay: true, request: { id: made.request.id } });
+    await db.delete(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.id, f.linkId));
+    expect(granted(await createRequestCore(db, f.hallkeeper, f.venueId, press))).toMatchObject({ replay: true, request: { id: made.request.id } });
+    const gone = refused(await createRequestCore(db, f.hallkeeper, f.venueId, phoned(f)));
+    expect(gone).toMatchObject({ status: 409, code: "CLIENT_NOT_ON_EVENT" });
+    expect(await db.select().from(schema.requests).where(eq(schema.requests.venueId, f.venueId))).toHaveLength(1);
+  });
+
+  it("writes a request down for nobody but a client of that booking's event, at the writer's own venue", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const eventless = randomUUID();
+    await db.insert(schema.bookings).values({
+      id: eventless, venueId: f.venueId, spaceId: f.roomId, eventId: null, kind: "viewing", title: "A viewing, which has no event",
+      startsAt: new Date("2030-01-12T10:00:00.000Z"), endsAt: new Date("2030-01-12T12:00:00.000Z"),
+    });
+    const code = async (actor: RequestActor, over: Partial<Parameters<typeof createRequestCore>[3]>, venueId = f.venueId): Promise<string> =>
+      refused(await createRequestCore(db, actor, venueId, phoned(f, over))).code;
+    expect(await code(f.staff, { forClientUserId: f.stranger.id })).toBe("CLIENT_NOT_ON_EVENT");
+    expect(await code(f.staff, { forClientUserId: other.client.id })).toBe("CLIENT_NOT_ON_EVENT");
+    // A colleague is no client of it.
+    expect(await code(f.staff, { forClientUserId: f.hallkeeper.id })).toBe("CLIENT_NOT_ON_EVENT");
+    expect(await code(f.staff, { bookingId: eventless, eventId: null })).toBe("CLIENT_NOT_ON_EVENT");
+    expect(await code(f.staff, { bookingId: null, eventId: null })).toBe("CLIENT_NOT_ON_EVENT");
+    expect(await code(f.client, {})).toBe("FORBIDDEN");
+    expect(await code(other.staff, {})).toBe("FORBIDDEN");
+    expect(await code(other.staff, { roomId: other.roomId }, other.venueId)).toBe("BOOKING_NOT_IN_VENUE");
+    expect(await db.select().from(schema.requests).where(eq(schema.requests.venueId, f.venueId))).toHaveLength(0);
+  });
+
+  it("names a booking's clients to the people who answer requests, and nobody who only owns a plan on it", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const link = async (userId: string, over: { readonly isPublicPreview?: boolean; readonly deletedAt?: Date } = {}): Promise<void> => {
+      const id = randomUUID();
+      await db.insert(schema.configurations).values({ id, spaceId: f.roomId, venueId: f.venueId, userId, name: "Another plan", layoutStyle: LAYOUT_STYLES[0], ...over });
+      await db.insert(schema.eventConfigurationLinks).values({ eventId: f.eventId, configurationId: id, linkType: "variant_configuration" });
+    };
+    // A second plan of the same client's, a colleague's, and one that was taken away.
+    await link(f.client.id);
+    await link(f.staff.id);
+    await link(f.stranger.id, { deletedAt: new Date() });
+    expect(granted(await listBookingClients(db, f.hallkeeper, f.venueId, f.bookingId))).toEqual([{ id: f.client.id, name: "Morag" }]);
+    await link(f.stranger.id);
+    expect(granted(await listBookingClients(db, f.staff, f.venueId, f.bookingId)).map((client) => client.name)).toEqual(["Morag", "Somebody Else"]);
+
+    expect(refused(await listBookingClients(db, f.client, f.venueId, f.bookingId)).status).toBe(403);
+    expect(refused(await listBookingClients(db, other.staff, f.venueId, f.bookingId)).status).toBe(403);
+    expect(refused(await listBookingClients(db, other.staff, other.venueId, f.bookingId)).status).toBe(404);
+  });
+
   it("lets exactly one of two colleagues take a request, and names the owner to the loser", async () => {
     const f = await fixture();
     const made = granted(await createClientRequestCore(db, f.client, f.eventId, chairs(f)));
@@ -359,7 +444,7 @@ describe.skipIf(target === undefined)("the widened request on migrated PostgreSQ
     expect(again.request.ownerName).toBe("Fiona");
     const snapshot = granted(await clientConversationSnapshot(db, f.client, f.eventId, 0));
     expect(snapshot.messages.map((message) => message.body)).toEqual(expect.arrayContaining([
-      "Done another way: Benches instead.", "Reopened by Morag: Benches are too low.", "Fiona has this.",
+      "Done another way: Benches instead.", "Reopened by Morag.", "Benches are too low.", "Fiona has this.",
     ]));
   });
 
@@ -429,5 +514,28 @@ describe.skipIf(target === undefined)("the widened request on migrated PostgreSQ
     const office = granted(await listRequestsForClientEvent(db, f.admin, f.eventId));
     expect(office).toHaveLength(2);
     expect(refused(await listRequestsForClientEvent(db, f.hallkeeper, f.eventId)).status).toBe(403);
+  });
+
+  it("says on the venue's list who reads each request's conversation, whoever asked", async () => {
+    const f = await fixture();
+    const clients = granted(await createClientRequestCore(db, f.client, f.eventId, chairs(f)));
+    // An administrator of the platform may ask on the client's event page, where the client reads it.
+    const administrators = granted(await createClientRequestCore(
+      db, { ...f.admin, platformRole: "admin" }, f.eventId, chairs(f, { kind: "tables", quantity: 2 }),
+    ));
+    const floors = granted(await createRequestCore(db, f.hallkeeper, f.venueId, {
+      roomId: f.roomId, bookingId: f.bookingId, eventId: f.eventId, kind: "cleaning", quantity: null,
+      urgency: "routine", detail: null, idempotencyKey: randomUUID(),
+    }));
+    const listed = async (): Promise<unknown> => granted(await listRequestsForVenue(db, f.hallkeeper, f.venueId, { status: "open", limit: 50 }))
+      .map((request) => [request.id, request.requestedByRole, request.threadAudience]).reverse();
+    expect(await listed()).toEqual([
+      [clients.request.id, "client", "client-facing"],
+      [administrators.request.id, "admin", "client-facing"],
+      [floors.request.id, "hallkeeper", "staff-private"],
+    ]);
+    // With no conversation there is nobody to name.
+    await db.update(schema.requests).set({ threadId: null }).where(eq(schema.requests.id, floors.request.id));
+    expect(await listed()).toContainEqual([floors.request.id, "hallkeeper", undefined]);
   });
 });

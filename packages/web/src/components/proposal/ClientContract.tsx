@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
-import type { ClientContractView, ContractDocument } from "@omnitwin/types";
+import type { ClientAgreementRecord, ClientContractView, ContractDocument } from "@omnitwin/types";
+import { getShareAgreementRecord } from "../../api/agreements.js";
 import { ApiError } from "../../api/client.js";
 import { getShareContract, signShareContract, type ContractSigned } from "../../api/contracts.js";
+import { signedByHandWords } from "../../lib/agreement-words.js";
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { documentFacts, documentMoney, venueLongDate, venueLongMoment } from "./proposal-document-format.js";
+import { acceptedWords, contractLineWords, documentFacts, documentMoney, venueLongDate, venueLongMoment, type StandingAcceptance } from "./proposal-document-format.js";
 
 // ---------------------------------------------------------------------------
 // The client's contract (Plan 19 L5): the version the venue prepared from the
@@ -23,6 +25,11 @@ import { documentFacts, documentMoney, venueLongDate, venueLongMoment } from "./
 // contract is read again and says which. When it cannot be read either, or the
 // link no longer shows it, the page says it cannot tell. A version keeps one
 // signature, the first, so signing again after a lost answer never makes a second.
+//
+// A contract signed on paper, by email or by phone is one the venue wrote down
+// (T-1115): the page says that it is on the venue's record, how, on which day
+// and in whose name, and asks for no signature. That is asked for only where a
+// contract cannot be signed here, after the contract itself has been read.
 //
 // On paper the contract prints on pages of its own, whole, with who signed it
 // and when, or that it was not signed when the page last read it: never the
@@ -48,27 +55,67 @@ function printedUnsigned(readAt: number): string {
 }
 const PRINTED_UNHEARD = "When this was printed, the page could not tell whether this contract had been signed.";
 
+/** The signature the venue has on record for the version shown, given away from this page. */
+type OnRecord = NonNullable<ClientAgreementRecord["recorded"]>;
+
+interface ContractRead {
+  readonly view: ClientContractView | null;
+  readonly onRecord: OnRecord | null;
+}
+
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: ClientContractView | null; readonly readAt: number };
+  | ContractRead & { readonly kind: "ready"; readonly readAt: number };
 
-/** "Version 2 of the contract, prepared 27 October 2026, for the proposal you accepted (version 1)." */
-export function contractPreparedWords(version: number, document: ContractDocument): string {
+/** The contract, and, where it is neither signed nor to be signed here, whether the venue has it on record as signed. */
+async function readContract(token: string): Promise<ContractRead> {
+  const view = await getShareContract(token);
+  const contract = view?.contract ?? null;
+  if (contract === null || contract.signature !== null || contract.signable) return { view, onRecord: null };
+  const recorded = await getShareAgreementRecord(token);
+  return { view, onRecord: recorded?.contractVersion === contract.version ? recorded : null };
+}
+
+/** "The venue team has this version on record as signed on paper on 26 December 2026 by Ada Client." */
+export function contractOnRecordWords({ how, signedOn, signerName }: OnRecord): string {
+  const way = signedByHandWords(how);
+  const day = venueLongDate(signedOn);
+  return `The venue team has this version on record as signed${way === null ? "" : ` ${way}`}${day === null ? "" : ` on ${day}`} by ${signerName}.`;
+}
+
+/** "Version 2 of the contract, prepared 27 October 2026, for the proposal you accepted (version 1)." One that the venue
+ *  recorded as accepted says so. */
+export function contractPreparedWords(version: number, document: ContractDocument, acceptance: StandingAcceptance | null): string {
   const prepared = venueLongDate(document.preparedAt);
-  return `Version ${String(version)} of the contract${prepared === null ? "" : `, prepared ${prepared}`}, for the proposal you accepted (version ${String(document.proposal.version)}).`;
+  const of = String(document.proposal.version);
+  const accepted = acceptedWords(acceptance, document.proposal.version);
+  return `Version ${String(version)} of the contract${prepared === null ? "" : `, prepared ${prepared}`}, for ${
+    accepted === null ? `version ${of} of the proposal` : `the proposal ${accepted} (version ${of})`}.`;
 }
 
 function ContractDocumentView({ document, hash }: { readonly document: ContractDocument; readonly hash: string }): ReactElement {
   const facts = documentFacts(document.event);
+  const quote = document.quote;
+  // Beside two numbers of guests, each line of the price says which it is counted for. A contract from before
+  // a number could be guaranteed reads as it did when it was sent or signed.
+  const lines = quote === null || document.event.guestsGuaranteed === undefined ? [] : quote.lineItems;
   return (
     <div className="pd-contract" data-testid="contract-document">
       <dl className="pd-contract__parties">
         <div><dt>Between</dt><dd>{document.venue.name}{document.venue.address.trim() === "" ? "" : `, ${document.venue.address}`}</dd></div>
-        <div><dt>And</dt><dd>{document.client.name} ({document.client.email})</dd></div>
+        <div><dt>And</dt><dd>{document.client.name}{document.client.email === null ? "" : ` (${document.client.email})`}</dd></div>
         {facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
-        {document.quote !== null && (
-          <div><dt>Price</dt><dd>{documentMoney(document.quote.totalMinor, document.quote.currency)}, as quoted in version {String(document.proposal.version)}</dd></div>
+        {quote !== null && (
+          <div>
+            <dt>Price</dt>
+            <dd>
+              {documentMoney(quote.totalMinor, quote.currency)}, as quoted in version {String(document.proposal.version)}
+              {lines.length > 0 && (
+                <ul className="pd-contract__lines">{lines.map((line, index) => <li key={index}>{contractLineWords(line, quote.currency)}</li>)}</ul>
+              )}
+            </dd>
+          </div>
         )}
       </dl>
       <h3 className="pd-contract__terms-heading">Terms</h3>
@@ -78,7 +125,11 @@ function ContractDocumentView({ document, hash }: { readonly document: ContractD
   );
 }
 
-export function ClientContract({ token }: { readonly token: string }): ReactElement | null {
+export function ClientContract({ token, acceptance = null }: {
+  readonly token: string;
+  /** The acceptance the page shows; without it the contract does not say who accepted. */
+  readonly acceptance?: StandingAcceptance | null;
+}): ReactElement | null {
   const headingId = useId();
   const nameId = useId();
   const consentId = useId();
@@ -90,6 +141,8 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   // A signature whose answer was lost, and the contract not read since.
   const [unheard, setUnheard] = useState(false);
   const [checking, setChecking] = useState(false);
+  // The venue wrote a signature down while one was being given here.
+  const [overtaken, setOvertaken] = useState(false);
   const [problem, setProblem] = useState<"name" | "consent" | null>(null);
   const reads = useLatestRequest();
   const outcomeRef = useRef<HTMLParagraphElement | null>(null);
@@ -99,10 +152,10 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   const justSigned = useRef(false);
 
   /** The contract as it now stands, or null when it could not be read. */
-  const read = useCallback((): Promise<{ readonly view: ClientContractView | null } | null> => {
+  const read = useCallback((): Promise<ContractRead | null> => {
     const owns = reads.begin();
-    return getShareContract(token).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view, readAt: Date.now() }); return { view }; },
+    return readContract(token).then(
+      (found) => { if (owns()) setLoad({ kind: "ready", ...found, readAt: Date.now() }); return found; },
       () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); return null; },
     );
   }, [reads, token]);
@@ -110,10 +163,11 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
 
   const contract = load.kind === "ready" ? load.view?.contract ?? null : null;
   const signed = contract?.signature ?? null;
+  const onRecord = load.kind === "ready" ? load.onRecord : null;
   // The form gives way to the signature: its sentence takes focus.
   useEffect(() => {
-    if (signed !== null && justSigned.current) { justSigned.current = false; outcomeRef.current?.focus(); }
-  }, [signed]);
+    if ((signed !== null || onRecord !== null) && justSigned.current) { justSigned.current = false; outcomeRef.current?.focus(); }
+  }, [signed, onRecord]);
   // The whole section gives way once the link no longer shows a contract the client was signing.
   const gone = load.kind === "ready" && contract === null && failure !== null;
   useEffect(() => { if (gone) goneRef.current?.focus(); }, [gone]);
@@ -140,13 +194,17 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   }
   const statement = load.view.consentStatement;
 
+  /** The venue wrote one down first: that one stands, and nothing was signed here. */
+  const standsOnRecord = (): void => { justSigned.current = true; setOvertaken(true); setFailure(null); };
+
   /** What the contract, read again, says of a signature nobody answered. */
-  const heardFrom = (found: { readonly view: ClientContractView | null } | null): void => {
+  const heardFrom = (found: ContractRead | null): void => {
     setUnheard(found === null);
     if (found === null) { setFailure(CANNOT_TELL); return; }
     const now = found.view?.contract ?? null;
     if (now === null) { setFailure(GONE_UNHEARD); return; }
     if (now.signature !== null) { justSigned.current = true; setFailure(null); return; }
+    if (found.onRecord !== null) { standsOnRecord(); return; }
     // The tick stays only for the document and the statement it was given to.
     const changed = now.documentHash !== contract.documentHash ? "CONTRACT_VERSION_CHANGED"
       : found.view?.consentStatement !== statement ? "CONSENT_STATEMENT_CHANGED" : null;
@@ -192,7 +250,8 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
         // Refused for something that changed: the page reads it again and shows it.
         if (code !== null && code in SIGN_REFUSAL_WORDS) {
           setConsent(false);
-          await read();
+          const found = await read();
+          if (found !== null && found.onRecord !== null) standsOnRecord();
         }
       })
       .finally(() => { setWorking(false); });
@@ -201,14 +260,25 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   return (
     <section className="pd-decision pd-settle pd-settle--prints" data-register="forest" aria-labelledby={headingId} data-testid="client-contract">
       <h2 id={headingId}>Your contract</h2>
-      <p className="pd-decision__what">{contractPreparedWords(contract.version, contract.document)}</p>
+      <p className="pd-decision__what">{contractPreparedWords(contract.version, contract.document, acceptance)}</p>
       <ContractDocumentView document={contract.document} hash={contract.documentHash} />
       {signed !== null ? (
         <p ref={outcomeRef} tabIndex={-1} className="pd-decision__outcome" role="status" data-testid="contract-signed">
           Signed by {signed.signerName} on {venueLongDate(signed.signedAt) ?? "the day it was signed"}.
         </p>
+      ) : onRecord !== null ? (
+        <>
+          <p ref={outcomeRef} tabIndex={-1} className="pd-decision__outcome" role="status" data-testid="contract-on-record">{contractOnRecordWords(onRecord)}</p>
+          <p className="pd-decision__notice" data-testid="contract-on-record-note">
+            {overtaken ? "It was written down after you opened this page, so nothing was signed here. " : ""}If that is not right, please tell the venue team.
+          </p>
+        </>
       ) : !contract.signable ? (
-        <p className="pd-decision__notice" data-testid="contract-not-signable">This contract can no longer be signed here. Please contact the venue team.</p>
+        <p className="pd-decision__notice" data-testid="contract-not-signable">
+          {contract.document.client.email === null
+            ? "This contract names no email address for you, so it cannot be signed here. Please contact the venue team."
+            : "This contract can no longer be signed here. Please contact the venue team."}
+        </p>
       ) : (
         <form onSubmit={submit} noValidate className="pd-decision__step" data-testid="contract-sign">
           <label className="pd-field" htmlFor={nameId}>
@@ -230,13 +300,13 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
             </button>
           </div>
           <p className="pd-decision__consequence">
-            The venue keeps a record of your signature: the name you type, your email ({contract.document.client.email}), the date and time,
+            The venue keeps a record of your signature: the name you type, your email{contract.document.client.email === null ? "" : ` (${contract.document.client.email})`}, the date and time,
             this document's fingerprint and your browser's description of itself. It cannot be changed afterwards; if the contract changes,
             you are asked to sign the new version.
           </p>
         </form>
       )}
-      {signed === null && <p className="pd-printed-standing">{unheard ? PRINTED_UNHEARD : printedUnsigned(load.readAt)}</p>}
+      {signed === null && onRecord === null && <p className="pd-printed-standing">{unheard ? PRINTED_UNHEARD : printedUnsigned(load.readAt)}</p>}
       {failure !== null && <p role="alert" className="pd-decision__error">{failure}</p>}
       {failure !== null && unheard && (
         <div className="pd-actions">

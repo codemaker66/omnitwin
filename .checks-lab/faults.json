@@ -1,0 +1,17 @@
+{
+ "drawer-the-reason-is-said-only-where-the-booking-has-ended": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "...(pastConfirming ? exceptionGiven() : []),",
+  "to": "...(hasEnded ? exceptionGiven() : []),"
+ },
+ "drawer-the-question-stays-after-a-colleague-has-confirmed": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (pastConfirming) {\n      setExceptionAsked(false);",
+  "to": "    if (hasEnded) {\n      setExceptionAsked(false);"
+ },
+ "note-a-press-made-before-the-other-name-stood-there-goes-through": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (instead === null || instead.whole) sendUnlessNamed(subject);",
+  "to": "if (instead !== undefined) sendUnlessNamed(subject);"
+ }
+}

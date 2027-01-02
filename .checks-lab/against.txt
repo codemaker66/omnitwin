@@ -1,0 +1,2 @@
+src/components/dashboard/notes/__tests__/NoteBox.test.tsx
+src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx
