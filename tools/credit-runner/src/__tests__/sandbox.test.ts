@@ -2,18 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
-import type {
-  BetaManagedAgentsAgentToolResultEvent,
-  BetaManagedAgentsAgentToolUseEvent,
-  BetaManagedAgentsSessionStatusIdleEvent,
-  BetaManagedAgentsSessionStatusRunningEvent,
-  BetaManagedAgentsSessionStatusTerminatedEvent,
-  BetaManagedAgentsSpanModelRequestEndEvent,
-  BetaManagedAgentsSpanOutcomeEvaluationEndEvent,
-  BetaManagedAgentsUserToolConfirmationEvent,
-} from "@anthropic-ai/sdk/resources/beta/sessions/events";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { gitEnv } from "../git.js";
 import { nightRulesFromAgentsMd } from "../project-rules.js";
@@ -59,8 +49,8 @@ import {
   planOutputs,
   writeCapped,
 } from "../sandbox/outputs.js";
-import { unquoteGitPath } from "../sandbox/patches.js";
-import { ADVISORY_FLAG, type Review } from "../sandbox/review.js";
+import { lastGitLine, unquoteGitPath } from "../sandbox/patches.js";
+import { ADVISORY_FLAG, reviewRun, type Review } from "../sandbox/review.js";
 import {
   centsString,
   invokesVerifier,
@@ -74,7 +64,9 @@ import {
 } from "../sandbox/session.js";
 import { ensureSandbox } from "../sandbox/setup.js";
 import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
+import { bash, confirmation, happyEvents, idle, modelEnd, outputsOf, running, terminated, verifyLine } from "./events.js";
 import { FakeApi, PROJECT_RULES } from "./fake-api.js";
+import { codeSpans } from "./markdown.js";
 import { BASE_FILES, FIX, PAGE_CHECK, PAGE_CHECK_TEST, patchFixture, type Commit, type PatchFixture } from "./patch-fixture.js";
 
 // Every ledger write goes through this spy, so a test can show that one did not happen.
@@ -103,132 +95,8 @@ const task = parseTask(
   "robots.md",
 );
 
-const AT = "2026-11-05T10:00:00.000Z";
 /** The sleep seam: back-off and polls take no time. */
 const instant = (): Promise<void> => Promise.resolve();
-
-function running(id: string): BetaManagedAgentsSessionStatusRunningEvent {
-  return { id, type: "session.status_running", processed_at: AT };
-}
-
-function modelEnd(id: string, input: number, output: number, cacheRead: number, cacheWrite: number): BetaManagedAgentsSpanModelRequestEndEvent {
-  return {
-    id,
-    type: "span.model_request_end",
-    processed_at: AT,
-    is_error: false,
-    model_request_start_id: `${id}-start`,
-    model_usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite },
-  };
-}
-
-function bash(id: string, command: string, permission: "allow" | "ask" = "allow"): BetaManagedAgentsAgentToolUseEvent {
-  return { id, type: "agent.tool_use", processed_at: AT, name: "bash", input: { command }, evaluated_permission: permission };
-}
-
-function toolResult(id: string, toolUseId: string, text: string): BetaManagedAgentsAgentToolResultEvent {
-  return { id, type: "agent.tool_result", processed_at: AT, tool_use_id: toolUseId, content: [{ type: "text", text }] };
-}
-
-function graded(id: string, result: string): BetaManagedAgentsSpanOutcomeEvaluationEndEvent {
-  return {
-    id,
-    type: "span.outcome_evaluation_end",
-    processed_at: AT,
-    result,
-    explanation: "All criteria met.",
-    iteration: 0,
-    outcome_evaluation_start_id: `${id}-start`,
-    outcome_id: "outc_1",
-    usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-  };
-}
-
-function idle(id: string, reason: "end_turn" | "retries_exhausted" = "end_turn"): BetaManagedAgentsSessionStatusIdleEvent {
-  return { id, type: "session.status_idle", processed_at: AT, stop_reason: { type: reason }, stop_details: null };
-}
-
-function terminated(id: string): BetaManagedAgentsSessionStatusTerminatedEvent {
-  return { id, type: "session.status_terminated", processed_at: AT };
-}
-
-function confirmed(id: string, toolUseId: string): BetaManagedAgentsUserToolConfirmationEvent {
-  return { id, type: "user.tool_confirmation", tool_use_id: toolUseId, result: "deny", processed_at: AT };
-}
-
-/** The verifier's line for a fixture: what the real verify.mjs prints for that branch. */
-function verifyLine(fixture: PatchFixture, overrides: Record<string, unknown> = {}): string {
-  return `VERIFY_RESULT ${JSON.stringify({
-    ok: true,
-    head: fixture.head,
-    commits: fixture.commits,
-    problems: [],
-    flags: [],
-    changed: [`M ${PAGE_CHECK}`, `M ${PAGE_CHECK_TEST}`],
-    base: { mode: "revert-source", exitCode: 1, timedOut: false, tail: "expected true to be false\n1 failed" },
-    ...overrides,
-  })}`;
-}
-
-function happyEvents(fixture: PatchFixture, options: { command?: string; output?: string; end?: SessionEvent } = {}): SessionEvent[] {
-  return [
-    running("e1"),
-    modelEnd("e2", 100, 50, 1000, 200),
-    bash("e3", options.command ?? VERIFY_COMMAND),
-    toolResult("e4", "e3", options.output ?? `${verifyLine(fixture)}\n`),
-    modelEnd("e5", 10, 5, 2000, 0),
-    graded("e6", "satisfied"),
-    options.end ?? idle("e7"),
-  ];
-}
-
-/** A session's outputs for a fixture, as the Files API lists them. An override of null is listed but not served; undefined leaves it out. */
-function outputsOf(fixture: PatchFixture, overrides: Record<string, string | null | undefined> = {}): Record<string, string | null> {
-  const all = { "verify.mjs": null, ...fixture.patches, "diff.patch": fixture.diff, "report.md": "## Summary\nFixed.\n", "precondition.json": '{"ok":true}\n', ...overrides };
-  return Object.fromEntries(Object.entries(all).filter((entry): entry is [string, string | null] => entry[1] !== undefined));
-}
-
-/**
- * One line of Markdown read as CommonMark 0.31 reads code spans (section 6.1):
- * a run of n backticks opens a span that the next run of exactly n closes, and
- * a run with no closer is plain text. Returns the text outside the spans, and
- * each span's content as rendered (one space dropped from each end when both
- * ends are spaces and it is not all spaces).
- */
-function codeSpans(line: string): { readonly outside: string; readonly spans: readonly string[] } {
-  const runAt = (at: number): number => {
-    let end = at;
-    while (line[end] === "`") end += 1;
-    return end - at;
-  };
-  let outside = "";
-  const spans: string[] = [];
-  for (let at = 0; at < line.length; ) {
-    if (line[at] !== "`") {
-      outside += line[at] ?? "";
-      at += 1;
-      continue;
-    }
-    const length = runAt(at);
-    let close = -1;
-    for (let next = at + length; next < line.length; ) {
-      if (line[next] !== "`") next += 1;
-      else if (runAt(next) === length) {
-        close = next;
-        break;
-      } else next += runAt(next);
-    }
-    if (close === -1) {
-      outside += line.slice(at, at + length);
-      at += length;
-      continue;
-    }
-    const content = line.slice(at + length, close);
-    spans.push(content.length > 1 && content.startsWith(" ") && content.endsWith(" ") && content.trim() !== "" ? content.slice(1, -1) : content);
-    at = close + length;
-  }
-  return { outside, spans };
-}
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -519,6 +387,79 @@ describe("sandbox launcher", () => {
     const joined = await reviewOf(two, { outputs: { "diff.patch": two.diff, [first]: `${two.patches[first] ?? ""}${two.patches[second] ?? ""}` } });
     expect(joined.result.outputNames[joined.review.patches[0] ?? ""]).toBe(first);
     expect(joined.review.reasons).toContain("patch-0001.patch holds 2 message(s), not exactly one");
+  });
+
+  it("judges a bad patch as one that does not apply, not as an unreachable repository, whatever path it names", async () => {
+    // git prints the patch's own path: `error: unable to access/f.txt: patch does not apply`.
+    const trap = "unable to access/f.txt";
+    const named = await fixture([{ subject: "Touch the trap", write: { [trap]: "alpha\nBETA\ngamma\n" } }], {
+      baseFiles: { ...BASE_FILES, [trap]: "alpha\nbeta\ngamma\n" },
+    });
+    const name = Object.keys(named.patches)[0] ?? "";
+    const bad = (named.patches[name] ?? "").replace("-beta", "-bravo");
+    const bounced = await reviewOf(named, { outputs: outputsOf(named, { [name]: bad }) });
+    expect(bounced.review.reasons.join(" ")).toContain(`the patches do not apply to the base ${named.base}`);
+    expect(bounced.review.reasons.join(" ")).toContain("error: unable to access/f.txt: patch does not apply");
+    expect(bounced.review.repositoryUnreachable).toBe(false);
+  });
+
+  it("rejects a run whose repository cannot be reached, and says so by a flag", async () => {
+    const away = await reviewOf({ ...happy, url: pathToFileURL(path.join(fixtureRoot, "no-such-repository")).href });
+    expect(away.review.verdict).toBe("rejected");
+    expect(away.review.repositoryUnreachable).toBe(true);
+    expect(away.review.reasons.join(" ")).toContain("the base could not be fetched to read the patches: fatal: ");
+    expect((await reviewOf(happy)).review.repositoryUnreachable).toBe(false);
+  });
+
+  it("does not take an output named like the fetch failure for a fetch failure", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sandbox-"));
+    dirs.push(root);
+    const lookalike = path.join(root, "the base could not be fetched to read the patches.patch");
+    await writeFile(lookalike, "not a format-patch file\n");
+    const review = await reviewRun(
+      {
+        sessionId: "s",
+        status: "idle",
+        stopped: true,
+        archived: false,
+        runningAfterFinish: false,
+        stopInterrupted: false,
+        stopReason: "end_turn",
+        timedOut: false,
+        listCostUsd: 1,
+        activeSeconds: 1,
+        requests: 1,
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        verify: null,
+        verifyRuns: 0,
+        outcome: null,
+        errors: [],
+        deniedAsks: 0,
+        outputs: [lookalike],
+        outputNames: {},
+        refusedOutputs: [],
+        leftOutputs: [],
+      },
+      { baseSha: BASE },
+    );
+    // The review names the output (quoted), so a reason holds the phrase; the flag still says no.
+    expect(review.reasons.some((reason) => reason.includes("the base could not be fetched to read the patches"))).toBe(true);
+    expect(review.verdict).toBe("rejected");
+    expect(review.repositoryUnreachable).toBe(false);
+  });
+
+  it("reads a failed fetch the same on every try, whatever the timing figures say", () => {
+    const line = (ms: number): string =>
+      `fatal: unable to access 'https://github.com/example/repo/': Failed to connect to github.com port 443 after ${String(ms)} ms: Couldn't connect to server`;
+    expect(lastGitLine(line(21045))).toBe(lastGitLine(line(21061)));
+    expect(lastGitLine(line(21045))).toContain("port 443");
+    expect(lastGitLine(line(21045))).not.toContain("21045");
+    const slow = (seconds: number): string => `fatal: unable to access 'https://github.com/example/repo/': Operation too slow. Less than 1000 bytes/sec transferred the last ${String(seconds)} seconds`;
+    expect(lastGitLine(slow(30))).toBe(lastGitLine(slow(31)));
+    expect(lastGitLine("fatal: could not read from remote repository")).toBe("fatal: could not read from remote repository");
   });
 
   it("rejects a session that ended because its retries ran out, or was terminated", async () => {
@@ -875,7 +816,7 @@ describe("sandbox launcher", () => {
       refusedOutputs: [],
       leftOutputs: [],
     };
-    const review: Review = { verdict: "rejected", reasons: [], flags: [], changed: [], patches: [], diffFile: null };
+    const review: Review = { verdict: "rejected", reasons: [], flags: [], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
     const markdown = reviewMarkdown(task, { kind: "ran", taskId: task.id, runDir: "run", branch: "credit/robots-wildcards", baseSha: BASE, costUsd: 2.87, costKnown: true, result, review });
     const blocks = markdown.split("\n```\n").filter((_, index) => index % 2 === 1);
     expect(blocks).toHaveLength(2);
@@ -1364,7 +1305,7 @@ describe("sandbox launcher, when the session or the API misbehaves", () => {
       [
         { history: [], stream: events },
         // The deny arrived although its send reported a failure: the history holds its confirmation.
-        { history: [...events.slice(0, 2), confirmed("c1", "ask1")], stream: events },
+        { history: [...events.slice(0, 2), confirmation("c1", "ask1")], stream: events },
       ],
       outputsOf(happy),
     );

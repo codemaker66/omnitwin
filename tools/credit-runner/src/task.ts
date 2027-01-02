@@ -49,6 +49,12 @@ const frontmatterSchema = z
     mutation: z.string().min(1).optional(),
     /** Sandbox runs: a cheap check, run right after checkout, that the cited code has not moved. */
     precondition: z.string().min(1).optional(),
+    /** Night shift: where the work came from, such as `defect:<name>` or `test:<module>`. */
+    source: z.string().min(1).optional(),
+    /** Night shift: true marks the brief as touching a sensitive area; admission can raise it, never lower it. */
+    sensitive: z.boolean().optional(),
+    /** Night shift: what the brief asks for. */
+    kind: z.enum(["fix", "test", "feature", "control"]).optional(),
   })
   .strict();
 
@@ -69,6 +75,9 @@ export interface Task {
   readonly extraAllowedTools: readonly string[] | undefined;
   readonly mutation?: string | undefined;
   readonly precondition?: string | undefined;
+  readonly source?: string | undefined;
+  readonly sensitive?: boolean | undefined;
+  readonly kind?: "fix" | "test" | "feature" | "control" | undefined;
   readonly spec: string;
   readonly file: string;
 }
@@ -93,6 +102,9 @@ export function parseTask(text: string, file: string): Task {
     extraAllowedTools: fm.extra_allowed_tools,
     mutation: fm.mutation,
     precondition: fm.precondition,
+    source: fm.source,
+    sensitive: fm.sensitive,
+    kind: fm.kind,
     spec: body,
     file,
   };

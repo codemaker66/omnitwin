@@ -18,6 +18,12 @@ export interface Review {
   readonly changed: readonly string[];
   readonly patches: readonly string[];
   readonly diffFile: string | null;
+  /**
+   * The base, or a blob of it, could not be fetched, so the patches were not read. The review still
+   * rejects the run; the night shift keeps the job for another try. Decided by git's own failure
+   * (see PatchInspection), never by the text of a reason, which can carry names the agent chose.
+   */
+  readonly repositoryUnreachable: boolean;
 }
 
 export interface ReviewOptions {
@@ -54,6 +60,16 @@ const SECRET_SHAPES: readonly { readonly pattern: RegExp; readonly label: string
 /** Appends one at a time: spreading a long list into push() overflows the call stack. */
 function appendAll(target: string[], items: Iterable<string>): void {
   for (const item of items) target.push(item);
+}
+
+/** `<file> (<label>)` for each changed file a reviewer must read line by line, matched as NTFS would (pathForMatching, any case). */
+export function carefulFlags(files: readonly string[]): string[] {
+  const flags: string[] = [];
+  for (const file of files) {
+    const hit = CAREFUL.find(({ pattern }) => pattern.test(pathForMatching(file)));
+    if (hit !== undefined) flags.push(`${file} (${hit.label})`);
+  }
+  return flags;
 }
 
 function sameList(a: readonly (string | null)[], b: readonly string[]): boolean {
@@ -177,10 +193,7 @@ export async function reviewRun(result: SessionRunResult, options: ReviewOptions
     appendAll(reasons, deletedTests(inspection.deleted).map((file) => `test deleted: ${file}`));
     appendAll(reasons, deletedTests(inspection.movedAway).map((file) => `test renamed or copied away: ${file}`));
     appendAll(reasons, inspection.binary.map((file) => `binary change: ${file} (it cannot be read or scanned as text)`));
-    for (const file of inspection.touched) {
-      const hit = CAREFUL.find(({ pattern }) => pattern.test(pathForMatching(file)));
-      if (hit !== undefined) flags.push(`${file} (${hit.label})`);
-    }
+    appendAll(flags, carefulFlags(inspection.touched));
     const newSources = inspection.created.filter((file) => !isTestFile(file));
     if (newSources.length > 0) {
       flags.push(`the patches add source file(s) ${newSources.join(", ")}: without them a new test may fail on a missing module rather than on the behaviour it checks`);
@@ -217,5 +230,6 @@ export async function reviewRun(result: SessionRunResult, options: ReviewOptions
     changed: inspection?.changed ?? [],
     patches,
     diffFile,
+    repositoryUnreachable: inspection?.repositoryUnreachable ?? false,
   };
 }

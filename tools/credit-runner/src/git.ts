@@ -7,13 +7,15 @@ const execFileAsync = promisify(execFile);
  * The environment for the runner's git calls: never prompt, and none of the
  * caller's GIT_* variables (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and the rest
  * would point a call at another repository, for instance from inside a hook).
+ * Messages are forced to git's untranslated text (LC_ALL and LANG are C), because
+ * the runner reads some of them: a localized failure line would not match.
  */
 export function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.toUpperCase().startsWith("GIT_")) env[key] = value;
   }
-  return { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+  return { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", LC_ALL: "C", LANG: "C" };
 }
 
 /** The longest one git call may run before it is stopped. */
