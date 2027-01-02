@@ -1,0 +1,2 @@
+src/__tests__/playwright-config.test.ts
+src/__tests__/hand-run-scripts.test.ts

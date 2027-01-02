@@ -20,14 +20,16 @@ port=$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", (
 E2E_WARM_UP=1 E2E_PORT=$port pnpm exec playwright test e2e/<the spec for this area>.spec.ts --update-snapshots=none
 ```
 
-Take a free port for every run, as above, and never a fixed one: outside CI Playwright uses whatever server already
-answers on the port, so on a shared port a spec can pass against another worktree's code.
+Take a free port for every run, as above. Without `E2E_PORT` Playwright uses, outside CI, whatever server already
+answers on the usual port, so a spec can pass against another worktree's code. On a port that you name it takes no
+server that stands there: the run stops and says that the port is in use. `E2E_WEB_SERVER=preview` goes by no named
+port: it is always 4176, and outside CI it takes a server that stands there.
 
 `E2E_WARM_UP=1` loads the planner once before the first test, as CI does, so a freshly started dev server does
 not spend the first test's time limit. On a slow disk the first start can outlast even that: start the server
 yourself on a free port, with `pnpm dev --host 127.0.0.1 --port <port> --strictPort` (it stops if the port has been
-taken meanwhile), open a page once, run the specs with that number as `E2E_PORT`, and stop that server, and no
-other, when you are done. On Linux without a display, put `xvfb-run --auto-servernum` in front for specs that draw
+taken meanwhile), open a page once, run the specs with that number as `E2E_PORT` and with `E2E_START_SERVER=false`,
+and stop that server, and no other, when you are done. On Linux without a display, put `xvfb-run --auto-servernum` in front for specs that draw
 the 3D planner. In PowerShell set each variable first, as in `$env:E2E_WARM_UP=1`.
 
 If no spec covers the changed part, add one beside the others, built the same way, which:

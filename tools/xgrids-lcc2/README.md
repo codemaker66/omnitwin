@@ -40,7 +40,9 @@ pnpm --filter @omnitwin/xgrids-lcc2 lcc2 -- stage \
   --manifest "packages/web/src/data/generated/trades-hall-splat-bundles.ts"
 ```
 
-Add `--room <slug>` to either command to work on one room.
+Add `--room <slug>` to either command to work on one room. `stage` puts the rooms it
+staged into the list and leaves every other room in it as it was, a room that could
+not be staged included. A list that cannot be read is not touched.
 
 `stage` skips a tile that is already staged at the same size, so re-running to
 refresh the manifest costs seconds rather than recopying a gigabyte.

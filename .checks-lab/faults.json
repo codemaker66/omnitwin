@@ -1,0 +1,47 @@
+{
+ "a-chosen-port-takes-what-stands-there": {
+  "file": "packages/web/playwright.config.ts",
+  "from": "reuseExistingServer: !IS_CI && DEV_PORT === undefined,",
+  "to": "reuseExistingServer: !IS_CI,"
+ },
+ "no-run-ever-takes-a-server-that-stands-there": {
+  "file": "packages/web/playwright.config.ts",
+  "from": "reuseExistingServer: !IS_CI && DEV_PORT === undefined,",
+  "to": "reuseExistingServer: false,"
+ },
+ "the-picture-check-ends-well-with-a-fault": {
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": "if (!report.ok) process.exitCode = 1;",
+  "to": ""
+ },
+ "a-skipped-picture-counts-as-looked-at": {
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": " && !report.steps.some((step) => step.startsWith(\"SKIP \"))",
+  "to": ""
+ },
+ "the-arrival-check-ends-well-over-its-limit": {
+  "file": "packages/web/scripts/arrival-budget.mjs",
+  "from": "if (faults.length > 0) process.exitCode = 1;",
+  "to": ""
+ },
+ "a-load-that-drew-nothing-passes": {
+  "file": "packages/web/scripts/arrival-budget.mjs",
+  "from": "load.firstDrawMs === null || load.presentedFrames === 0",
+  "to": "load.firstDrawMs === null"
+ },
+ "a-page-that-threw-passes": {
+  "file": "packages/web/scripts/arrival-budget.mjs",
+  "from": "  ...result.errors.map((error) => `the page threw: ${error}`),\n",
+  "to": ""
+ },
+ "a-press-on-a-button-that-is-gone": {
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": "  await page.getByTestId(\"lighting-lens-panel\").waitFor({ timeout: 15000 });\n",
+  "to": "  await page.getByTestId(\"lighting-lens-panel\").waitFor({ timeout: 15000 });\n  await page.getByTestId(\"rig-reset\").click();\n"
+ },
+ "a-list-that-is-gone-is-looked-for": {
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": "getByTestId(\"guests-estimates\")",
+  "to": "getByTestId(\"guests-style-boardroom\")"
+ }
+}

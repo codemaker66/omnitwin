@@ -285,5 +285,13 @@ try {
   await browser.close();
 }
 writeFileSync(join(OUT, `${LABEL}.json`), `${JSON.stringify(result, null, 2)}\n`);
-const worst = Math.max(result.cold?.longestGapMs ?? 0, result.warm?.longestGapMs ?? 0);
-console.log(`verdict ${worst <= GAP_MS ? "pass" : "fail"}  (${join(OUT, `${LABEL}.json`)})`);
+const loads = [result.cold, result.warm].filter((load) => load !== undefined);
+const faults = [
+  ...loads.filter((load) => load.longestGapMs > GAP_MS).map((load) => `${String(load.longestGapMs)} ms without a picture`),
+  // Where nothing was drawn there is no gap to measure either.
+  ...loads.filter((load) => load.firstDrawMs === null || load.presentedFrames === 0).map(() => "nothing was drawn"),
+  ...result.errors.map((error) => `the page threw: ${error}`),
+];
+for (const fault of faults) console.log(`fault  ${fault}`);
+console.log(`verdict ${faults.length === 0 ? "pass" : "fail"}  (${join(OUT, `${LABEL}.json`)})`);
+if (faults.length > 0) process.exitCode = 1;

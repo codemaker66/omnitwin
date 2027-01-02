@@ -13,7 +13,7 @@ import { FLOOR_OFFSET_INSTRUMENT, TRADES_HALL_CAPTURE_SOURCES, type CaptureSourc
 import { parseObjVertices, roomFrameFromVertices, type RoomFrame } from "./obj-bounds.js";
 import { parseLcc2Manifest } from "./lcc2-manifest.js";
 import { roomBundleFromManifest } from "./room-bundle.js";
-import { stageRoomTiles, writeRoomManifest, type RoomManifestEntry } from "./stage.js";
+import { readRoomManifest, stageRoomTiles, withRoomsStaged, writeRoomManifest, type RoomManifestEntry } from "./stage.js";
 
 // ---------------------------------------------------------------------------
 // Read-only operator entrypoint for XGRIDS LCC2 captures.
@@ -219,6 +219,15 @@ function stage(args: Args): number {
     return 1;
   }
 
+  // Read before a gigabyte is copied: the run puts its rooms into this list and leaves the others in it.
+  let listed: readonly RoomManifestEntry[];
+  try {
+    listed = readRoomManifest(args.manifest);
+  } catch (error) {
+    process.stderr.write(`The rooms in ${args.manifest} could not be read, so nothing was staged and the file stays as it is: ${String(error)}\n`);
+    return 1;
+  }
+
   const entries: RoomManifestEntry[] = [];
   let failures = 0;
 
@@ -323,13 +332,27 @@ function stage(args: Args): number {
     );
   }
 
-  writeRoomManifest(args.manifest, entries);
-  process.stdout.write(`\nWrote ${String(entries.length)} rooms to ${args.manifest}\n`);
+  if (entries.length === 0) {
+    process.stderr.write(`\nNo room was staged, so ${args.manifest} stays as it is.\n`);
+    return 1;
+  }
+  const rooms = withRoomsStaged(listed, entries);
+  const asBefore = rooms.filter((room) => !entries.some((staged) => staged.roomSlug === room.roomSlug));
+  writeRoomManifest(args.manifest, rooms);
+  process.stdout.write(
+    `\nWrote ${entries.map((room) => room.roomSlug).join(", ")} to ${args.manifest}` +
+    `${asBefore.length === 0 ? "" : `; as before: ${asBefore.map((room) => room.roomSlug).join(", ")}`}\n`,
+  );
   return failures > 0 ? 1 : 0;
 }
 
 function main(): void {
   const args = parseArgs(process.argv);
+  if (args.room !== null && selectedSources(args).length === 0) {
+    process.stderr.write(`No capture is for a room "${args.room}". The rooms: ${TRADES_HALL_CAPTURE_SOURCES.map((source) => source.roomSlug).join(", ")}\n`);
+    process.exitCode = 1;
+    return;
+  }
   switch (args.command) {
     case "measure":
       process.exitCode = measure(args);
@@ -348,7 +371,7 @@ function main(): void {
         [
           "Usage:",
           "  lcc2 measure --scans <dir> [--grand-hall <dir>] [--room <slug>]",
-          "  lcc2 stage   --scans <dir> [--grand-hall <dir>] --out <staging root> --manifest <json path>",
+          "  lcc2 stage   --scans <dir> [--grand-hall <dir>] [--room <slug>] --out <staging root> --manifest <path of the generated list>",
           "",
         ].join("\n"),
       );

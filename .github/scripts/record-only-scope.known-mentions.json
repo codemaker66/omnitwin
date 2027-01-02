@@ -73,16 +73,10 @@
         "more than they saved (measured 2026-09-24, docs/sessions). -->"
       ]
     },
-    "packages/web/scripts/verify-card-review.mjs": {
-      "why": "Reads the text files of the published card collection under packages/web/public for private data. It opens nothing under docs/.",
+    "packages/web/scripts/public-words.mjs": {
+      "why": "Reads the text files of a published folder under packages/web/public for secrets. It opens nothing under docs/.",
       "lines": [
-        "if (['.html','.js','.json','.css','.md','.txt','.svg'].includes(extname(path))) {"
-      ]
-    },
-    "packages/web/scripts/verify-poster-review.mjs": {
-      "why": "Reads the text files of the published poster selections under packages/web/public for private data. It opens nothing under docs/.",
-      "lines": [
-        "if (['.html', '.js', '.json', '.css', '.md', '.txt', '.svg'].includes(extname(path))) {"
+        "if (!['.html', '.js', '.json', '.css', '.md', '.txt', '.svg'].includes(extname(path))) continue;"
       ]
     },
     "packages/web/src/__tests__/public-claim-guard.test.ts": {

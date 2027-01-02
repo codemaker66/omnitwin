@@ -51,6 +51,28 @@ describe("the scripts that are run by hand", () => {
     expect(source).toMatch(/^\s*hardFault, gestures:/mu);
   });
 
+  it("ends with an error where the check found one, or could not take a step", () => {
+    const visual = code("visual-check.mjs");
+    expect(visual).toMatch(/report\.ok = report\.errors\.length === 0 && !report\.steps\.some\(\(step\) => step\.startsWith\("SKIP "\)\);/u);
+    // A run that broke off never came to `ok`, and ends the same way.
+    expect(visual).toMatch(/if \(!report\.ok\) process\.exitCode = 1;\s*$/u);
+    const arrival = code("arrival-budget.mjs");
+    expect(arrival).toMatch(/load\.longestGapMs > GAP_MS/u);
+    // No gap is found in a load that drew nothing, and none is the fault of a page that threw.
+    expect(arrival).toMatch(/load\.firstDrawMs === null \|\| load\.presentedFrames === 0/u);
+    expect(arrival).toMatch(/\.\.\.result\.errors\.map/u);
+    expect(arrival).toMatch(/if \(faults\.length > 0\) process\.exitCode = 1;\s*$/u);
+  });
+
+  it("presses nothing in the guests, lighting and rigging panels that they no longer have", () => {
+    const panels = ["GuestsLensPanel.tsx", "LightingLensPanel.tsx", "RiggingLensPanel.tsx"].map((file) => readFileSync(join(SCRIPTS, "..", "src", "components", "editor", "cockpit", file), "utf8")).join("\n");
+    const marks = [...code("visual-check.mjs").matchAll(/getByTestId\("((?:guests|gdtf|rig|lighting)-[^"]+)"\)/gu)].flatMap(([, mark]) => mark === undefined ? [] : [mark]);
+    expect(marks.length).toBeGreaterThan(8);
+    // One button for each way to seat people: its name is put together there.
+    expect(panels).toContain("data-testid={`guests-build-${");
+    expect(marks.filter((mark) => mark !== "guests-build-theatre" && !panels.includes(`"${mark}"`))).toEqual([]);
+  });
+
   it("names every picture of a room with the tested function", () => {
     const source = code("surveyed-room-lab.mjs");
     expect(source).toContain("join(OUT, roomCaptureName(PROFILE, pose))");

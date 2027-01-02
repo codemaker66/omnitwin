@@ -99,13 +99,13 @@ describe("Playwright server configuration", () => {
     });
   });
 
-  it("uses the selected development port for both readiness and browser requests", () => {
+  it("uses the selected development port for both readiness and browser requests, and takes no server that stands there", () => {
     expect(snapshot("selected")).toEqual({
       baseURL: "http://127.0.0.1:5199",
       webServer: {
         command: "pnpm dev --host 127.0.0.1 --port 5199 --strictPort",
         url: "http://127.0.0.1:5199",
-        reuseExistingServer: true,
+        reuseExistingServer: false,
       },
     });
   });

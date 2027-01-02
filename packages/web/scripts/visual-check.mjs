@@ -38,10 +38,10 @@ const E2E_SPACE = {
   lengthM: "31",
   heightM: "10",
   floorPlanOutline: [
-    { x: -10.5, z: -15.5 },
-    { x: 10.5, z: -15.5 },
-    { x: 10.5, z: 15.5 },
-    { x: -10.5, z: 15.5 },
+    { x: -10.5, y: -15.5 },
+    { x: 10.5, y: -15.5 },
+    { x: 10.5, y: 15.5 },
+    { x: -10.5, y: 15.5 },
   ],
   loadoutCount: 0,
 };
@@ -404,7 +404,6 @@ try {
   // --- Slices 2/3/4/7: import a .gdtf, preview its 3D model, add it to the rig ---
   await clickLens(page, "Lighting");
   await page.getByTestId("lighting-lens-panel").waitFor({ timeout: 15000 });
-  await page.getByTestId("rig-reset").click(); // starter rig (18 fixtures), so numbers are real
   const tmp = join(OUT, "modeled-spot.gdtf");
   writeFileSync(tmp, await buildGdtf());
   await page.getByTestId("gdtf-file").setInputFiles(tmp);
@@ -428,7 +427,7 @@ try {
       modelError: Boolean(panel.querySelector('[data-testid="fixture-model-error"]')),
     };
   });
-  await page.getByTestId("gdtf-add").click(); // rig now = starter (18) + imported
+  await page.getByTestId("gdtf-add").click(); // the rig opens empty: now it holds the imported one
   await page.waitForTimeout(600);
   const postAdd = await page.evaluate(() => {
     const panel = document.querySelector('[data-testid="lighting-lens-panel"]');
@@ -473,7 +472,7 @@ try {
     await clickLens(page, "Guests");
     await page.getByTestId("guests-count").fill("150");
     await page.waitForTimeout(500);
-    await page.getByTestId("guests-style-boardroom").scrollIntoViewIfNeeded();
+    await page.getByTestId("guests-estimates").scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     await page.getByTestId("guests-lens-panel").screenshot({ path: join(OUT, "guests-room-by-style.png") });
     report.steps.push("guests room-by-style captured");
@@ -573,7 +572,8 @@ try {
     }
   }
 
-  report.ok = report.errors.length === 0;
+  // A step that was skipped is a picture that is not there.
+  report.ok = report.errors.length === 0 && !report.steps.some((step) => step.startsWith("SKIP "));
 } catch (e) {
   report.fatal = String(e).slice(0, 400);
 } finally {
@@ -584,3 +584,4 @@ try {
   await browser.close();
 }
 console.log(JSON.stringify(report, null, 2));
+if (!report.ok) process.exitCode = 1;

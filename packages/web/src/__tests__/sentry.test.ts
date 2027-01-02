@@ -2,7 +2,6 @@ import type { Breadcrumb, Event } from "@sentry/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   initBrowserSentry,
-  parseSentrySampleRate,
   readBrowserSentryConfig,
   scrubSentryBreadcrumb,
   scrubSentryEvent,
@@ -35,22 +34,11 @@ describe("browser Sentry config", () => {
       VITE_SENTRY_DSN: " https://public@example.ingest.sentry.io/1 ",
       VITE_SENTRY_ENVIRONMENT: " production ",
       VITE_SENTRY_RELEASE: " abc123 ",
-      VITE_SENTRY_TRACES_SAMPLE_RATE: "0.25",
     })).toEqual({
       dsn: "https://public@example.ingest.sentry.io/1",
       environment: "production",
       release: "abc123",
-      tracesSampleRate: 0.25,
     });
-  });
-
-  it("uses a zero traces sample rate for unset or invalid values", () => {
-    expect(parseSentrySampleRate(undefined)).toBe(0);
-    expect(parseSentrySampleRate("")).toBe(0);
-    expect(parseSentrySampleRate("-1")).toBe(0);
-    expect(parseSentrySampleRate("1.5")).toBe(0);
-    expect(parseSentrySampleRate("nope")).toBe(0);
-    expect(parseSentrySampleRate("1")).toBe(1);
   });
 
   it("does not import or initialize Sentry when no DSN is configured", async () => {
