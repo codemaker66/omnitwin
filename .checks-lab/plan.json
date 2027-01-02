@@ -1,0 +1,22 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-todays-server-db-55476",
+     "dir": ".",
+     "run": "mkdir -p .checks-lab/extra/packages/api/drizzle/meta && cp packages/api/drizzle/01{25,26,27,28,29,30,31,32,33,34,35}_*.sql .checks-lab/extra/packages/api/drizzle/ && cp packages/api/drizzle/meta/_journal.json .checks-lab/extra/packages/api/drizzle/meta/ && [ \"$(ls .checks-lab/extra/packages/api/drizzle/*.sql | wc -l)\" = 11 ] && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-todays-server-db-55476; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "lead-todays-server-db-55477",
+     "dir": ".",
+     "run": "mkdir -p .checks-lab/extra/packages/api/drizzle/meta && cp packages/api/drizzle/01{25,26,27,28,29,30,31,32,33,34,35}_*.sql .checks-lab/extra/packages/api/drizzle/ && cp packages/api/drizzle/meta/_journal.json .checks-lab/extra/packages/api/drizzle/meta/ && [ \"$(ls .checks-lab/extra/packages/api/drizzle/*.sql | wc -l)\" = 11 ] && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-todays-server-db-55477; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}

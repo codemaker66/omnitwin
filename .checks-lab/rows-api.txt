@@ -1,0 +1,140 @@
+%% pay A a proposal can be asked for one deposit only, for ever
+@P
+  ON "proposal_deposit_requests" ("id", "proposal_id", "venue_id");
+=>
+  ON "proposal_deposit_requests" ("id", "proposal_id", "venue_id");
+--> statement-breakpoint
+CREATE UNIQUE INDEX "lead_one_request_for_ever" ON "proposal_deposit_requests" ("proposal_id");
+@@
+%% sign A one agreement takes two first signatures
+@S
+CREATE UNIQUE INDEX "proposal_contract_signatures_first_of_version"
+=>
+CREATE INDEX "proposal_contract_signatures_first_of_version"
+@@
+%% sign B a signature by the link has to say how it was given
+@S
+        AND num_nonnulls("how", "signed_on", "recorded_by", "idempotency_key") = 0
+    END),
+=>
+        AND num_nonnulls("how", "signed_on", "recorded_by", "idempotency_key") = 1
+    END),
+@@
+%% tick A a tick has to say a number, which the server of today does not know
+@T
+ADD COLUMN IF NOT EXISTS quantity integer;
+=>
+ADD COLUMN IF NOT EXISTS quantity integer CHECK (quantity IS NOT NULL);
+@@
+%% rule A a price has to say how it stands with VAT
+@V
+  ADD CONSTRAINT "pricing_rules_vat_treatment_check"
+    CHECK (coalesce("vat_treatment", 'standard') IN ('standard', 
+=>
+  ADD CONSTRAINT "pricing_rules_vat_treatment_check"
+    CHECK (coalesce("vat_treatment", 'standard') IN (
+@@
+%% line A a line of a quote has to say how it stands with VAT
+@V
+  ADD CONSTRAINT "quote_line_items_vat_treatment_check"
+    CHECK (coalesce("vat_treatment", 'standard') IN ('standard', 
+=>
+  ADD CONSTRAINT "quote_line_items_vat_treatment_check"
+    CHECK (coalesce("vat_treatment", 'standard') IN (
+@@
+%% quote Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% said Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% erase Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% resta Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% restb Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% restc Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% restd Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% ruleb A a price has to say how it stands with VAT
+@V
+  ADD CONSTRAINT "pricing_rules_vat_treatment_check"
+    CHECK (coalesce("vat_treatment", 'standard') IN ('standard', 
+=>
+  ADD CONSTRAINT "pricing_rules_vat_treatment_check"
+    CHECK (coalesce("vat_treatment", 'standard') IN (
+@@
+%% restab Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% restbb Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% restcb Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@
+%% restdb Q a quote has to say how it stands with VAT
+@V
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added', 'not_registered')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+=>
+    CHECK (coalesce("vat_basis", 'not_registered') IN ('included', 'added')),
+  ADD CONSTRAINT "quotes_vat_amount_check"
+@@

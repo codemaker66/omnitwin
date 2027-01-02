@@ -1,0 +1,133 @@
+{
+ "pay": [
+  "api",
+  [
+   "src/__tests__/deposits-postgres.test.ts",
+   "src/__tests__/stripe-webhook-postgres.test.ts"
+  ]
+ ],
+ "sign": [
+  "api",
+  [
+   "src/__tests__/contract-signatures-postgres.test.ts"
+  ]
+ ],
+ "said": [
+  "api",
+  [
+   "src/__tests__/proposals-client-response-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts"
+  ]
+ ],
+ "tick": [
+  "api",
+  [
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ ],
+ "rule": [
+  "api",
+  [
+   "src/__tests__/pricing-rules-restore-postgres.test.ts",
+   "src/__tests__/pricing-public-read-postgres.test.ts"
+  ]
+ ],
+ "quote": [
+  "api",
+  [
+   "src/__tests__/quote-permissions-postgres.test.ts"
+  ]
+ ],
+ "line": [
+  "api",
+  [
+   "src/__tests__/pricing-desk-postgres.test.ts"
+  ]
+ ],
+ "erase": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts",
+   "src/__tests__/people-erasure-spine-links-postgres.test.ts"
+  ]
+ ],
+ "resta": [
+  "api",
+  [
+   "src/__tests__/proposal-archive-due-postgres.test.ts",
+   "src/__tests__/proposal-client-page-postgres.test.ts",
+   "src/__tests__/proposal-message-draft-anthropic-postgres.test.ts",
+   "src/__tests__/proposal-message-draft-postgres.test.ts",
+   "src/__tests__/proposal-send-records-postgres.test.ts",
+   "src/__tests__/proposal-templates-postgres.test.ts",
+   "src/__tests__/proposals-announcement-isolation-postgres.test.ts"
+  ]
+ ],
+ "restb": [
+  "api",
+  [
+   "src/__tests__/opportunities-postgres.test.ts",
+   "src/__tests__/one-event-pain-points-postgres.test.ts"
+  ]
+ ],
+ "restc": [
+  "api",
+  [
+   "src/__tests__/competitor-watch-postgres.test.ts",
+   "src/__tests__/crm-postgres.test.ts",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+   "src/__tests__/revenue-analytics-authority-postgres.test.ts",
+   "src/__tests__/route-atomicity-postgres.test.ts",
+   "src/__tests__/internal-demo-review-postgres.test.ts"
+  ]
+ ],
+ "restd": [
+  "api",
+  [
+   "src/__tests__/preview-sweep-kept-postgres.test.ts",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts",
+   "src/__tests__/proposal-sent-version-migration-postgres.test.ts",
+   "src/__tests__/pricing-windows-migration-postgres.test.ts",
+   "src/__tests__/enquiry-funnel-migration-postgres.test.ts"
+  ]
+ ],
+ "ruleb": [
+  "api",
+  [
+   "src/__tests__/pricing-rule-dates-postgres.test.ts"
+  ]
+ ],
+ "restab": [
+  "api",
+  [
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ]
+ ],
+ "restbb": [
+  "api",
+  [
+   "src/__tests__/event-spine-proposal-writers-postgres.test.ts",
+   "src/__tests__/event-spine-proposal-parity-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts",
+   "src/__tests__/event-spine-invariant-postgres.test.ts",
+   "src/__tests__/event-spine-reach-parity-postgres.test.ts"
+  ]
+ ],
+ "restcb": [
+  "api",
+  [
+   "src/__tests__/client-file-postgres.test.ts",
+   "src/__tests__/event-rules-check-postgres.test.ts"
+  ]
+ ],
+ "restdb": [
+  "api",
+  [
+   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/event-made-for-migration-postgres.test.ts",
+   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+   "src/__tests__/integration.test.ts"
+  ]
+ ]
+}
