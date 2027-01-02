@@ -72,7 +72,7 @@ export function InventoryDemandEvidence({ assessment, disabled, onSource, onReme
         <div><h4>{remedy.kind === "hire_request" ? "Hire request" : "Stock inspection"} · {remedy.assetName}</h4>
           <p>{remedy.quantity.toLocaleString("en-GB")} requested · {remedy.status}{remedy.check === "stale" ? " · Facts changed" : ""}</p></div>
         <button type="button" className="inventory-button" disabled={disabled} onClick={() => { onRequest(remedy.id); }}
-          aria-label={`Review internal request · ${remedy.assetName}`}>Review request</button>
+          aria-label={`Review request · ${remedy.assetName}, internal`}>Review request</button>
       </article>)}</div>}
   </>;
 }

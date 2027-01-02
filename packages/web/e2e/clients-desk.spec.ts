@@ -128,6 +128,8 @@ async function openDesk(page: Page, width = 1440, height = 900): Promise<Emulato
       void route.fulfill({ json: { data: AILSA } });
     } else if (path === `/venues/${VENUE_ID}` || path === "/venues") {
       void route.fulfill({ json: { data: path === "/venues" ? [VENUE] : VENUE } });
+    } else if (path === `/venues/${VENUE_ID}/notes`) {
+      void route.fulfill({ json: { data: { notes: [], older: null } } });
     } else if (path === "/notifications/unread-count") {
       void route.fulfill({ json: { data: { unread: 0 } } });
     } else if (path.startsWith("/notifications")) {
@@ -139,8 +141,12 @@ async function openDesk(page: Page, width = 1440, height = 900): Promise<Emulato
   return emulator;
 }
 
-function resultRow(page: Page, label: string) {
-  return page.locator(`[data-row-key][aria-label^="${label}"]`);
+/** A result, by the title it shows and what its name says after the shown
+ *  words: the kind of thing it is, then the event's date where it has one. */
+function resultRow(page: Page, title: string, after: string) {
+  return page.locator("[data-row-key]")
+    .filter({ has: page.locator(".enq-row__title").getByText(title, { exact: true }) })
+    .filter({ has: page.locator(".vv-sr-only").getByText(`, ${after}`) });
 }
 
 test.describe("Clients desk", () => {
@@ -152,9 +158,9 @@ test.describe("Clients desk", () => {
 
     // Before anything is typed: whose events come next, then who was last in touch.
     await expect(page.getByRole("heading", { level: 2, name: /^Coming up/u })).toBeVisible();
-    await expect(resultRow(page, "Kirsty Fraser, enquiry, Saturday 14 November 2026")).toBeVisible();
+    await expect(resultRow(page, "Kirsty Fraser", "enquiry, Saturday 14 November 2026")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: /^Recently in touch/u })).toBeVisible();
-    await expect(resultRow(page, "Iain Robertson, enquiry")).toBeVisible();
+    await expect(resultRow(page, "Iain Robertson", "enquiry")).toBeVisible();
 
     await page.locator("body").press("/");
     const search = page.getByRole("searchbox", { name: "Search clients" });
@@ -166,11 +172,11 @@ test.describe("Clients desk", () => {
     for (const group of ["People", "Organisations", "Deals", "Proposals"]) {
       await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${group}`, "u") })).toBeVisible();
     }
-    await expect(resultRow(page, "Wedding reception, 5 June, deal, Saturday 5 June 2027, Proposal sent")).toBeVisible();
-    await expect(resultRow(page, "Henderson wedding proposal, proposal, With the client")).toBeVisible();
+    await expect(resultRow(page, "Wedding reception, 5 June", "deal, Saturday 5 June 2027")).toBeVisible();
+    await expect(resultRow(page, "Henderson wedding proposal", "proposal")).toBeVisible();
 
     await search.press("ArrowDown");
-    await expect(resultRow(page, "Ailsa Henderson, client")).toBeFocused();
+    await expect(resultRow(page, "Ailsa Henderson", "client")).toBeFocused();
     await page.keyboard.press("Enter");
     const heading = page.getByRole("heading", { level: 2, name: "Ailsa Henderson" });
     await expect(heading).toBeFocused();
@@ -179,8 +185,9 @@ test.describe("Clients desk", () => {
     await expect(panel.getByRole("link", { name: "ailsa.henderson@example.test" })).toHaveAttribute("href", "mailto:ailsa.henderson@example.test");
     await expect(panel.getByRole("link", { name: "0141 555 0142" })).toHaveAttribute("href", "tel:01415550142");
     await expect(panel.locator(".cl-facts")).toContainText("None yet");
-    // Her history in the office's words: what is to come above what has been.
-    await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Still to come", "History"]);
+    // Her history in the office's words: what is to come above what was said and what has been.
+    await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Still to come", "Calls and notes", "History"]);
+    await expect(panel.getByRole("region", { name: "Calls and notes" })).toContainText("None yet.");
     await expect(panel.getByRole("link", { name: "Booking, Henderson wedding, 1st option, Grand Hall" })).toContainText("Sat 5 Jun 2027, 15:00–00:00");
     await expect(panel.getByRole("button", { name: "Deal, Wedding reception, 5 June, Proposal sent" })).toBeVisible();
 
@@ -188,7 +195,7 @@ test.describe("Clients desk", () => {
     // Forward opens it again.
     await page.goBack();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toHaveCount(0);
-    await expect(resultRow(page, "Ailsa Henderson, client")).toBeFocused();
+    await expect(resultRow(page, "Ailsa Henderson", "client")).toBeFocused();
     await page.goForward();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeVisible();
 
@@ -196,7 +203,7 @@ test.describe("Clients desk", () => {
     await page.reload();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeVisible();
     await expect(page.getByRole("searchbox", { name: "Search clients" })).toHaveValue("henderson");
-    await expect(resultRow(page, "Ailsa Henderson, client")).toHaveAttribute("aria-current", "true");
+    await expect(resultRow(page, "Ailsa Henderson", "client")).toHaveAttribute("aria-current", "true");
 
     // Back closes the client onto the same results.
     await page.goBack();
@@ -214,11 +221,11 @@ test.describe("Clients desk", () => {
     await page.goto("/dashboard?view=search");
     const search = page.getByRole("searchbox", { name: "Search clients" });
     await search.fill("Mcdonald");
-    await expect(resultRow(page, "Fiona MacDonald, client")).toBeVisible();
+    await expect(resultRow(page, "Fiona MacDonald", "client")).toBeVisible();
     expect(emulator.searches).toEqual(["Mcdonald"]);
 
     await search.fill("henderson");
-    await resultRow(page, "Ailsa Henderson, client").click();
+    await resultRow(page, "Ailsa Henderson", "client").click();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeFocused();
     const result = await collectAccessibilityAudit(page, {
       name: "clients desk with a client open", path: "/dashboard?view=search", problems, maxFocusSteps: 16,
@@ -229,14 +236,14 @@ test.describe("Clients desk", () => {
   test("on a phone the client replaces the list, Back to clients returns to it, and nothing scrolls sideways", async ({ page }) => {
     await openDesk(page, 390, 844);
     await page.goto("/dashboard?view=search&q=henderson");
-    await resultRow(page, "Ailsa Henderson, client").click();
+    await resultRow(page, "Ailsa Henderson", "client").click();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeFocused();
     await expect(page.getByRole("searchbox", { name: "Search clients" })).toHaveCount(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
     await page.getByRole("button", { name: "Back to clients" }).click();
-    await expect(resultRow(page, "Ailsa Henderson, client")).toBeFocused();
+    await expect(resultRow(page, "Ailsa Henderson", "client")).toBeFocused();
     await expect(page).not.toHaveURL(/client=/u);
   });
 });

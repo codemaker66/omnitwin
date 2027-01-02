@@ -7,6 +7,7 @@ import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useToastStore } from "../../../../stores/toast-store.js";
 import { forgetAllDeskWords, forgetDeskWords, unsavedWordsNamed } from "../../desk-words.js";
 import { RotaView } from "../RotaView.js";
+import { namesMissingTheirWords } from "../../../../test/control-names.js";
 import {
   CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, SHORT_REST, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, record, rotaWeek, shift,
 } from "./rota-fixtures.js";
@@ -295,7 +296,7 @@ describe("RotaView", () => {
     expect(tabs).toHaveLength(7);
     expect(screen.getByRole("heading", { name: "Monday 5 October", level: 2 })).toBeDefined();
 
-    const saturday = screen.getByRole("tab", { name: "Saturday 10 October, 2 shifts" });
+    const saturday = screen.getByRole("tab", { name: "Sat 10 October 2026, 2 shifts" });
     fireEvent.click(saturday);
     expect(screen.getByRole("heading", { name: "Saturday 10 October", level: 2 })).toBeDefined();
     expect(saturday.getAttribute("aria-selected")).toBe("true");
@@ -303,7 +304,7 @@ describe("RotaView", () => {
 
     fireEvent.keyDown(saturday, { key: "ArrowRight" });
     expect(screen.getByRole("heading", { name: "Sunday 11 October", level: 2 })).toBeDefined();
-    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Sunday 11 October, 0 shifts" }));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Sun 11 October 2026, 0 shifts" }));
   });
 
   it("opens today's day on a phone when the displayed week contains today", async () => {
@@ -311,7 +312,7 @@ describe("RotaView", () => {
     media.phone = true;
     renderView();
     expect(await screen.findByRole("heading", { name: "Wednesday 7 October", level: 2 })).toBeDefined();
-    expect(screen.getByRole("tab", { name: "Wednesday 7 October, 0 shifts" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Wed 7 October 2026, 0 shifts" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("puts a saved staff record on the week at once, so the same change is never offered twice", async () => {
@@ -747,7 +748,7 @@ describe("RotaView says what became of a save, where it belongs", () => {
     media.phone = true;
     media.turnTaking = true;
     renderView();
-    fireEvent.click(await screen.findByRole("tab", { name: "Saturday 10 October, 2 shifts" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Sat 10 October 2026, 2 shifts" }));
     await openShift(MORAG_SHIFT);
     type("Nut allergy at table 4");
     mocks.update.mockRejectedValue(NO_ANSWER);
@@ -763,7 +764,7 @@ describe("RotaView says what became of a save, where it belongs", () => {
     media.phone = true;
     media.turnTaking = true;
     renderView();
-    fireEvent.click(await screen.findByRole("tab", { name: "Saturday 10 October, 2 shifts" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Sat 10 October 2026, 2 shifts" }));
     const trigger = screen.getByRole("button", { name: MORAG_SHIFT });
     // A browser gives no focus to what is hidden; the test page does, so it is watched for.
     const focus = vi.spyOn(trigger, "focus").mockImplementation(() => { expect(trigger.closest("[hidden]")).toBeNull(); });
@@ -1427,5 +1428,16 @@ describe("RotaView says what became of publishing", () => {
     await waitFor(() => { expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(); });
     expect(why.isConnected).toBe(true);
     expect(screen.queryByText(NOT_LANDED)).toBeNull();
+  });
+});
+
+describe("the Rota names its day tabs by the words they show", () => {
+  it("calls each day tab by its day and date, then the whole day and its shifts", async () => {
+    media.phone = true;
+    media.turnTaking = true;
+    renderView();
+    await screen.findByRole("heading", { name: "Rota", level: 1 });
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
+    expect(namesMissingTheirWords(screen.getByRole("tablist", { name: "Days of the week" }))).toEqual([]);
   });
 });

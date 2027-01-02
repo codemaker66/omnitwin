@@ -85,7 +85,7 @@ describe("InventoryDemand", () => {
     mocks.remedy.mockResolvedValue(request);
     mocks.approve.mockResolvedValue({ remedy: { ...request, status: "approved", approvedBy: actorId, approvedAt: "2026-09-05T11:00:00.000Z" }, replayed: false });
     render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Review internal request · Chiavari chair" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review request · Chiavari chair, internal" }));
     const approve = await screen.findByRole("button", { name: "Approve internal request" });
     expect(screen.queryByText(/Facts changed. Prepare a fresh request/u)).toBeNull();
     fireEvent.click(approve);
@@ -96,7 +96,7 @@ describe("InventoryDemand", () => {
     mocks.assess.mockResolvedValueOnce({ ...demandAssessment, remedies: [demandRemedy] }).mockRejectedValueOnce(new Error("Refresh offline"));
     mocks.remedy.mockResolvedValue(demandRemedy);
     render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
-    const opener = await screen.findByRole("button", { name: "Review internal request · Chiavari chair" });
+    const opener = await screen.findByRole("button", { name: "Review request · Chiavari chair, internal" });
     fireEvent.click(opener);
     fireEvent.click(await screen.findByRole("button", { name: "Approve internal request" }));
     expect(await screen.findByText("Internal request approved")).toBeTruthy();
@@ -237,7 +237,7 @@ describe("InventoryDemand", () => {
     mocks.assess.mockResolvedValue({ ...demandAssessment, remedies: [otherPrepared] });
     mocks.remedy.mockResolvedValue(otherPrepared);
     render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Review internal request · Chiavari chair" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review request · Chiavari chair, internal" }));
     fireEvent.click(await screen.findByRole("button", { name: "Approve internal request" }));
     await screen.findByText("Internal request approved");
     expect(mocks.prepare).not.toHaveBeenCalled();
@@ -256,7 +256,7 @@ describe("InventoryDemand", () => {
     mocks.assess.mockResolvedValue({ ...demandAssessment, remedies: [demandRemedy] });
     mocks.remedy.mockResolvedValue({ ...demandRemedy, check: "stale" });
     render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Review internal request · Chiavari chair" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review request · Chiavari chair, internal" }));
     expect(await screen.findByText("Facts changed. Prepare a fresh request before approval.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve internal request" })).toBeNull();
     expect(mocks.approve).not.toHaveBeenCalled();

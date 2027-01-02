@@ -7,6 +7,7 @@ import { noticesBelongTo, useToastStore } from "../../../../stores/toast-store.j
 import { forgetAllDeskWords, unsavedWordsNamed } from "../../desk-words.js";
 import { PricingDesk } from "../PricingDesk.js";
 import { ART_CLUB, capture, competitor, watch } from "./competitor-watch-fixtures.js";
+import { rowTitled } from "../../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // What is typed on the Pricing desk stays the person's until it is saved or
@@ -100,13 +101,13 @@ afterEach(() => {
 });
 
 const noAnswer = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
-const press = (name: string | RegExp): void => { fireEvent.click(screen.getByRole("button", { name })); };
+const press = (name: string | RegExp | ReturnType<typeof rowTitled>): void => { fireEvent.click(screen.getByRole("button", { name })); };
 /** On the sheet; the overview beside it, at rest, offers the same. */
 const add = (what: "Add a rate" | "Add a venue"): void => { fireEvent.click(screen.getAllByRole("button", { name: what })[0] as HTMLElement); };
 const type = (label: string, value: string): void => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); };
 const field = (label: string): string => screen.getByLabelText<HTMLInputElement>(label).value;
 const charge = (way: DeskRule["type"]): void => { fireEvent.change(screen.getByLabelText("Charged"), { target: { value: way } }); };
-const row = (name: string): RegExp => new RegExp(`^${name}, £`, "u");
+const row = rowTitled;
 
 async function openDesk(): Promise<ReturnType<typeof render>> {
   const shown = render(<PricingDesk />);
@@ -224,7 +225,7 @@ describe("a rate not saved yet", () => {
   async function openDeskWithBands(): Promise<void> {
     mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule({ type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] }), morning] }));
     render(<PricingDesk />);
-    await screen.findByRole("button", { name: /^Evening hire, Tiered by guest numbers/u });
+    await screen.findByRole("button", { name: /^Evening hire .*Tiered by guest numbers/u });
     press("Evening hire");
   }
 
@@ -279,8 +280,8 @@ describe("a rate not saved yet", () => {
     type("Price, £", "950");
     press("Save change");
     // Its answer comes once the suggestion for the other rate is open, and has the list read again.
-    fireEvent.click(screen.getByRole("button", { name: "Suggestions, 1" }));
-    press(/^Sat 12 Jun 2027, Evening hire/u);
+    fireEvent.click(screen.getByRole("button", { name: "1 Suggestions" }));
+    press(/^Evening hire .*, Sat 12 Jun 2027$/u);
     fireEvent.click(await screen.findByRole("button", { name: "Use £3,150…" }));
     await screen.findByRole("form", { name: "Evening hire" });
     expect(field("Price, £")).toBe("3150");
@@ -491,8 +492,8 @@ describe("a rate being saved", () => {
     }] } satisfies PricingAdvice);
     const openSuggestion = async (): Promise<ReturnType<typeof render>> => {
       const shown = await openDesk();
-      fireEvent.click(await screen.findByRole("button", { name: "Suggestions, 1" }));
-      press(/^Sat 12 Jun 2027, Evening hire/u);
+      fireEvent.click(await screen.findByRole("button", { name: "1 Suggestions" }));
+      press(/^Evening hire .*, Sat 12 Jun 2027$/u);
       fireEvent.click(await screen.findByRole("button", { name: /Add a rate for this date/u }));
       await screen.findByRole("form", { name: "Add a rate" });
       return shown;
@@ -598,6 +599,58 @@ describe("a rate a colleague has changed since the list was read", () => {
       [VENUE, EVENING, { amount: 2950, seen: { type: "flat_rate", amount: 2800 } }],
       [VENUE, EVENING, { amount: 2950, seen: { type: "flat_rate", amount: 2875 } }],
     ]);
+  });
+
+  it("says nothing of a version beside, to somebody who has left the desk", async () => {
+    const shown = await openDesk();
+    const save = later<DeskRule>();
+    mocks.updatePricingRule.mockReturnValueOnce(save.answer);
+    await change("Evening hire");
+    type("Price, £", "2950");
+    await saveChange();
+    shown.unmount();
+    await save.fail(new ApiError(409, REFUSED, "PRICING_RULE_CHANGED_SINCE_SEEN",
+      { fields: ["amount"], rule: rule({ amount: "2875.00", updatedAt: new Date(Date.now() - 60_000).toISOString() }) }));
+    expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/^“Evening hire”: This rate was changed elsewhere [^,]+(, [^,]+)?, so nothing was saved\. What you typed is kept on the Pricing desk\.$/u);
+  });
+
+  it("is not blamed on a colleague when it is this person's own save, whose answer was lost", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    expect(await said()).toMatch(/^No answer came, so nobody can tell yet whether this was saved\./u);
+    // It had been stored. A better price, pressed before the list has come back:
+    type("Price, £", "2975");
+    changedMeanwhile(["amount"], { amount: "2950.00" });
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2975.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    expect(mocks.updatePricingRule.mock.calls.map((call) => call[2] as unknown)).toEqual([
+      { amount: 2950, seen: { type: "flat_rate", amount: 2800 } },
+      { amount: 2975, seen: { type: "flat_rate", amount: 2800 } },
+      { amount: 2975, seen: { type: "flat_rate", amount: 2950 } },
+    ]);
+  });
+
+  it.each([
+    { theirs: "another price", fields: ["amount"], now: { amount: "2875.00" } },
+    { theirs: "a name beside this person's own price", fields: ["name", "amount"], now: { name: "Evening hire, dinners", amount: "2950.00" } },
+  ])("still is a colleague's when the answer was lost and what stands there now is $theirs", async ({ fields, now }) => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    await said();
+    type("Name, as the price list shows it", "Evening");
+    type("Price, £", "2975");
+    changedMeanwhile(fields, now);
+    await saveChange();
+    await waitFor(() => { expect(screen.getByRole("alert").textContent).toMatch(new RegExp(START, "u")); });
+    expect(field("Price, £")).toBe("2975");
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(2);
   });
 
   it("says how it is now charged, since nothing in the form marks what only the colleague changed", async () => {
@@ -866,18 +919,18 @@ describe("a rate whose desk was left before its answer, and come back to", () =>
 describe("the competitor watch's words", () => {
   async function openWatch(): Promise<ReturnType<typeof render>> {
     const shown = render(<PricingDesk />);
-    fireEvent.click(await screen.findByRole("button", { name: "Competitors, 2" }));
-    await screen.findByRole("button", { name: /^Glasgow Art Club\./u });
+    fireEvent.click(await screen.findByRole("button", { name: "2 Competitors" }));
+    await screen.findByRole("button", { name: rowTitled("Glasgow Art Club") });
     return shown;
   }
   const WHY = "Why it is in the set";
 
   it("keep a change to one venue while another is looked at, with a colleague's change beside it later", async () => {
     const shown = await openWatch();
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Change");
     type(WHY, "Dinners of 60, in the gallery.");
-    press(/^voco Grand Central\./u);
+    press(rowTitled("voco Grand Central"));
     expect(unsavedWordsNamed("u1")).toEqual(["a venue in the competitor set"]);
     press("Glasgow Art Club");
     expect(field(WHY)).toBe("Dinners of 60, in the gallery.");
@@ -902,10 +955,10 @@ describe("the competitor watch's words", () => {
     const shown = await openWatch();
     add("Add a venue");
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "The Corinthian" } });
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Change");
     type(WHY, "Dinners of 60.");
-    press(/^voco Grand Central\./u);
+    press(rowTitled("voco Grand Central"));
     expect(screen.getByRole("button", { name: "A venue to add, The Corinthian" })).toBeTruthy();
     shown.unmount();
 
@@ -921,13 +974,13 @@ describe("the competitor watch's words", () => {
     mocks.uploadFile.mockResolvedValue({ fileId: "file-1" });
     mocks.recordCapture.mockResolvedValue({ id: "c1", watch: watch({ competitors: [competitor(), ART] }) });
     await openWatch();
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Record a figure");
     type("The page's address", "https://www.glasgowartclub.co.uk/hire");
     type("Package, as they name it", "Dinner in the gallery");
     type("Price, £", "75");
     fireEvent.change(screen.getByLabelText("A screenshot or the brochure (optional)"), { target: { files: [shot] } });
-    press(/^voco Grand Central\./u);
+    press(rowTitled("voco Grand Central"));
 
     press("Dinner in the gallery at Glasgow Art Club");
     expect(field("Price, £")).toBe("75");
@@ -968,12 +1021,12 @@ describe("the competitor watch's words", () => {
 
     const changing = later<unknown>();
     mocks.changeCompetitor.mockReturnValue(changing.answer);
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Change");
     type(WHY, "Dinners of 60, in the gallery.");
     press("Save the change");
     shown = await comeBack(shown);
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Change");
     expect(saving()).toBe(true);
     await changing.fail(refused);
@@ -983,7 +1036,7 @@ describe("the competitor watch's words", () => {
 
     const recording = later<unknown>();
     mocks.recordCapture.mockReturnValue(recording.answer);
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Record a figure");
     type("The page's address", "https://www.glasgowartclub.co.uk/hire");
     type("Package, as they name it", "Dinner in the gallery");
@@ -993,7 +1046,7 @@ describe("the competitor watch's words", () => {
     press("Save the figure");
     await waitFor(() => { expect(mocks.recordCapture).toHaveBeenCalledTimes(1); });
     await comeBack(shown);
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Record a figure");
     expect(saving()).toBe(true);
     await recording.fail(refused);
@@ -1011,18 +1064,18 @@ describe("the competitor watch's words", () => {
       open: () => { add("Add a venue"); },
       fill: () => { fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "The Corinthian" } }); type(WHY, "Weddings of 150."); },
       save: "Add to the set", set: [competitor(), ART, CORINTHIAN], answer: { id: CORINTHIAN.id }, said: "Added The Corinthian to the set.", opens: "Competitor: The Corinthian",
-      shows: () => screen.findByRole("button", { name: /^The Corinthian\./u }),
+      shows: () => screen.findByRole("button", { name: rowTitled("The Corinthian") }),
     },
     {
       form: "a venue changed", sent: mocks.changeCompetitor, about: "Glasgow Art Club",
-      open: () => { press(/^Glasgow Art Club\./u); press("Change"); },
+      open: () => { press(rowTitled("Glasgow Art Club")); press("Change"); },
       fill: () => { type(WHY, "Dinners of 60, in the gallery."); },
       save: "Save the change", set: [competitor(), dinners], answer: { checkReset: false }, said: "Saved Glasgow Art Club.", opens: "Competitor: Glasgow Art Club",
       shows: null,
     },
     {
       form: "a figure recorded", sent: mocks.recordCapture, about: "Dinner in the gallery at Glasgow Art Club",
-      open: () => { press(/^Glasgow Art Club\./u); press("Record a figure"); },
+      open: () => { press(rowTitled("Glasgow Art Club")); press("Record a figure"); },
       fill: () => {
         type("The page's address", "https://www.glasgowartclub.co.uk/hire");
         type("Package, as they name it", "Dinner in the gallery");
@@ -1077,7 +1130,7 @@ describe("the competitor watch's words", () => {
 
   it("let a figure go by the press that says so", async () => {
     await openWatch();
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Record a figure");
     type("Package, as they name it", "Dinner in the gallery");
     press("Discard this figure");
@@ -1089,10 +1142,10 @@ describe("the competitor watch's words", () => {
 
   it("take a kept screenshot out by a press, and put the keyboard on the way to choose another", async () => {
     await openWatch();
-    press(/^Glasgow Art Club\./u);
+    press(rowTitled("Glasgow Art Club"));
     press("Record a figure");
     fireEvent.change(screen.getByLabelText("A screenshot or the brochure (optional)"), { target: { files: [new File(["png"], "wrong.png", { type: "image/png" })] } });
-    press(/^voco Grand Central\./u);
+    press(rowTitled("voco Grand Central"));
     press("A figure for Glasgow Art Club");
     press("Take out wrong.png");
     expect(screen.queryByText("wrong.png")).toBeNull();

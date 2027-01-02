@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
+import {
+  DecideGangwaysSchema, GANGWAY_REFUSALS, SCOTTISH_GANGWAY_GUIDANCE, VALID_CONFIGURATION_REVIEW_TRANSITIONS, gangwaysHold, gangwaysHoldWords,
+  type ConfigurationReviewStatus, type GangwayPlace, type ReviewGangways,
+} from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import { contrastBetween } from "./support/readability.js";
 
@@ -10,7 +13,9 @@ import { contrastBetween } from "./support/readability.js";
 // review's gates are the transitions `@omnitwin/types` allows from where it
 // stands (a staff reviewer holds every venue and submitter edge), a move the
 // machine forbids is refused with the API's 409, and every move is written to
-// the review's timeline. Nothing about a transition is mocked per test.
+// the review's timeline. Nothing about a transition is mocked per test. The
+// same holds for a layout's tight gangways: a press writes a decision, and an
+// approval is refused while one of them stands.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -39,6 +44,8 @@ interface EmulatedReview {
 interface ReviewEmulator {
   readonly reviews: Map<string, EmulatedReview>;
   readonly moves: { readonly id: string; readonly to: string; readonly body: unknown }[];
+  /** The tight gangways of the layouts that have any. */
+  readonly gangways: Map<string, GangwayPlace[]>;
 }
 
 const PENDING = new Set<ConfigurationReviewStatus>(["submitted", "under_review", "changes_requested"]);
@@ -96,6 +103,17 @@ function snapshot(id: string, name: string) {
   };
 }
 
+/** A place `widthM` wide against a wall of the 21 m by 10.5 m room, with the floor of the gangway that it narrows. */
+function tight(id: string, gangway: string, widthM: number, [x1, z1, x2, z2]: readonly [number, number, number, number]): GangwayPlace {
+  return { id, gangway, widthM, guidance: SCOTTISH_GANGWAY_GUIDANCE, sides: [gangway, "Round table 1's chairs"], decision: null,
+    location: { kind: "polygon", points: [{ x: x1, z: z1 }, { x: x2, z: z1 }, { x: x2, z: z2 }, { x: x1, z: z2 }] } };
+}
+
+function gangwaysOfReview(emulator: ReviewEmulator, id: string, item: EmulatedReview): ReviewGangways {
+  const deciding = item.entry.reviewStatus === "submitted" || item.entry.reviewStatus === "under_review";
+  return { snapshotId: snapshot(id, item.entry.name).id, version: 1, measured: true, mayDecide: deciding, withVenue: false, places: emulator.gangways.get(id) ?? [] };
+}
+
 async function openDesk(page: Page, viewers: readonly string[] = []): Promise<ReviewEmulator> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(NOW);
@@ -114,6 +132,7 @@ async function openDesk(page: Page, viewers: readonly string[] = []): Promise<Re
       [BALL_ID, review(BALL_ID, "Hogmanay ball", "under_review", "2026-10-01T10:00:00.000Z", "2026-12-31T19:00:00.000Z")],
     ]),
     moves: [],
+    gangways: new Map(),
   };
 
   await page.route(`${API}/**`, (route) => {
@@ -138,6 +157,16 @@ async function openDesk(page: Page, viewers: readonly string[] = []): Promise<Re
         } } });
       } else if (rest === "snapshot/latest") {
         void route.fulfill({ json: { data: snapshot(id, item.entry.name) } });
+      } else if (rest === "review/gangways") {
+        if (request.method() === "POST") {
+          const press = DecideGangwaysSchema.parse(request.postDataJSON());
+          const key = request.headers()["idempotency-key"] ?? "";
+          emulator.gangways.set(id, (emulator.gangways.get(id) ?? []).map((place, index) => (press.places.some((one) => one.id === place.id)
+            ? { ...place, decision: { id: `${key.slice(0, -2)}${String(10 + index)}`, decision: press.decision, note: press.note ?? null, by: "Catherine Tait",
+                mine: true, at: NOW.toISOString(), version: 1, widthM: place.widthM, press: key } }
+            : place)));
+        }
+        void route.fulfill({ status: request.method() === "POST" ? 201 : 200, json: { data: gangwaysOfReview(emulator, id, item) } });
       } else if (rest === "review/viewers/heartbeat") {
         void route.fulfill({ json: { data: { ok: true } } });
       } else if (rest === "review/viewers") {
@@ -154,6 +183,12 @@ async function openDesk(page: Page, viewers: readonly string[] = []): Promise<Re
         const from = item.entry.reviewStatus;
         if (!VALID_CONFIGURATION_REVIEW_TRANSITIONS[from].includes(to)) {
           void route.fulfill({ status: 409, json: { error: `Cannot move from ${from} to ${to}`, code: "INVALID_TRANSITION" } });
+          return;
+        }
+        const hold = gangwaysHold(emulator.gangways.get(id) ?? []);
+        if (to === "approved" && hold !== null) {
+          void route.fulfill({ status: 409, json: { error: `The layout was not approved. ${gangwaysHoldWords(hold)}`,
+            code: GANGWAY_REFUSALS.undecided, details: gangwaysOfReview(emulator, id, item) } });
           return;
         }
         const body: unknown = request.postDataJSON();
@@ -182,8 +217,9 @@ async function openDesk(page: Page, viewers: readonly string[] = []): Promise<Re
   return emulator;
 }
 
+/** A review's row, by the title it shows; its name is what the row shows. */
 function queueRow(page: Page, name: string) {
-  return page.locator(`button[data-review-id][aria-label^="${name},"]`);
+  return page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title").getByText(name, { exact: true }) });
 }
 
 /**
@@ -211,8 +247,8 @@ test.describe("Layout reviews desk", () => {
 
     await arriveAtDesk(page, "/dashboard?view=reviews");
     await expect(page.getByRole("main")).toHaveAccessibleName("Pending reviews");
-    await expect(page.getByRole("button", { name: "To start, 2" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "In review, 1" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "2 To start" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "1 In review" })).toBeVisible();
     const wedding = queueRow(page, "Anderson wedding reception");
     await expect(wedding).toHaveAttribute("tabindex", "0");
     await wedding.focus();
@@ -254,7 +290,7 @@ test.describe("Layout reviews desk", () => {
     await page.keyboard.type("Keep the 1.2 m route clear beside the main doors.");
     await page.keyboard.press("Control+Enter");
     await expect(page.getByText("Back with Fiona Grant for changes. It returns to To start when it is submitted again.")).toBeVisible();
-    await expect(queueRow(page, "Merchants' dinner")).toHaveAttribute("aria-label", /With planner/u);
+    await expect(queueRow(page, "Merchants' dinner")).toHaveAccessibleName(/With planner/u);
 
     // The third, already in review: j carries on down the queue from here.
     await page.keyboard.press("j");
@@ -280,6 +316,66 @@ test.describe("Layout reviews desk", () => {
     // Every decision was made here: no tab or window opened.
     expect(pagesOpened).toEqual([]);
     expect(context.pages()).toHaveLength(1);
+  });
+
+  test("a layout is approved once its tight gangways are accepted, by the keyboard alone and on a phone", async ({ page }) => {
+    const emulator = await openDesk(page);
+    emulator.gangways.set(BALL_ID, [
+      tight("gangway:zMin:table-1+wall:zMin", "the window wall", 0.66, [2, 0, 4, 1.1]),
+      tight("gangway:zMin:table-2+wall:zMin", "the window wall", 0.72, [7, 0, 9, 1.1]),
+      tight("gangway:xMax:table-3+wall:xMax", "the door wall", 0.9, [19.9, 4, 21, 6]),
+    ]);
+    await arriveAtDesk(page, `/dashboard?view=reviews&review=${BALL_ID}`);
+    const windows = page.locator('[data-gangway="zMin"]'), doors = page.locator('[data-gangway="xMax"]');
+    await expect(page.getByText("It can be approved once every tight gangway is accepted. 2 gangways still need a decision.")).toBeVisible();
+    await expect(page.getByRole("img", { name: /with 2 tight gangways marked$/u })).toBeVisible();
+
+    // The approval leads to what it waits for, and one press accepts both places on that wall.
+    await page.getByRole("button", { name: "Approve…" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(windows).toBeFocused();
+    await expect(windows).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Accept it: the window wall" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(windows).toContainText("Accepted by you, 13:00.");
+    await expect(windows).toBeFocused();
+
+    // The other one is refused, in words that stand ready where the layout is sent back.
+    await page.getByRole("button", { name: "Refuse it: the door wall" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Why it is refused")).toBeFocused();
+    await page.keyboard.type("The trolley does not pass there.");
+    await page.keyboard.press("Control+Enter");
+    await expect(doors).toContainText("Refused by you, 13:00.");
+    await page.getByRole("button", { name: "Ask for changes…" }).click();
+    await expect(page.getByLabel("What needs to change")).toHaveValue("2, between the door wall and Round table 1's chairs (0.90 m): The trolley does not pass there.");
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    // On a phone: every press is a finger's height, the marks on the plan are the message's and can be read, and nothing runs off the side.
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Within half a second of a change, a press on what has come there is taken for the second tap of the one before.
+    const pastASecondTap = (): Promise<void> => page.waitForTimeout(600);
+    await pastASecondTap();
+    await doors.getByRole("button", { name: "Change it: the door wall" }).click();
+    await expect(page.getByRole("button", { name: "Keep it as it is" })).toBeVisible();
+    for (const press of await doors.getByRole("button").all()) expect((await press.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(page.locator(".rev-plan__plate text")).toHaveText(["1a", "1b", "2"]);
+    const numberOnPlan = await page.locator(".rev-plan__gangway text").first().evaluate((mark) => {
+      const scale = mark instanceof SVGTextElement ? mark.getScreenCTM()?.a ?? 0 : 0;
+      return Number.parseFloat(getComputedStyle(mark).fontSize) * scale;
+    });
+    expect(numberOnPlan).toBeGreaterThanOrEqual(12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await pastASecondTap();
+    await page.getByRole("button", { name: "Accept it: the door wall" }).click();
+    await expect(page.getByText("Every one is accepted.")).toBeVisible();
+    await page.getByRole("button", { name: "Back to the next step" }).click();
+    await expect(page.getByRole("button", { name: "Approve…" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Approve and email" }).click();
+    await expect(page.getByText("Approved. The planner and your hallkeepers are being emailed.")).toBeVisible();
+    expect(emulator.moves.map(({ to }) => to)).toEqual(["approved"]);
   });
 
   test("the open review survives a reload through its address, and a colleague looking at it reads at 4.5:1 or better", async ({ page }) => {

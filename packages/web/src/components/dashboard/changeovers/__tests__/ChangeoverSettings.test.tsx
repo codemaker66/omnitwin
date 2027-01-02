@@ -86,7 +86,7 @@ describe("ChangeoverSettings", () => {
   it("says who sets the times, not \"Try again\", when the API refuses the change (dash-ops-2)", async () => {
     mocks.update.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     render(<ChangeoverSettings venueId={VENUE} canEdit />);
-    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 h 30 for All rooms, any event" }));
     expect(await screen.findByText("The venue's administrators, managers and office staff set changeover times. Nothing has changed.")).toBeDefined();
     expect(screen.queryByText(/Try again/u)).toBeNull();
   });
@@ -107,7 +107,7 @@ describe("ChangeoverSettings", () => {
     mocks.update.mockResolvedValue({ ...ALL, confirmedAt: "2026-09-26T20:00:00.000Z", updatedByName: "Elaine MacGregor",
       updatedAt: "2026-09-26T20:00:00.000Z" });
     render(<ChangeoverSettings venueId={VENUE} canEdit />);
-    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 h 30 for All rooms, any event" }));
     await waitFor(() => { expect(mocks.update).toHaveBeenCalledWith(VENUE, ALL, 90); });
     expect(await within(row("All rooms", "Any event")).findByText("Set by Elaine MacGregor, 26 Sep 2026")).toBeDefined();
   });
@@ -220,7 +220,7 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
   const LOST = new Error("Failed to fetch");
   const LATER = "2026-09-26T20:00:00.000Z";
   const keepAll = async (): Promise<void> => {
-    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 h 30 for All rooms, any event" }));
   };
   const removeWedding = async (): Promise<void> => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove the time for Grand Hall, wedding" }));
@@ -348,7 +348,7 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
     let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
     mocks.update.mockImplementation(() => new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));
     render(<ChangeoverSettings venueId={VENUE} canEdit />);
-    const keep = await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" });
+    const keep = await screen.findByRole("button", { name: "Keep 1 h 30 for All rooms, any event" });
     keep.focus();
     fireEvent.click(keep);
     const change = screen.getByRole<HTMLButtonElement>("button", { name: "Change the time for All rooms, any event" });
@@ -360,10 +360,10 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
 
     fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
     const typing = screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" });
-    fireEvent.click(screen.getByRole("button", { name: "Keep 2 hours for Grand Hall, any event" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep 2 h for Grand Hall, any event" }));
     typing.focus();
     await act(async () => { answer({ ...HALL_RULE, confirmedAt: LATER, updatedAt: LATER }); await Promise.resolve(); });
-    await waitFor(() => { expect(screen.queryByRole("button", { name: "Keep 2 hours for Grand Hall, any event" })).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Keep 2 h for Grand Hall, any event" })).toBeNull(); });
     expect(document.activeElement).toBe(typing);
   });
 
@@ -373,7 +373,7 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
     // In the very step that puts the times on the page, so before anything that waits for a quiet moment has run.
     const pressAtOnce = (): void => {
       if (mocks.update.mock.calls.length > 0) return;
-      screen.queryByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" })?.click();
+      screen.queryByRole("button", { name: "Keep 1 h 30 for All rooms, any event" })?.click();
     };
     render(<Profiler id="changeovers" onRender={pressAtOnce}><ChangeoverSettings venueId={VENUE} canEdit /></Profiler>);
     await waitFor(() => { expect(mocks.update).toHaveBeenCalledOnce(); });

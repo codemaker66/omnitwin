@@ -112,6 +112,7 @@ vi.mock("../../../lib/push-worker.js", async (importOriginal) => {
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 vi.mock("../../../api/client-home.js", () => ({ getClientHome: mocks.clientHome }));
+vi.mock("../../../api/event-invitations.js", () => ({ takeUpEventInvitations: () => Promise.resolve({ takenUp: 0, worksForAVenue: false }) }));
 vi.mock("../../../lib/requests-live.js", async () => {
   const actual = await vi.importActual<typeof import("../../../lib/requests-live.js")>("../../../lib/requests-live.js");
   return { listensForFloorRequests: actual.listensForFloorRequests, subscribeRequestsLive: () => () => undefined };
@@ -199,7 +200,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
       <h1>Inventory</h1>
     </DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
+    fireEvent.click(screen.getByRole("button", { name: /^IL Ida Larkspur /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
     await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/"); });
@@ -216,7 +217,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
       <h1>Inventory</h1>
     </DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
+    fireEvent.click(screen.getByRole("button", { name: /^IL Ida Larkspur /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     const working = await screen.findByRole("button", { name: "Signing out…" });
     // Said to be busy, and still in reach of the keyboard that pressed it.
@@ -451,7 +452,7 @@ describe("a sign-out the provider did not finish", () => {
     await screen.findByText("Trades Hall");
     const note = await screen.findByRole("textbox", { name: "Note" });
     fireEvent.change(note, { target: { value: "Two trestles are out for repair" } });
-    fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
+    fireEvent.click(screen.getByRole("button", { name: /^IL Ida Larkspur /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await waitFor(() => { expect(useToastStore.getState().toasts).toHaveLength(1); });
     expect(useToastStore.getState().toasts[0]).toMatchObject({ message: SIGN_OUT_UNFINISHED, type: "error", stays: true, person: admin.id });
@@ -734,7 +735,7 @@ describe("every way out takes the person's unsettled starts of event layouts off
       render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
         <h1>Inventory</h1>
       </DashboardLayout></MemoryRouter>);
-      fireEvent.click(await screen.findByRole("button", { name: "Account: Ida Larkspur" }));
+      fireEvent.click(await screen.findByRole("button", { name: /^IL Ida Larkspur /u }));
       fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     }],
     ["a refusal's Use another account", async () => {

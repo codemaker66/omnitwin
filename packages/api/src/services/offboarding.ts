@@ -32,11 +32,11 @@ export interface ReleasedWork {
  * Every layout and enquiry the row owns stops being its: at every venue for
  * the deletion, whose account is gone; with `atVenue`, at that venue only, for
  * a removal from its team, so the person keeps, as a customer, what they own
- * at any other venue (their own plans there and the events those admit them
- * to). Owning a layout linked to an event is what admits a customer to that event
- * (clientHoldsEventLink), so a layout made by a member of staff would
- * otherwise admit the person, as a customer, to the event's schedule, client
- * threads, room's day, window proposals and requests. Owned by nobody, a
+ * at any other venue. A layout made by a member of staff is the house's work
+ * and shows another person's event; left with its maker, it would stay open
+ * to somebody who no longer works there. (What a customer sees of the event
+ * itself hangs on no layout: services/event-participation.ts, whose
+ * endWithAccount ends that beside this.) Owned by nobody, a
  * layout is its venue's: every owner check (canAccessResource,
  * canJoinLayoutLive, the event link) passes only the venue's floor, and the
  * claim and guest paths read only public previews, which no owned layout is.

@@ -43,6 +43,8 @@ vi.mock("../../diary/hooks/useDiaryLive.js", () => ({
 }));
 // The page wears the app shell: its sign-in and notification edges are quiet.
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
 vi.mock("../../../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
@@ -50,6 +52,7 @@ vi.mock("../../../api/notifications.js", () => ({
   acknowledgeEventPlanChange: () => Promise.reject(new Error("not in this test")),
 }));
 // Nothing changed, nobody is due, nothing to check and nobody on setup.
+vi.mock("../../../api/event-day-ops.js", () => ({ getOpenUrgentIssues: () => Promise.resolve([]) }));
 vi.mock("../../../api/plan-changes.js", () => ({ getAwaitingAcknowledgement: () => Promise.resolve([]) }));
 vi.mock("../../../api/supplier-arrivals.js", () => ({
   listSupplierArrivals: () => Promise.resolve([]),
@@ -66,6 +69,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (venueId: string, start: string | null) => Promise.resolve({
     venueId, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
@@ -327,6 +332,51 @@ describe("the requests that could not be read", () => {
     expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
+  it("asks for them again on a press, shows it while it runs, and asks once however often it is pressed", async () => {
+    let answered = (): void => undefined;
+    const retry = vi.fn<SlotRequestsApi["retry"]>(() => new Promise<void>((resolve) => { answered = resolve; }));
+    const { draw } = renderWithRequests(requestsLane([], { status: "error", asReadAtMs: null, retry }));
+    await screen.findByText("Chamber dinner");
+    const again = screen.getByRole("button", { name: "Try again to read the requests" });
+    expect(again.closest(".dayboard-notice")?.textContent).toContain(UNREAD);
+    expect(again.getAttribute("aria-busy")).toBe("false");
+    expect(retry).not.toHaveBeenCalled();
+    again.focus();
+    fireEvent.click(again);
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    expect(again.querySelector("[data-activity-indicator]")).not.toBeNull();
+
+    // They could not be read this time either: it is said still, and can be asked again.
+    act(() => { answered(); });
+    await waitFor(() => { expect(again.getAttribute("aria-busy")).toBe("false"); });
+    expect(screen.getByText(`${UNREAD} Tried again at 14:00.`)).toBeTruthy();
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(2);
+
+    // They have been read: nobody waits, and the keyboard keeps a place on the day.
+    draw(requestsLane([], { retry }));
+    expect(screen.queryByText(/^The requests could not be read/u)).toBeNull();
+    expect(within(rail()).getByText("Nobody is waiting.")).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement?.className).toMatch(/dayboard-(summary|title)/u); });
+  });
+
+  it("can be asked again when a press has had no answer for 25 seconds", async () => {
+    const retry = vi.fn<SlotRequestsApi["retry"]>(() => new Promise<void>(() => undefined));
+    renderWithRequests(requestsLane([], { status: "error", asReadAtMs: null, retry }));
+    await screen.findByText("Chamber dinner");
+    const again = screen.getByRole("button", { name: "Try again to read the requests" });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.now() });
+    fireEvent.click(again);
+    await act(async () => { await vi.advanceTimersByTimeAsync(24_000); });
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(again.getAttribute("aria-busy")).toBe("false");
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
+
   it("says from when an old list is", async () => {
     const asReadAtMs = Date.now() - 12 * 60_000;
     const at = formatWallTime(asReadAtMs, "Europe/London");
@@ -432,7 +482,8 @@ describe("the requests that could not be read", () => {
 
   it("says that it is loading them", async () => {
     renderWithRequests(requestsLane([], { status: "loading" }));
-    await screen.findByText("Chamber dinner");
+    // The rooms wait two seconds for them, and no longer.
+    await screen.findByText("Chamber dinner", undefined, { timeout: 5_000 });
     expect(within(rail()).getByText("Loading requests…").closest("[role=status]")).not.toBeNull();
     expect(screen.queryByText("Nobody is waiting.")).toBeNull();
     expect(screen.queryByText(/^The requests /u)).toBeNull();
@@ -531,7 +582,7 @@ describe("every request on the board opens", () => {
     expect(openedRequest(LOOSE_NAME)).toBeNull();
 
     // While it is being taken the line says so, and its words open nothing.
-    draw(requestsLane([loose, TABLES()], { busyId: loose.id }));
+    draw(requestsLane([loose, TABLES()], { busyIds: new Set([loose.id]) }));
     expect(screen.getByText("Taking it…")).toBeTruthy();
     expect(nextWords().tagName).toBe("SPAN");
     // One with a slot on the board stays as it was: Take it is the one action.
@@ -583,7 +634,7 @@ describe("every request on the board opens", () => {
     fireEvent.click(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
     expect(openedRequest(LOOSE_NAME)).toBeNull();
     fireEvent.click(line(mine));
-    expect(within(openedRequest(LOOSE_NAME) ?? document.body).getByRole("button", { name: "Finish" })).toBeTruthy();
+    expect(within(openedRequest(LOOSE_NAME) ?? document.body).getByRole("button", { name: "Done" })).toBeTruthy();
 
     draw(requestsLane([TABLES()]));
     expect(openedRequest(LOOSE_NAME)).toBeNull();
@@ -630,21 +681,134 @@ describe("every request on the board opens", () => {
     expect(listed()).toEqual([id(4)]);
   });
 
-  it("tells what became of a step on a request with no room on the board", async () => {
-    const dismissNotice = vi.fn<SlotRequestsApi["dismissNotice"]>();
+  describe("what could not be sent", () => {
     const refused = { id: "step-1", bookingId: null, requestId: LOOSE().id, message: "Your “I’ll do it” on Chairs × 10 was not sent. Graham has this." };
-    // The dinner's own is said on the dinner, where its slot shows it.
-    const dinners = { id: "step-2", bookingId: DINNER, requestId: TABLES().id, message: "Your “Seen” on Tables × 2 was not sent." };
-    // Another day's booking has no slot here to say it either.
+    // The dinner's own, whose request has left the board with its card.
+    const dinners = {
+      id: "step-2", bookingId: DINNER, requestId: venueRequest().id, onlyCopy: true as const,
+      message: "Chairs × 10 is no longer on the board, so what you had written was not sent. What you wrote: “They are on”",
+    };
+    // Another day's booking has no slot here to say it.
     const tomorrows = { id: "step-3", bookingId: TOMORROWS, requestId: LOOSE().id, message: "Your “Seen” on Glasses × 40 was not sent." };
-    renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows], dismissNotice }));
+    const openTheDinner = (): void => {
+      fireEvent.click(screen.getByRole("button", { name: /^Chamber dinner,/u }));
+      expect(dinnerSlot()).toBeTruthy();
+    };
+
+    it("is told in the list, a booking's own for as long as its slot is not open", async () => {
+      const dismissNotice = vi.fn<SlotRequestsApi["dismissNotice"]>();
+      renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows], dismissNotice }));
+      await screen.findByText("Chamber dinner");
+      for (const { message } of [refused, dinners, tomorrows]) expect(within(rail()).getByText(message)).toBeTruthy();
+      // The open slot says its own.
+      openTheDinner();
+      expect(within(rail()).queryByText(dinners.message)).toBeNull();
+      expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
+      fireEvent.click(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
+      expect(within(rail()).getByText(dinners.message)).toBeTruthy();
+
+      const notice = within(rail()).getByText(refused.message).closest<HTMLElement>("[role=status]");
+      fireEvent.click(within(notice ?? document.body).getByRole("button", { name: "OK" }));
+      expect(dismissNotice).toHaveBeenCalledTimes(1);
+      expect(dismissNotice).toHaveBeenCalledWith("step-1");
+    });
+
+    it("is told above the rooms on a wide desk while an open slot stands in the list's place", async () => {
+      const wide = wideDesk();
+      try {
+        const dismissNotice = vi.fn<SlotRequestsApi["dismissNotice"]>();
+        renderWithRequests(requestsLane([TABLES()], { notices: [dinners, tomorrows], dismissNotice }));
+        await screen.findByText("Chamber dinner");
+        expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
+        openTheDinner();
+        expect(screen.queryByRole("complementary", { name: "Unclaimed requests" })).toBeNull();
+        expect(screen.queryByText(dinners.message)).toBeNull();
+        const notice = screen.getByText(tomorrows.message).closest<HTMLElement>(".dayboard-notice");
+        expect(notice?.getAttribute("role")).toBe("status");
+        press(within(notice ?? document.body).getByRole("button", { name: "OK" }));
+        expect(dismissNotice).toHaveBeenCalledWith("step-3");
+        // The keyboard is somewhere that stays once the notice has gone.
+        expect(document.activeElement).not.toBe(document.body);
+        expect(notice?.contains(document.activeElement)).toBe(false);
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("is told once on the card of a request that is open in the list, and in the list again when it closes", async () => {
+      renderWithRequests(requestsLane([TABLES(), LOOSE()], { notices: [refused] }));
+      await screen.findByText("Chamber dinner");
+      expect(within(rail()).getByText(refused.message)).toBeTruthy();
+      fireEvent.click(line(LOOSE()));
+      expect(screen.getAllByText(refused.message)).toHaveLength(1);
+      expect(within(openedRequest(LOOSE_NAME) ?? document.createElement("div")).getByText(refused.message)).toBeTruthy();
+      fireEvent.click(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
+      expect(within(rail()).getByText(refused.message)).toBeTruthy();
+    });
+
+    it("is not told on the wall, where anybody may read it", async () => {
+      renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows] }), WALL);
+      await screen.findByText("Chamber dinner");
+      for (const { message } of [refused, dinners, tomorrows]) expect(screen.queryByText(message)).toBeNull();
+    });
+  });
+
+  describe("what a client wrote that nobody has opened", () => {
+    const WROTE = (overrides: Partial<VenueRequest> = {}): VenueRequest => venueRequest({
+      state: "resolved", outcome: "done", ownerUserId: "00000000-0000-4000-8000-0000000000aa", ownerName: "Callum", createdAt: ago(200), resolvedAt: ago(60),
+      clientWrote: { messageId: "00000000-0000-4000-8000-0000000000e1", by: "Morag", words: "Two are broken.", count: 1, at: ago(5) },
+      ...overrides,
+    });
+    const WORDS = "Chairs × 10 · Grand Hall · Morag wrote after this was finished, 5\u00a0min ago: “Two are broken.”";
+
+    it("stands at the top with its request, is not there to be taken, and opens where it is answered", async () => {
+      renderWithRequests(requestsLane([WROTE()]));
+      await screen.findByText("Chamber dinner");
+      expect(document.querySelector(".dayboard-next-label")?.textContent).toBe("A client wrote");
+      expect(nextWords().textContent).toBe(WORDS);
+      expect(screen.queryByRole("button", { name: "Take it" })).toBeNull();
+      expect(within(rail()).getByText("1 waiting")).toBeTruthy();
+      expect(within(rail()).getByText("It is the one named at the top.")).toBeTruthy();
+      fireEvent.click(nextWords());
+      expect(dinnerSlot()).toBeTruthy();
+    });
+
+    it("is listed in its turn beside the requests nobody has", async () => {
+      renderWithRequests(requestsLane([WROTE(), TABLES()]));
+      await screen.findByText("Chamber dinner");
+      expect(within(rail()).getByText("2 waiting")).toBeTruthy();
+      expect(line(WROTE()).textContent).toBe(WORDS);
+    });
+
+    it("quotes nobody on the wall, where anybody may read it", async () => {
+      renderWithRequests(requestsLane([WROTE()]), WALL);
+      await screen.findByText("Chamber dinner");
+      expect(nextWords().textContent).toBe("Chairs × 10 · Grand Hall · a client wrote after this was finished, 5\u00a0min ago");
+      expect(document.body.textContent).not.toMatch(/Morag|Two are broken/u);
+    });
+  });
+
+  it("the line at the top stays in view until the card of the request it names is open, and again once that has closed", async () => {
+    renderWithRequests(requestsLane([TABLES(), LOOSE()]));
     await screen.findByText("Chamber dinner");
-    const notice = within(rail()).getByText(refused.message).closest<HTMLElement>("[role=status]");
-    expect(within(rail()).queryByText(dinners.message)).toBeNull();
-    expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
-    fireEvent.click(within(notice ?? document.body).getByRole("button", { name: "OK" }));
-    expect(dismissNotice).toHaveBeenCalledTimes(1);
-    expect(dismissNotice).toHaveBeenCalledWith("step-1");
+    const strip = (): string | null => document.querySelector(".dayboard-next")?.getAttribute("data-opened") ?? null;
+    expect(strip()).toBeNull();
+    // Another request's card leaves it where it is: it says something else.
+    fireEvent.click(line(LOOSE()));
+    expect(openedRequest(LOOSE_NAME)).not.toBeNull();
+    expect(strip()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Chamber dinner,/u }));
+    expect(dinnerSlot()).toBeTruthy();
+    expect(strip()).toBe("true");
+    fireEvent.click(within(dinnerSlot()).getByRole("button", { name: /^Close/u }));
+    expect(strip()).toBeNull();
+    cleanup();
+    // One with no booking opens in the list, and is as much in view there.
+    renderWithRequests(requestsLane([LOOSE()]));
+    await screen.findByText("Chamber dinner");
+    fireEvent.click(nextWords());
+    expect(openedRequest(LOOSE_NAME)).not.toBeNull();
+    expect(strip()).toBe("true");
   });
 
   it("opens nothing on the wall", async () => {
@@ -751,6 +915,22 @@ describe("the keyboard's place on a narrower screen", () => {
   });
 });
 
+describe("the keyboard's place when what became of an answer is put away", () => {
+  const said = { id: "step-1", bookingId: DINNER, requestId: LOOSE().id, message: "Your “Done” on Chairs × 10 was not sent. Graham has this now." };
+
+  it("is the list's heading on a narrow screen too, with another booking open or none", async () => {
+    for (const open of [false, true]) {
+      const { draw } = renderWithRequests(requestsLane([TABLES()], { notices: [{ ...said, bookingId: open ? TOMORROWS : DINNER }] }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,/u }));
+      if (!open) fireEvent.click(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
+      press(within(rail()).getByRole("button", { name: "OK" }));
+      draw(requestsLane([TABLES()], { notices: [] }));
+      expect(document.activeElement).toBe(railHeading());
+      cleanup();
+    }
+  });
+});
+
 describe("the keyboard's place on a wide desk", () => {
   let wide: { readonly mockRestore: () => void };
   beforeEach(() => { wide = wideDesk(); });
@@ -820,7 +1000,7 @@ describe("the keyboard's place on a wide desk", () => {
 
     // Settled while the keyboard is on its card, it has no line to go back to.
     press(line(mine));
-    goTo(within(rail()).getByRole("button", { name: "Finish" }));
+    goTo(within(rail()).getByRole("button", { name: "Done" }));
     draw(requestsLane([TABLES()]));
     expect(document.activeElement).toBe(railHeading());
   });
