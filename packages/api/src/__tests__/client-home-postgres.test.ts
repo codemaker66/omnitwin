@@ -14,37 +14,30 @@ import {
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
+import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
 import { clientHomeRoutes } from "../routes/client-home.js";
 import { clientEventScheduleRoutes } from "../routes/client-event-schedule.js";
 import { configurationRoutes } from "../routes/configurations.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // Everyone lands on their own work (fix-first 12), on isolated PostgreSQL.
 //
-// A client or planner signs in to GET /client-home: the events they hold a
-// live link to and the plans they saved. The planner here was invited AT the
+// A client or planner signs in to GET /client-home: the events they are let
+// in to and the plans they saved. The planner here was invited AT the
 // venue (venueId set), which is the case that must not leak: the venue's
 // other customers' events and plans stay out of the home, and out of every
 // other door a planner can knock on (the event page, a plan by id, the plan
 // list, the plan summaries).
 //
-// Opt-in, isolated PostgreSQL only. Never consults DATABASE_URL or .env.
+// Part of the event-access gate (scripts/run-event-access-postgres-tests.ts):
+// isolated PostgreSQL only. Never consults DATABASE_URL or .env.
 // Tables are created in a schema of their own from the real Drizzle schema,
 // so no migration, shared table or production data is touched.
 // ---------------------------------------------------------------------------
 
-const testUrl = process.env["VENVIEWER_ROUTE_TEST_DATABASE_URL"];
-if (testUrl !== undefined) {
-  const parsed = new URL(testUrl);
-  // CI's route database, or this suite's private local cluster.
-  const allowedPort = parsed.port === "55476" || parsed.port === "55418";
-  if (!["postgres:", "postgresql:"].includes(parsed.protocol)
-    || parsed.hostname !== "127.0.0.1" || !allowedPort
-    || parsed.pathname !== "/venviewer_route_atomicity_test"
-    || parsed.search !== "" || parsed.hash !== "") {
-    throw new Error("Client home tests require their explicit isolated loopback database");
-  }
-}
+const testUrl = process.env["VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"];
+if (testUrl !== undefined) requireEventAccessTestDatabaseUrl(testUrl);
 
 const VENUE = randomUUID();
 const OTHER_VENUE = randomUUID();
@@ -87,6 +80,10 @@ describe.skipIf(testUrl === undefined)("the client's own home on isolated Postgr
   const tables: PgTable[] = [
     schema.users, schema.venues, schema.spaces, schema.configurations, schema.placedObjects,
     schema.events, schema.eventConfigurationLinks, schema.layoutVariants, schema.eventPhases, schema.bookings,
+    // An event's page reads who asked for a booking, so that it never shows a caller's number as the booking's name.
+    schema.enquiries,
+    // Who is let in to an event: the one rule of the home and of the event's page.
+    schema.eventParticipants,
   ];
 
   beforeAll(async () => {
@@ -179,6 +176,9 @@ describe.skipIf(testUrl === undefined)("the client's own home on isolated Postgr
       { eventId: EVENT_CLIENT, configurationId: PLAN_CLIENT, linkType: "source_configuration" },
       { eventId: EVENT_CLIENT, configurationId: PLAN_STAFF_ON_CLIENT_EVENT, linkType: "source_configuration" },
     ]);
+    for (const eventId of [EVENT_PLANNER, EVENT_PLANNER_LATER, EVENT_REVOKED, EVENT_DELETED]) await letInTo(db, eventId, PLANNER.id);
+    await takenOff(db, EVENT_REVOKED, PLANNER.id);
+    await letInTo(db, EVENT_CLIENT, CLIENT.id);
   });
 
   async function home(user: JwtUser): Promise<ClientHome> {
@@ -257,11 +257,35 @@ describe.skipIf(testUrl === undefined)("the client's own home on isolated Postgr
     }
   });
 
-  it("takes an event off the home once the venue revokes the plan that linked it", async () => {
+  it("keeps an event on the home when its plan goes, with no plan counted, and takes it off with the person", async () => {
     await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, PLAN_LINKED));
-    const data = await home(PLANNER);
-    expect(data.events.map((event) => event.id)).toEqual([EVENT_PLANNER_LATER]);
-    expect(data.plans.some((plan) => plan.id === PLAN_LINKED)).toBe(false);
+    const without = await home(PLANNER);
+    expect(without.events.map((event) => [event.id, event.layoutCount])).toEqual([[EVENT_PLANNER, 0], [EVENT_PLANNER_LATER, 1]]);
+    expect(without.plans.some((plan) => plan.id === PLAN_LINKED)).toBe(false);
+
+    await takenOff(db, EVENT_PLANNER_LATER, PLANNER.id);
+    const after = await home(PLANNER);
+    expect(after.events.map((event) => event.id)).toEqual([EVENT_PLANNER]);
+    // The plan is still theirs, and stands alone: the event it serves is not theirs to see.
+    expect(after.plans.find((plan) => plan.id === PLAN_VARIANT)?.eventId).toBeNull();
+    expect(JSON.stringify(after)).not.toContain("Spring dinner");
+  });
+
+  it("shows an event to somebody let in who has saved no plan at all", async () => {
+    await letInTo(db, EVENT_PLANNER, NEWCOMER.id);
+    const data = await home(NEWCOMER);
+    expect(data.events.map((event) => [event.id, event.layoutCount])).toEqual([[EVENT_PLANNER, 0]]);
+    expect(data.plans).toEqual([]);
+  });
+
+  it("tells a client nothing of an event that their own plan serves and nobody let them in to", async () => {
+    await takenOff(db, EVENT_CLIENT, CLIENT.id);
+    const response = await server.inject({ method: "GET", url: "/client-home", headers: headers(CLIENT) });
+    const data = ClientHomeSchema.parse(response.json<{ data: unknown }>().data);
+    expect(data.events).toEqual([]);
+    expect(data.plans.map((plan) => [plan.id, plan.eventId])).toEqual([[PLAN_CLIENT, null]]);
+    expect(response.body).not.toContain(EVENT_CLIENT);
+    expect(response.body).not.toContain(`${SECRET} wedding`);
   });
 
   // An event that ended (cancelled, or lost when every option went) will not

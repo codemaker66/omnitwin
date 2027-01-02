@@ -5,6 +5,7 @@ import {
 } from "@omnitwin/types";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "../services/people-erasure-documents.js";
 import { deepWithoutNames, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { QUOTE_VAT_ADDED, QUOTE_VAT_INCLUDED } from "./helpers/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // A document an erasure has reworded can still be read by the page that reads
@@ -140,5 +141,15 @@ describe("a proposal version an erasure has reworded", () => {
       quote: { ...PROPOSAL.quote, lineItems: [{ description: "Dinner for Erased", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 }] },
       facts: { ...PROPOSAL.facts, occasion: cut(200) },
     });
+  });
+
+  it("keeps every figure of its VAT", () => {
+    for (const quote of [QUOTE_VAT_INCLUDED, QUOTE_VAT_ADDED]) {
+      const [room, ...others] = quote.lineItems;
+      if (room === undefined) throw new Error("the quote has no lines");
+      const named = ProposalVersionPayloadSchema.parse({ ...PROPOSAL, quote: { ...quote, lineItems: [{ ...room, description: `Room for ${NAME}` }, ...others] } });
+      const after = readableProposalVersion(named, deepWithoutNames(named, names));
+      expect(ProposalVersionPayloadSchema.parse(after).quote).toEqual({ ...quote, lineItems: [{ ...room, description: "Room for Erased" }, ...others] });
+    }
   });
 });

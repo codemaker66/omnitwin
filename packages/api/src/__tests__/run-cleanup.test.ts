@@ -63,8 +63,8 @@ const { PeopleRetentionError, peopleRetentionStartsOn } = await import("../servi
 /** The people pass's result, as eraseLapsedPeople returns it. */
 function peopleResult(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    dryRun: false, off: false, people: 1, keptForBooking: 2, inTouch: 0, enquiries: 3, failed: 0, failedStates: [],
-    deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [], ...overrides,
+    dryRun: false, off: false, people: 1, keptForBooking: 2, inTouch: 0, enquiries: 3, eventPages: 8, failed: 0, failedStates: [],
+    looked: 6, deferred: { people: 0, enquiries: 0, eventPages: 0 }, outOfTime: false, kept: [], ...overrides,
   };
 }
 
@@ -79,9 +79,9 @@ beforeEach(() => {
   vi.stubEnv("PEOPLE_RETENTION_STARTS_ON", "");
   vi.clearAllMocks();
   previewMock.mockResolvedValue(2);
-  orphanMock.mockResolvedValue({ deleted: 1, kept: 2 });
+  orphanMock.mockResolvedValue({ deleted: 5, ofEnquiries: 3, enquiryFilesWaiting: 37, kept: 2 });
   lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, allergyFailures: [],
-    pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 0, failedStates: [] } });
+    pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, changedLines: 0, failed: 0, failedStates: [] } });
   rememberedMock.mockResolvedValue({ dryRun: false, removed: 3 });
   peopleMock.mockResolvedValue(peopleResult());
   engagementMock.mockResolvedValue(4);
@@ -102,7 +102,9 @@ describe("runScheduledCleanup", () => {
 
     expect(result).toEqual({
       deletedConfigs: 2,
-      deletedFiles: 1,
+      deletedFiles: 5,
+      deletedEnquiryFiles: 3,
+      waitingEnquiryFiles: 37,
       keptOrphanedFiles: 2,
       lapsedNoteLayouts: 4,
       lapsedNoteSheets: 5,
@@ -112,6 +114,7 @@ describe("runScheduledCleanup", () => {
       peopleErased: 1,
       peopleKeptForBooking: 2,
       enquiriesErased: 3,
+      eventPagesRemoved: 8,
       peopleDeferred: 0,
       peopleStepsFailed: 0,
       supplierContactsCleared: 7,
@@ -134,11 +137,11 @@ describe("runScheduledCleanup", () => {
     expect(order(peopleMock)).toBeLessThan(order(engagementMock));
     expect(lines).toEqual([
       "[cleanup] Deleted 2 stale preview configuration(s)",
-      "[cleanup] Deleted 1 orphaned file(s) and their stored objects; kept 2 whose object could not be deleted",
+      "[cleanup] Deleted 5 orphaned file(s) and their stored objects, 3 of them sent for an enquiry that is gone (37 more of those wait for the next runs); kept 2 whose object could not be deleted",
       "[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 6 logged change(s)",
       "[cleanup] Removed the notes on single pieces from 2 layout(s) past their retention",
       "[cleanup] Removed 3 remembered allergy note(s) unused for the agreed period",
-      "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; left 0 for the next night",
+      "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; deleted 8 invitation(s) to an event's page 24 months after the event; left 0 for the next night",
       "[cleanup] Cleared the contact and note from 7 supplier arrival(s) past their retention",
       "[cleanup] Removed 4 engagement event(s) past their retention period",
       "[cleanup] Removed 6 web vital sample(s) past their retention period",
@@ -231,20 +234,41 @@ describe("runScheduledCleanup", () => {
   });
 
   it("fails the job, after every pass, when people steps failed, logging counts and SQLSTATEs only", async () => {
-    peopleMock.mockResolvedValue(peopleResult({ failed: 2, failedStates: ["40P01", "40P01"], deferred: { people: 3, enquiries: 1 } }));
+    peopleMock.mockResolvedValue(peopleResult({ failed: 2, failedStates: ["40P01", "40P01"], deferred: { people: 3, enquiries: 1, eventPages: 2 } }));
     const lines: string[] = [];
 
     await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("2 people step(s) failed");
     expect(engagementMock).toHaveBeenCalledTimes(1);
     expect(lines).toContain(
-      "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; left 4 for the next night",
+      "[cleanup] Erased 1 person(s) and 3 enquiry(ies) 24 months after the last contact; kept 2 person(s) for a booking; deleted 8 invitation(s) to an event's page 24 months after the event; left 6 for the next night",
     );
-    expect(lines).toContain("[cleanup] 2 person or enquiry step(s) failed (SQLSTATE 40P01); the next night tries them again");
+    expect(lines).toContain("[cleanup] 2 person, enquiry or event page step(s) failed (SQLSTATE 40P01); the next night tries them again");
+  });
+
+  it("fails the job, after every pass, when the 24-month pass ran out of time before its first step", async () => {
+    peopleMock.mockResolvedValue(peopleResult({ people: 0, keptForBooking: 0, enquiries: 0, looked: 0, outOfTime: true, deferred: { people: 3, enquiries: 1, eventPages: 2 } }));
+    const lines: string[] = [];
+
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("The 24-month people pass ran out of time before its first step");
+    for (const later of [supplierMock, engagementMock, vitalsMock]) expect(later).toHaveBeenCalledTimes(1);
+    expect(lines).toContain("[cleanup] The 24-month people pass ran out of time before its first step: 6 due, and none looked at");
+  });
+
+  it("ends well when the 24-month pass did part of its work in its time, and says what it left", async () => {
+    // One look is work done, whether or not it removed anybody: the next night goes on from there.
+    peopleMock.mockResolvedValue(peopleResult({ people: 0, keptForBooking: 0, enquiries: 0, eventPages: 0, inTouch: 1, looked: 1, outOfTime: true, deferred: { people: 3, enquiries: 1, eventPages: 2 } }));
+    const lines: string[] = [];
+
+    await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).resolves.toMatchObject({ peopleErased: 0, peopleDeferred: 6 });
+    expect(lines).toContain(
+      "[cleanup] Erased 0 person(s) and 0 enquiry(ies) 24 months after the last contact; kept 0 person(s) for a booking; deleted 0 invitation(s) to an event's page 24 months after the event; left 6 for the next night (its time ran out)",
+    );
+    expect(lines.join("\n")).not.toContain("before its first step");
   });
 
   it("fails the job, after every pass, when a layout's piece notes could not be removed, logging counts and SQLSTATEs only", async () => {
     lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, allergyFailures: [],
-      pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 3, failedStates: ["57014", "40P01", "57014"] } });
+      pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, changedLines: 0, failed: 3, failedStates: ["57014", "40P01", "57014"] } });
     const lines: string[] = [];
 
     await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("3 piece-note layout(s) failed");
@@ -260,7 +284,7 @@ describe("runScheduledCleanup", () => {
         { copy: "sheets", layouts: 2, failedStates: ["55P03", "40P01"] },
         { copy: "actionLog", layouts: null, failedStates: ["57014"] },
       ],
-      pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 0, failedStates: [] } });
+      pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, changedLines: 0, failed: 0, failedStates: [] } });
     const lines: string[] = [];
 
     await expect(runScheduledCleanup(db, objects, (line) => { lines.push(line); })).rejects.toThrow("3 allergy note cop(ies) kept their note");
@@ -344,13 +368,13 @@ describe("the 24-month pass's switch (Blake, 18 Nov 2026: off until a first day 
   });
 
   it("says the pass is off and counts nothing as erased or failed while it is", async () => {
-    peopleMock.mockResolvedValue(peopleResult({ off: true, people: 0, keptForBooking: 0, enquiries: 0 }));
+    peopleMock.mockResolvedValue(peopleResult({ off: true, people: 0, keptForBooking: 0, enquiries: 0, eventPages: 0 }));
     const lines: string[] = [];
     const result = await runScheduledCleanup(db, objects, (line) => { lines.push(line); });
     expect(lines).toContain(
       "[cleanup] The 24-month people pass is off (PEOPLE_RETENTION_STARTS_ON is unset); nothing was looked at or erased");
     expect(lines.some((line) => line.includes("24 months after the last contact"))).toBe(false);
-    expect(result).toMatchObject({ peopleErased: 0, peopleKeptForBooking: 0, enquiriesErased: 0, peopleDeferred: 0, peopleStepsFailed: 0 });
+    expect(result).toMatchObject({ peopleErased: 0, peopleKeptForBooking: 0, enquiriesErased: 0, eventPagesRemoved: 0, peopleDeferred: 0, peopleStepsFailed: 0 });
   });
 });
 

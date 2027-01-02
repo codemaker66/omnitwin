@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { guestFigures, largestGuests, type GuestsOnSheet } from "./sheet-guests.js";
 
 // ---------------------------------------------------------------------------
 // Martyn's Law readiness — the Terrorism (Protection of Premises) Act 2025
@@ -179,15 +180,19 @@ export interface ProtectedPremisesSummary {
   /** One line per procedure, s.5(3) order. */
   readonly procedures: readonly ProtectedPremisesLine[];
   readonly arrangements: readonly ProtectedPremisesLine[];
-  /** The entered guest count, shown beside the Act's thresholds as information. */
+  /** The largest guest count on the sheet, and whose it is, shown beside the Act's thresholds as information. */
   readonly guestLine: string;
   /** Plain context: what decides the tier, who decides it, when duties start. */
   readonly context: readonly string[];
 }
 
 export interface ProtectedPremisesSummaryOptions {
-  /** configurations.guest_count. 0 is the column default and reads as not set. */
-  readonly guestCount: number;
+  /**
+   * The event's numbers and the layout's own (configurations.guest_count, whose
+   * default 0 reads as not set). These lines are about the people in the
+   * building, so they give the largest of them and say whose it is.
+   */
+  readonly guests: Pick<GuestsOnSheet, "numbers" | "layout">;
   /** The venue's IANA zone; the briefing time prints on the venue's clock. */
   readonly timeZone: string;
 }
@@ -217,10 +222,27 @@ function line(key: string, label: string, value: string | null, unset: string, n
   };
 }
 
+/** Whose the largest number is, said after it. */
+const LARGEST_IS = {
+  set_for: "what the room is set for",
+  expected: "how many are expected",
+  layout: "what the layout was drawn for",
+} as const;
+
+function guestLineOf(guests: ProtectedPremisesSummaryOptions["guests"]): string {
+  const largest = largestGuests(guests);
+  if (largest === null) return "No guest count on this sheet.";
+  return guests.numbers === undefined
+    // A server from before the event's numbers were served: nobody is told whose the count is.
+    ? `Guest count entered for this event: ${guestFigures(largest.count)}.`
+    // Of this sheet, never of the event: what a client guarantees is not sent with it, and other rooms have layouts of their own.
+    : `Largest guest count on this sheet: ${guestFigures(largest.count)}, ${LARGEST_IS[largest.source]}.`;
+}
+
 /**
  * Everything the sheet says about Martyn's Law, from the operator's record
- * (null or absent when they entered nothing) and the event's entered guest
- * count. Pure: renderers draw it, tests hand in cases.
+ * (null or absent when they entered nothing) and the guest counts on the
+ * sheet. Pure: renderers draw it, tests hand in cases.
  */
 export function buildProtectedPremisesSummary(
   record: ProtectedPremises | null | undefined,
@@ -233,7 +255,6 @@ export function buildProtectedPremisesSummary(
   const lead = leadName !== null && leadRole !== null ? `${leadName} · ${leadRole}` : leadName ?? leadRole;
   const briefingAt = r.briefingAt === undefined ? null : formatBriefingTime(r.briefingAt, options.timeZone);
   const arranged = r.doorSupervision?.arranged;
-  const guests = Number.isInteger(options.guestCount) && options.guestCount > 0 ? options.guestCount : null;
   const { standardFrom, enhancedFrom } = MARTYNS_LAW_THRESHOLDS;
 
   return {
@@ -253,9 +274,7 @@ export function buildProtectedPremisesSummary(
       line("door-supervision", "Door supervision", arranged === undefined ? null : arranged ? "Arranged" : "Not arranged", NOT_SET, r.doorSupervision?.note),
       line("notes", "Notes", text(r.notes), NOT_SET),
     ],
-    guestLine: guests === null
-      ? "Guest count for this event: not set."
-      : `Guest count entered for this event: ${String(guests)}.`,
+    guestLine: guestLineOf(options.guests),
     context: [
       `The Act's tiers depend on how many people may reasonably be expected on the premises at the same time, not on one event's guest list: ${String(standardFrom)} to ${String(enhancedFrom - 1)} for the standard tier, ${String(enhancedFrom)} or more for the enhanced tier.`,
       `A public event with entry checks where ${String(enhancedFrom)} or more may be present can be a qualifying event.`,

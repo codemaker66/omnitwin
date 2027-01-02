@@ -13,11 +13,13 @@ import {
 import { saveMayHaveLanded } from "../lib/may-have-landed.js";
 import { newOperationId } from "../lib/operation-id.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
-import { ClientDeposit, type DepositReturn } from "../components/proposal/ClientDeposit.js";
+import type { DepositReturn } from "../components/proposal/ClientDeposit.js";
+import { ClientMoney } from "../components/proposal/ClientPayments.js";
 import { ClientContract } from "../components/proposal/ClientContract.js";
 import {
-  commentAuthor, conversation, documentMoney, documentTitle, venueLongDate,
+  commentAuthor, conversation, documentTitle, standingAcceptance, venueLongDate,
 } from "../components/proposal/proposal-document-format.js";
+import { comesToWords } from "../components/proposal/quote-vat.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { useLatestRequest } from "../hooks/use-latest-request.js";
 
@@ -53,8 +55,8 @@ type Outcome = "accepted" | "already_accepted" | "stands" | "changes_requested";
 
 const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = {
   accepted: "You accepted this version. The venue team has been told.",
-  already_accepted: "This version had already been accepted. Nothing more is needed.",
-  stands: "This version is accepted. Nothing more is needed.",
+  already_accepted: "This version had already been accepted. There is no need to accept it again.",
+  stands: "This version is accepted. There is no need to accept it again.",
   changes_requested: "Your changes went to the venue team. This version is on hold until they send the next one.",
 };
 
@@ -283,11 +285,12 @@ export function ProposalPage(): ReactElement {
           ? <Conversation proposal={state.proposal} token={token} text={message} onText={writeMessage} onSettled={settleMessage} onPosted={read} />
           : null}
         decision={<Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />}
-        // Once accepted, what the venue asks for next: the contract to sign, and the deposit.
+        // Once accepted, what the venue asks for next: the contract to sign, and the deposit;
+        // then what the venue has on record as paid.
         settle={hasToken && state.proposal.status === "accepted" ? (
           <>
-            <ClientContract token={token} />
-            <ClientDeposit token={token} returned={depositReturn} />
+            <ClientContract token={token} acceptance={standingAcceptance(state.proposal)} />
+            <ClientMoney token={token} returned={depositReturn} acceptance={standingAcceptance(state.proposal)} />
           </>
         ) : null}
       />
@@ -394,7 +397,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
 
   // The older six-letter link has nowhere to keep a name.
   const asksName = token !== null;
-  const total = proposal.quote === null ? null : documentMoney(proposal.quote.totalMinor, proposal.quote.currency);
+  const total = proposal.quote === null ? null : comesToWords(proposal.quote);
 
   const answer = async (action: ProposalResponseAction): Promise<void> => {
     if (working !== null) return;
