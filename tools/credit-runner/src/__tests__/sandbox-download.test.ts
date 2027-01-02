@@ -1,14 +1,21 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DOWNLOAD_TIMEOUT_MS, sdkSandboxApi } from "../sandbox/api.js";
-import { OutputTimeoutError, OutputTooLargeError } from "../sandbox/outputs.js";
+import { OutputTimeoutError, OutputTooLargeError, writeCapped } from "../sandbox/outputs.js";
 
 // A download's limits hold whatever the body does: a body whose cancel never
 // settles must not keep a download, or its partial file, past the cap or the
 // deadline. No request leaves the machine: the fetch seam answers everything.
+
+// A spy, so a test can hand out a file whose writes take less than they are given; unless it does, this is the real call.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, open: vi.fn(actual.open) };
+});
+const realFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 
 // A synthetic key of the shape the client takes, built here so no key-shaped literal sits in the source.
 const KEY = ["sk", "ant", "api03", "d".repeat(32)].join("-");
@@ -97,6 +104,36 @@ describe("a download whose body's cancel never settles", () => {
     expect(outcome?.state).toBe("rejected");
     expect(outcome?.state === "rejected" ? outcome.error : null).toBeInstanceOf(OutputTimeoutError);
     expect(stream.cancels()).toBeGreaterThanOrEqual(1);
+    expect(await readdir(dir)).toEqual([]);
+  });
+});
+
+describe("a write that takes only part of what it is given, as on a disk that is nearly full", () => {
+  /** The next file opened takes at most `most` bytes a write. */
+  function nextFileTakes(most: number): void {
+    vi.mocked(open).mockImplementationOnce(async (...args) => {
+      const handle = await realFs.open(...args);
+      const write = handle.write.bind(handle);
+      return Object.assign(handle, { write: (data: Uint8Array, at = 0, length = data.byteLength - at) => write(data, at, Math.min(most, length)) });
+    });
+  }
+  const text = "From 0123456789 a patch\nand its last line\n";
+  async function* chunks(): AsyncGenerator<Uint8Array> {
+    await Promise.resolve();
+    yield Buffer.from(text.slice(0, 20));
+    yield Buffer.from(text.slice(20));
+  }
+
+  it("goes on until the whole file is there, and when nothing more is taken fails and leaves no part of it", async () => {
+    const dir = await tempDir();
+    const destination = path.join(dir, "diff.patch");
+    nextFileTakes(3);
+    expect(await writeCapped(chunks(), destination, 1024)).toBe(text.length);
+    expect(await readFile(destination, "utf8")).toBe(text);
+    await rm(destination);
+
+    nextFileTakes(0);
+    await expect(writeCapped(chunks(), destination, 1024)).rejects.toThrow(`the disk took only part of ${destination}; is it full?`);
     expect(await readdir(dir)).toEqual([]);
   });
 });

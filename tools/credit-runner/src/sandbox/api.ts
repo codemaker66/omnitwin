@@ -8,6 +8,7 @@ import type {
 } from "@anthropic-ai/sdk/resources/beta/sessions/events";
 import type { BetaManagedAgentsSession, SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
 import { isWorkspaceKey } from "../keys.js";
+import { withDeadline } from "./deadline.js";
 import { chunksOf, OutputTimeoutError, writeCapped } from "./outputs.js";
 
 /** One event, as the live stream or the history list returns it. */
@@ -82,30 +83,6 @@ export const CREATE_SESSION_TIMEOUT_MS = 60_000;
 export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * Runs `request` with an abort signal and fails it with `timedOut()` once `ms`
- * pass, response body included: the SDK's own timeout stops once the headers
- * arrive. The abort also ends a body still being read.
- */
-async function withDeadline<T>(ms: number, request: (signal: AbortSignal) => Promise<T>, timedOut: () => Error): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(timedOut());
-    }, ms);
-  });
-  const pending = request(controller.signal);
-  // Once the deadline has answered, the request's own late failure is not reported.
-  pending.catch(() => undefined);
-  try {
-    return await Promise.race([pending, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * Whether a failed create may still have made a session. Only an answer in
  * which the server refused (a 4xx other than 408: a 429, a credit or a
  * validation error) says nothing was created. Anything else may have reached
@@ -117,31 +94,38 @@ export function isAmbiguousFailure(error: unknown): boolean {
   return !refused;
 }
 
+/** Whether the platform answered that it has no such thing, which for an id this launcher recorded means a key of another workspace, or a deletion. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof Anthropic.NotFoundError;
+}
+
 /**
  * The Managed Agents calls the launcher makes, behind one seam so the session
  * loop can be tested without the network. sdkSandboxApi is the only
- * implementation that talks to Anthropic.
+ * implementation that talks to Anthropic. A call that takes a `signal` ends its
+ * request when that aborts; boundedApi (deadline.ts) passes one to each.
  */
 export interface SandboxApi {
   createEnvironment(params: EnvironmentCreateParams): Promise<EnvironmentRef>;
-  retrieveEnvironment(id: string): Promise<EnvironmentRef>;
+  retrieveEnvironment(id: string, signal?: AbortSignal): Promise<EnvironmentRef>;
   updateEnvironment(id: string, params: EnvironmentUpdateParams): Promise<EnvironmentRef>;
   createAgent(params: AgentCreateParams): Promise<AgentRef>;
   /** The given version (the one sessions are pinned to), or the latest when none is given. */
-  retrieveAgent(id: string, version?: number): Promise<AgentRef>;
+  retrieveAgent(id: string, version?: number, signal?: AbortSignal): Promise<AgentRef>;
   updateAgent(id: string, params: AgentUpdateParams): Promise<AgentRef>;
-  uploadFile(name: string, data: string): Promise<string>;
+  uploadFile(name: string, data: string, signal?: AbortSignal): Promise<string>;
   /** One attempt, no retries: see CREATE_SESSION_TIMEOUT_MS. */
   createSession(params: SessionCreateParams): Promise<SessionRef>;
-  retrieveSession(id: string): Promise<SessionTotals>;
+  retrieveSession(id: string, signal?: AbortSignal): Promise<SessionTotals>;
   /** Every session created at or after `createdSince` (an ISO time), archived ones included, across all pages. */
-  listSessions(createdSince: string): AsyncIterable<SessionListing>;
+  listSessions(createdSince: string, signal?: AbortSignal): AsyncIterable<SessionListing>;
   /** Archives a session the launcher could not stop, so it cannot be resumed. */
-  archiveSession(id: string): Promise<void>;
-  openStream(sessionId: string): Promise<EventStream>;
-  listEvents(sessionId: string): AsyncIterable<SessionEvent>;
-  sendEvents(sessionId: string, events: BetaManagedAgentsEventParams[]): Promise<void>;
-  listOutputFiles(sessionId: string): Promise<OutputFile[]>;
+  archiveSession(id: string, signal?: AbortSignal): Promise<void>;
+  /** The signal ends the opening; an open stream is ended by its close(). */
+  openStream(sessionId: string, signal?: AbortSignal): Promise<EventStream>;
+  listEvents(sessionId: string, signal?: AbortSignal): AsyncIterable<SessionEvent>;
+  sendEvents(sessionId: string, events: BetaManagedAgentsEventParams[], signal?: AbortSignal): Promise<void>;
+  listOutputFiles(sessionId: string, signal?: AbortSignal): Promise<OutputFile[]>;
   /**
    * Streams one output to `destination`, cut off past `maxBytes` (an
    * OutputTooLargeError) or DOWNLOAD_TIMEOUT_MS (an OutputTimeoutError), the
@@ -319,7 +303,8 @@ function keyOnlyToAnthropic(apiKey: string, next: Fetch): Fetch {
       const response = await next(url.href, { ...init, method, headers, redirect: "manual" });
       const location = response.headers.get("location");
       if (![301, 302, 303, 307, 308].includes(response.status) || location === null) return leftAnthropic && !response.ok ? statusOnly(response) : response;
-      await response.body?.cancel();
+      // Not awaited, as in statusOnly: a cancel need not settle.
+      void response.body?.cancel().catch(() => undefined);
       if (hops === MAX_REDIRECTS) throw new KeyGuardRefusal(`more than ${String(MAX_REDIRECTS)} redirects from ${ANTHROPIC_API_URL}`);
       // A Location that cannot be parsed is refused here: a TypeError from fetch would be retried as a connection failure.
       let target: URL;
@@ -404,13 +389,13 @@ export function sdkSandboxApi(apiKey: string, fetchImpl?: Fetch, env: NodeJS.Pro
   const client = new Anthropic({ apiKey, authToken: null, baseURL: ANTHROPIC_API_URL, fetch: guard.fetch, middleware: [guard.middleware] });
   return {
     createEnvironment: (params) => client.beta.environments.create(params),
-    retrieveEnvironment: (id) => client.beta.environments.retrieve(id),
+    retrieveEnvironment: (id, signal) => client.beta.environments.retrieve(id, {}, { signal }),
     updateEnvironment: (id, params) => client.beta.environments.update(id, params),
     createAgent: (params) => client.beta.agents.create(params),
-    retrieveAgent: (id, version) => client.beta.agents.retrieve(id, version === undefined ? {} : { version }),
+    retrieveAgent: (id, version, signal) => client.beta.agents.retrieve(id, version === undefined ? {} : { version }, { signal }),
     updateAgent: (id, params) => client.beta.agents.update(id, params),
-    async uploadFile(name, data) {
-      const file = await client.files.upload({ file: await toFile(Buffer.from(data, "utf8"), name) });
+    async uploadFile(name, data, signal) {
+      const file = await client.files.upload({ file: await toFile(Buffer.from(data, "utf8"), name) }, { signal });
       return file.id;
     },
     async createSession(params) {
@@ -426,17 +411,17 @@ export function sdkSandboxApi(apiKey: string, fetchImpl?: Fetch, env: NodeJS.Pro
       }
       return { id: session.id, status: session.status };
     },
-    retrieveSession: (id) => client.beta.sessions.retrieve(id),
-    async *listSessions(createdSince) {
-      for await (const session of client.beta.sessions.list({ "created_at[gte]": createdSince, include_archived: true })) {
+    retrieveSession: (id, signal) => client.beta.sessions.retrieve(id, {}, { signal }),
+    async *listSessions(createdSince, signal) {
+      for await (const session of client.beta.sessions.list({ "created_at[gte]": createdSince, include_archived: true }, { signal })) {
         yield { id: session.id, status: session.status, metadata: session.metadata };
       }
     },
-    async archiveSession(id) {
-      await client.beta.sessions.archive(id);
+    async archiveSession(id, signal) {
+      await client.beta.sessions.archive(id, {}, { signal });
     },
-    async openStream(sessionId) {
-      const stream = await client.beta.sessions.events.stream(sessionId);
+    async openStream(sessionId, signal) {
+      const stream = await client.beta.sessions.events.stream(sessionId, {}, { signal });
       return {
         events: stream,
         close: () => {
@@ -444,15 +429,15 @@ export function sdkSandboxApi(apiKey: string, fetchImpl?: Fetch, env: NodeJS.Pro
         },
       };
     },
-    listEvents: (sessionId) => client.beta.sessions.events.list(sessionId),
-    async sendEvents(sessionId, events) {
-      await client.beta.sessions.events.send(sessionId, { events });
+    listEvents: (sessionId, signal) => client.beta.sessions.events.list(sessionId, {}, { signal }),
+    async sendEvents(sessionId, events, signal) {
+      await client.beta.sessions.events.send(sessionId, { events }, { signal });
     },
-    async listOutputFiles(sessionId) {
+    async listOutputFiles(sessionId, signal) {
       // Filtering by session needs the managed-agents beta, which the files
       // namespace does not add by itself.
       const files: OutputFile[] = [];
-      for await (const file of client.beta.files.list({ scope_id: sessionId, betas: ["managed-agents-2026-04-01"] })) {
+      for await (const file of client.beta.files.list({ scope_id: sessionId, betas: ["managed-agents-2026-04-01"] }, { signal })) {
         files.push({ id: file.id, filename: file.filename, sizeBytes: file.size_bytes });
       }
       return files;

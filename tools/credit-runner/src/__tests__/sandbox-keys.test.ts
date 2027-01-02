@@ -245,6 +245,15 @@ describe("redirects off api.anthropic.com", () => {
     }
   });
 
+  it("are followed without waiting for the redirect's own body to close, which need not ever happen", async () => {
+    const dir = await tempDir("credit-runner-redirect-");
+    const unclosing = (): Response => new Response(new ReadableStream({ cancel: () => new Promise<void>(() => undefined) }), { status: 302, headers: { location: STORAGE } });
+    const wire = seam((url) => (url.origin === ANTHROPIC_API_URL ? unclosing() : new Response("From abc\n", { status: 200 })));
+    const saved = sdkSandboxApi(KEY, wire.fetch).downloadFile("file_1", path.join(dir, "patch-0001.patch"), 1000);
+    const waited = new Promise<string>((resolve) => setTimeout(resolve, 10_000, "still waiting"));
+    expect(await Promise.race([saved, waited])).toBe("saved");
+  });
+
   it("decide by the API path: only GET /v1/files/<id>/content may leave", async () => {
     const wire = seam((url) => (url.origin === ANTHROPIC_API_URL ? redirect(302, STORAGE) : new Response("x", { status: 200 })));
     const guard = keyGuard(KEY, wire.fetch).fetch;
@@ -549,6 +558,39 @@ describe("the key", () => {
   }, 120_000);
 });
 
+describe("a key file that is a link", () => {
+  it("is refused by the CLI, named, and what it leads to is not read", async (context) => {
+    const root = await tempDir("credit-runner-link-");
+    const keyDir = path.join(root, "keys");
+    await mkdir(keyDir);
+    const elsewhere = path.join(root, "elsewhere.txt");
+    await writeFile(elsewhere, "not a key, and not to be read\n");
+    try {
+      await symlink(elsewhere, path.join(keyDir, "pot-1.key"), "file");
+    } catch (error) {
+      // Windows lets an ordinary account make a file link only in developer mode.
+      if (error instanceof Error && "code" in error && error.code === "EPERM") context.skip();
+      throw error;
+    }
+    const config = path.join(root, "sandbox.config.json");
+    await writeFile(config, JSON.stringify({ workRoot: path.join(root, "work"), ledgerFile: path.join(root, "ledger.jsonl"), keyDir, keyFile: "pot-1.key", lane: "sandbox", laneCapUsd: 1, orgCapUsd: 2 }));
+    const printed: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      printed.push(String(chunk));
+      return true;
+    });
+    const said = `${path.join(keyDir, "pot-1.key")} is a link, not a file; remove it and store the key again with setup-keys.ps1`;
+    try {
+      await expect(main(["setup", "--config", config])).rejects.toThrow(said);
+      expect(await main(["status", "--config", config])).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(printed.join("")).toContain(`Warning: ${said}`);
+    await expect(readKey(path.join(keyDir, "pot-1.key"))).rejects.toThrow("is a link, not a file");
+  });
+});
+
 describe("the key folder, inside any git work tree", () => {
   it("is refused by the CLI when a .git file or folder sits in it or above it, through junctions or links either way", async () => {
     const root = await tempDir("credit-runner-worktree-");
@@ -675,15 +717,62 @@ describe.runIf(process.platform === "win32")("setup-keys.ps1's key folder", () =
     // Eight PowerShell runs, one after another: on a loaded machine they have taken longer than two minutes.
   }, 300_000);
 
-  it("lets a folder outside every work tree through to the prompt", async () => {
+  it("lets a folder outside every work tree through to the prompt, and makes nothing before a key is typed", async () => {
     const root = await tempDir("credit-runner-setup-keys-");
     const keyDir = path.join(root, "outside", "keys");
     const { status, output } = await runScript(keyDir);
-    // -NonInteractive stops it at the hidden prompt, after it made and locked the folder.
+    // -NonInteractive stops it at the hidden prompt.
     expect(status).not.toBe(0);
     expect(output).toMatch(/NonInteractive/u);
-    expect(existsSync(keyDir)).toBe(true);
+    expect(existsSync(keyDir)).toBe(false);
   }, 60_000);
+
+  it("refuses a folder that holds anything but key files, and changes no folder's permissions before a key is typed", async () => {
+    const root = await tempDir("credit-runner-setup-keys-");
+    const shared = path.join(root, "shared");
+    await mkdir(shared);
+    await writeFile(path.join(shared, "timetable.xlsx"), "somebody's work\n");
+    const permissions = (folder: string): string => spawnSync("icacls", [folder], { encoding: "utf8", windowsHide: true }).stdout;
+    const before = permissions(shared);
+    expect(before).toContain("(I)");
+    const refused = await runScript(shared);
+    expect(refused.status).not.toBe(0);
+    expect(refused.output).toMatch(/holds other files than keys/u);
+    expect(permissions(shared)).toBe(before);
+
+    // A folder of keys is the script's own; with the prompt skipped it is left as it was.
+    const keys = path.join(root, "keys");
+    await mkdir(keys);
+    await writeFile(path.join(keys, "pot-2.key"), "another pot\n");
+    const asBefore = permissions(keys);
+    const { root: tree, script } = await scriptCopy();
+    const skip = "function Read-Host { New-Object System.Security.SecureString }\n& $env:CR_SCRIPT -KeyDir $env:CR_KEY_DIR";
+    const { status, output } = powershell(["-NoProfile", "-NonInteractive", "-Command", skip], { cwd: tree, env: { ...process.env, CR_SCRIPT: script, CR_KEY_DIR: keys } });
+    expect(status, output).toBe(0);
+    expect(output).toContain("Skipped pot-1.");
+    expect(permissions(keys)).toBe(asBefore);
+  }, 120_000);
+
+  it("never writes a key through a link at the key file's name: the link is refused and what it leads to stays", async (context) => {
+    const root = await tempDir("credit-runner-setup-keys-");
+    const keys = path.join(root, "keys");
+    await mkdir(keys);
+    const elsewhere = path.join(root, "elsewhere.txt");
+    await writeFile(elsewhere, "left alone\n");
+    try {
+      await symlink(elsewhere, path.join(keys, "pot-1.key"), "file");
+    } catch (error) {
+      // Windows lets an ordinary account make a file link only in developer mode.
+      if (error instanceof Error && "code" in error && error.code === "EPERM") context.skip();
+      throw error;
+    }
+    const { root: tree, script } = await scriptCopy();
+    const type = "function Read-Host { ConvertTo-SecureString $env:CR_KEY -AsPlainText -Force }\n& $env:CR_SCRIPT -KeyDir $env:CR_KEY_DIR";
+    const { status, output } = powershell(["-NoProfile", "-NonInteractive", "-Command", type], { cwd: tree, env: { ...process.env, CR_SCRIPT: script, CR_KEY_DIR: keys, CR_KEY: KEY } });
+    expect(status, output).not.toBe(0);
+    expect(output).toMatch(/pot-1\.key is a link/u);
+    expect(await readFile(elsewhere, "utf8")).toBe("left alone\n");
+  }, 120_000);
 
   it("refuses a relative path given from a long-path location, which would lead to a \\\\?\\ path, before creating anything", async () => {
     const { script } = await scriptCopy();

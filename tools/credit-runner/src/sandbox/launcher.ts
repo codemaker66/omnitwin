@@ -4,8 +4,26 @@ import path from "node:path";
 import { AGENT_EFFORT, AGENT_MODEL, describeError, type Task } from "../task.js";
 import type { SandboxApi } from "./api.js";
 import { sandboxSystemPrompt } from "./brief.js";
-import { appendCreditLine, appendCreditLineSync, charges, checkSpend, type CreditLine, ledgerHasSession, readCreditLedger, readLedgerBookings, readLedgerBookingsSync } from "./credit-ledger.js";
+import {
+  appendCreditLine,
+  appendCreditLineSync,
+  bookingsIn,
+  charges,
+  checkSpend,
+  type CreditLine,
+  laneStart,
+  ledgerHasSession,
+  ledgerProblem,
+  makeLedgerFolder,
+  readCreditLedger,
+  readLedgerBookingsSync,
+  readLedgerText,
+} from "./credit-ledger.js";
+import { boundedApi } from "./deadline.js";
+import { earlierLanes, rememberLane } from "./lanes.js";
+import { AT_ONCE_LOCK_WAIT_MS, COLLECT_LOCK_WAIT_MS, lockFileOf, lockRefusal, RUN_LOCK_WAIT_MS, underLedgerLock } from "./ledger-lock.js";
 import type { OutputCaps } from "./outputs.js";
+import { type EarlierFacts, putInPlace, readEarlierRun, stagingFolder } from "./record-folder.js";
 import { reviewRun, type Review } from "./review.js";
 import { checkRunBounds, isStopped, listCostUsd, recollectSession, RunStoppedError, type RunTotals, runSession, SessionMayExistError, type SessionRunResult, usdFromCents } from "./session.js";
 import { ensureSandbox } from "./setup.js";
@@ -18,6 +36,8 @@ export interface LauncherConfig {
   readonly lane: string;
   readonly laneCapUsd: number;
   readonly orgCapUsd: number;
+  /** The config file's whole path when the operator named it (--config): every command the launcher prints then names it too. */
+  readonly configFile?: string | undefined;
 }
 
 export interface JobOptions {
@@ -38,9 +58,10 @@ export interface JobOptions {
   readonly repoUrl?: string | undefined;
   readonly now?: () => Date;
   readonly log?: (line: string) => void;
-  /** Test seams, passed to runSession: every wait, the time allowed after the interrupt, and the byte caps on what comes back. */
+  /** Test seams, passed to runSession: every wait, the time allowed after the interrupt and for one call, and the byte caps on what comes back. */
   readonly sleep?: (ms: number) => Promise<void>;
   readonly graceMs?: number;
+  readonly callTimeoutMs?: number;
   readonly outputCaps?: OutputCaps;
   /** Stops the run as its deadline does (runSession's signal). With stopOnSignals, the first stop signal stops it the same way. */
   readonly signal?: AbortSignal | undefined;
@@ -85,15 +106,15 @@ function refuseUnhonouredSpec(task: Task): void {
 
 /**
  * What a session is booked at. The platform's figure, once the platform says
- * the session has stopped; otherwise the larger of that snapshot and the whole
- * budget, marked unknown. The platform checks its cap before each model
- * request, so one request already in flight can still take a session that may
- * be spending past max(snapshot, budget): the booking is the bound the cap
- * gives, not a strict upper bound.
+ * the session has stopped; otherwise the largest of that snapshot, the whole
+ * budget and `seenUsd` (the highest cost any earlier read reported), marked
+ * unknown. The platform checks its cap before each model request, so one
+ * request already in flight can still take a session that may be spending past
+ * that: the booking is the bound the cap gives, not a strict upper bound.
  */
-export function bookedCost(stopped: boolean, snapshotUsd: number | null, budgetUsd: number): { readonly costUsd: number; readonly costKnown: boolean } {
+export function bookedCost(stopped: boolean, snapshotUsd: number | null, budgetUsd: number, seenUsd = 0): { readonly costUsd: number; readonly costKnown: boolean } {
   if (stopped && snapshotUsd !== null) return { costUsd: snapshotUsd, costKnown: true };
-  return { costUsd: Math.max(snapshotUsd ?? 0, budgetUsd), costKnown: false };
+  return { costUsd: Math.max(snapshotUsd ?? 0, budgetUsd, seenUsd), costKnown: false };
 }
 
 export type JobRecord =
@@ -117,7 +138,7 @@ function stamp(date: Date): string {
 export function reviewMarkdown(task: Task, record: Extract<JobRecord, { kind: "ran" }>): string {
   const { result, review } = record;
   const lines = [
-    `# ${review.verdict === "ready-for-review" ? "READY FOR REVIEW" : "REJECTED"} · ${task.id} — ${task.title}`,
+    `# ${review.verdict === "ready-for-review" ? "READY FOR REVIEW" : "REJECTED"} · ${task.id} — ${inlineCode(task.title)}`,
     "",
     `- Session: ${inlineCode(result.sessionId)} (${inlineCode(result.status)}, stopped: ${result.stopReason === null ? "unknown" : inlineCode(result.stopReason)})`,
     `- Base: ${record.baseSha}; branch name: ${inlineCode(record.branch)}, which does not exist yet: build it from the patches as below`,
@@ -262,9 +283,15 @@ export interface StopOnSignals {
   readonly now?: () => number;
 }
 
-/** The command that books a session the ledger has no line for, as the launcher names it. */
-export function bookCommand(sessionId: string): string {
-  return `pnpm --filter @omnitwin/credit-runner sandbox collect ${sessionId} --book`;
+/**
+ * The command that books a session the ledger has no line for, as the launcher
+ * prints it: with the config the operator chose, so a copied command never
+ * books in the default one's ledger, and with the lane when it is an earlier one.
+ */
+export function bookCommand(sessionId: string, options: { readonly lane?: string | undefined; readonly configFile?: string | undefined } = {}): string {
+  const lane = options.lane === undefined ? "" : ` --lane ${/^[\w.-]+$/u.test(options.lane) ? options.lane : `"${options.lane}"`}`;
+  const config = options.configFile === undefined ? "" : ` --config "${options.configFile}"`;
+  return `pnpm --filter @omnitwin/credit-runner sandbox collect ${sessionId} --book${lane}${config}`;
 }
 
 /** Writes a line to stderr synchronously: the process ends right after, so a buffered write could be lost. */
@@ -309,8 +336,8 @@ function handleStopSignals(
 }
 
 /**
- * One task, one session: check the bounds and the spend, run, record the
- * spend, review. The budget, time limit, grace period and output caps are
+ * One task, one session: check the bounds, the ledger and the spend, run,
+ * record the spend, review. The budget, time limit, grace period and output caps are
  * checked first (checkRunBounds, as runSession checks them), before the ledger
  * is read or the sandbox set up. The spend is recorded once, as soon as the
  * platform's final figure is read and before any output is downloaded, and
@@ -319,7 +346,8 @@ function handleStopSignals(
  * Stopping (`signal`, or with stopOnSignals the first stop signal) takes the
  * deadline's path: runSession interrupts the session, waits for it or archives
  * it, and its cost is booked here as at any other end; the run then fails with
- * a RunStoppedError. Before the create, nothing is created. A repeat of the
+ * a RunStoppedError (one that came during the review once that is written).
+ * Before the create, nothing is created. A repeat of the
  * first signal within SAME_PRESS_MS is the same press and changes nothing. A
  * second press (that signal later, or another one), or a SIGHUP, has no time
  * for the stop: once a create has been sent, the run is booked at once at its
@@ -337,6 +365,8 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
 
   // Set from runSession's callbacks and read by the signal handlers; an object so the compiler does not narrow it to its first values.
   const started: { runId: string | null; creating: boolean; sessionId: string | null; booked: boolean } = { runId: null, creating: false, sessionId: null, booked: false };
+  /** The highest cost the platform was seen to report for the session: no booking at an unknown cost is below it. */
+  const seen = { costUsd: 0 };
   // Every line names the run beside the session, so a line booked before the session's id was known still finds it.
   const emptyLine = (sessionId: string | null): Omit<CreditLine, "costUsd"> => ({
     ts: now().toISOString(),
@@ -353,20 +383,27 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
    * The run's one ledger line, unless the ledger already has a line for its
    * session or run (collect --book, run in another window while this launcher
    * followed the session): then nothing is written, so the session is charged
-   * once. `booked` is set before the ledger is read and cleared if the read or
-   * the write fails; both are synchronous (readLedgerBookingsSync,
-   * appendCreditLine), so a signal handler never meets a write under way: it
-   * sees the line written, or no line and no write.
+   * once. Both are done while holding the ledger's lock (underLedgerLock), so
+   * that other window cannot book between them; a lock that will not come free
+   * does not stop this booking, since the money is spent: a line too many can
+   * be taken out, a missing one is spend nobody counts. `booked` is set before
+   * the ledger is read and cleared if the read or the write fails; all of it is
+   * synchronous (underLedgerLock, readLedgerBookingsSync, appendCreditLine), so
+   * a signal handler never meets a write under way: it sees the line written,
+   * or no line and no write.
    */
   const bookOnce = async (line: CreditLine): Promise<void> => {
     if (started.booked) return;
     started.booked = true;
     try {
-      if (charges(readLedgerBookingsSync(config.ledgerFile), line.batchId, line.runId)) {
-        log(`The ledger already has a line for ${line.batchId === null ? `run ${line.runId ?? "unknown"}` : `session ${line.batchId}`}; nothing more was written, so it is charged once.`);
-        return;
-      }
-      await appendCreditLine(config.ledgerFile, line);
+      await underLedgerLock(config.ledgerFile, RUN_LOCK_WAIT_MS, (held) => {
+        if (!held) log(`The ledger's lock ${lockFileOf(config.ledgerFile)} did not come free; booking without it. Check the ledger for a second line for this session.`);
+        if (charges(readLedgerBookingsSync(config.ledgerFile), line.batchId, line.runId)) {
+          log(`The ledger already has a line for ${line.batchId === null ? `run ${line.runId ?? "unknown"}` : `session ${line.batchId}`}; nothing more was written, so it is charged once.`);
+          return Promise.resolve();
+        }
+        return appendCreditLine(config.ledgerFile, line);
+      });
     } catch (error) {
       started.booked = false;
       throw error;
@@ -419,14 +456,16 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
     if (!started.booked) {
       started.booked = true;
       try {
-        if (!charges(readLedgerBookingsSync(config.ledgerFile), sessionId, started.runId)) {
-          appendCreditLineSync(config.ledgerFile, { ...emptyLine(sessionId), ...ledgerCost(bookedCost(false, null, options.budgetUsd)) });
-          wrote = true;
-        }
+        // Without the lock too, if it does not come free: see bookOnce.
+        wrote = underLedgerLock(config.ledgerFile, AT_ONCE_LOCK_WAIT_MS, () => {
+          if (charges(readLedgerBookingsSync(config.ledgerFile), sessionId, started.runId)) return false;
+          appendCreditLineSync(config.ledgerFile, { ...emptyLine(sessionId), ...ledgerCost(bookedCost(false, null, options.budgetUsd, seen.costUsd)) });
+          return true;
+        });
       } catch (error) {
         started.booked = false;
         failed = true;
-        const how = sessionId === null ? "book it with collect --book once its id is known" : `book it with ${bookCommand(sessionId)}`;
+        const how = sessionId === null ? "book it with collect --book once its id is known" : `book it with ${bookCommand(sessionId, { configFile: config.configFile })}`;
         print(`session ${session} may still be running, and booking it failed (${describeError(error)}); ${how}`);
       }
     }
@@ -479,14 +518,19 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
         );
 
   try {
+    // First of all: a run whose charge could not be written must not spend.
+    const unwritable = await ledgerProblem(config.ledgerFile, config.workRoot);
+    if (unwritable !== null) return { kind: "skipped", taskId: task.id, reason: unwritable };
+
     // Before the sandbox is read or anything created: a session this lane made that no line charges is spend the check below cannot count.
-    const unbooked = await unbookedSessions(api, config.ledgerFile, config.lane, now()).catch((error: unknown) => {
+    const earlier = await earlierLanes(config.workRoot, config.lane, config.configFile);
+    const unbooked = await unbookedSessions(api, config.ledgerFile, config.lane, now(), earlier, options.callTimeoutMs).catch((error: unknown) => {
       throw new Error(`could not list this lane's sessions to check that each has a ledger line (${error instanceof Error ? error.message : String(error)}); nothing was run`, {
         cause: error,
       });
     });
     if (unbooked.sessions.length > 0) {
-      const reason = `${unbooked.sessions.map(unbookedText).join("; ")}. The spend check cannot count a session the ledger lacks, so nothing runs until each is booked`;
+      const reason = `${unbooked.sessions.map((session) => unbookedText(session, config.configFile)).join("; ")}. The spend check cannot count a session the ledger lacks, so nothing runs until each is booked`;
       return { kind: "skipped", taskId: task.id, reason };
     }
 
@@ -506,6 +550,9 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
     const branch = `credit/${task.id}`;
     const runDir = path.join(config.workRoot, "runs", task.id, stamp(now()));
     await mkdir(runDir, { recursive: true });
+    await makeLedgerFolder(config.ledgerFile, config.workRoot);
+    // Should the lane be renamed in the config later, the sessions made under this name are still looked for.
+    await rememberLane(config.workRoot, config.lane, config.configFile);
 
     // The session's one ledger line, from the platform's figure. runSession
     // hands the totals over (onCostKnown) as soon as the final status is read,
@@ -517,7 +564,7 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
         requests: totals.requests,
         inputTokens: totals.inputTokens + totals.cacheReadTokens + totals.cacheCreationTokens,
         outputTokens: totals.outputTokens,
-        ...ledgerCost(bookedCost(totals.stopped, totals.listCostUsd, options.budgetUsd)),
+        ...ledgerCost(bookedCost(totals.stopped, totals.listCostUsd, options.budgetUsd, seen.costUsd)),
       });
 
     let result: SessionRunResult;
@@ -531,7 +578,8 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
         runDir,
         verifyScript: options.verifyScript,
         title: `${options.job}: ${task.title}`.slice(0, 200),
-        metadata: { lane: config.lane, job: options.job, task: task.id },
+        // `task` and `base` say what the session ran, so collect can refuse a spec or a base that is not its own.
+        metadata: { lane: config.lane, job: options.job, task: task.id, base: options.baseSha },
         log,
         signal,
         // Synchronously before the create is sent: from here a second signal books the run.
@@ -543,8 +591,12 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
           started.sessionId = id;
         },
         onCostKnown: bookTotals,
+        onCostSeen: (usd) => {
+          seen.costUsd = Math.max(seen.costUsd, usd);
+        },
         ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
         ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
+        ...(options.callTimeoutMs === undefined ? {} : { callTimeoutMs: options.callTimeoutMs }),
         ...(options.outputCaps === undefined ? {} : { outputCaps: options.outputCaps }),
       });
     } catch (error) {
@@ -559,8 +611,10 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
         if (started.booked) {
           // Booked from the platform's figure before the failure, or at once by a second signal.
         } else if (sessionId !== null) {
-          const snapshot = await api.retrieveSession(sessionId).catch(() => null);
-          const cost = bookedCost(snapshot !== null && isStopped(snapshot.status), snapshot === null ? null : listCostUsd(snapshot), options.budgetUsd);
+          const snapshot = await boundedApi(api, options.callTimeoutMs)
+            .retrieveSession(sessionId)
+            .catch(() => null);
+          const cost = bookedCost(snapshot !== null && isStopped(snapshot.status), snapshot === null ? null : listCostUsd(snapshot), options.budgetUsd, seen.costUsd);
           await bookOnce({ ...emptyLine(sessionId), ...ledgerCost(cost) });
         } else if (error instanceof SessionMayExistError) {
           // Booked under the run id it carries, so the session, should it turn up, is found by its metadata `run`.
@@ -576,9 +630,12 @@ export async function runSandboxJob(options: JobOptions): Promise<JobRecord> {
     if (!started.booked) await bookTotals(result);
     // A stop that came during the last download: the run is booked, and is not reviewed.
     if (stopped()) throw new RunStoppedError(signal, result);
-    const { costUsd, costKnown } = bookedCost(result.stopped, result.listCostUsd, options.budgetUsd);
-
-    return await writeRecord(task, runDir, branch, options.baseSha, options.repoUrl, result, costUsd, costKnown, log);
+    const { costUsd, costKnown } = bookedCost(result.stopped, result.listCostUsd, options.budgetUsd, seen.costUsd);
+    const record = await reviewedRecord(task, { runDir, branch, baseSha: options.baseSha, costUsd, costKnown, result }, options.repoUrl, log);
+    await writeRecord(runDir, task, record);
+    // A stop that came during the review: the record is whole and stays, and the command ends as a stop does.
+    if (stopped()) throw new RunStoppedError(signal, result, path.join(runDir, "review.md"));
+    return record;
   } finally {
     removeHandlers();
   }
@@ -602,34 +659,52 @@ export const UNBOOKED_CHECK_FROM = "2026-11-24T00:00:00.000Z";
 export interface UnbookedSession {
   readonly id: string;
   readonly status: string;
+  /** The lane that made it, when that is an earlier name of this one. */
+  readonly lane?: string;
+}
+
+/**
+ * Where a lane's sessions are listed from: its earliest dated ledger line (or
+ * now, if that is earlier) less UNBOOKED_LOOKBACK_MS. From UNBOOKED_CHECK_FROM
+ * when it has no dated line (a missing or empty ledger, or one only other lanes
+ * wrote: a launcher killed on this lane's very first run is still found days
+ * later, whenever another lane began), and from then at the latest when that
+ * line was booked after the fact (laneStart): the ledger was lost or emptied
+ * then, and the sessions not booked yet are older than the line.
+ */
+function listedSince(ledgerText: string, lane: string, now: Date): string {
+  const start = laneStart(ledgerText, lane);
+  if (start === null) return UNBOOKED_CHECK_FROM;
+  const dayBefore = Math.min(start.at, now.getTime()) - UNBOOKED_LOOKBACK_MS;
+  return new Date(start.recovered ? Math.min(dayBefore, Date.parse(UNBOOKED_CHECK_FROM)) : dayBefore).toISOString();
 }
 
 /**
  * The sessions this lane made (metadata `lane` equal to `lane`, so another
  * lane's, such as the shift's, are passed by) that no ledger line charges, by
- * id or by run id (charges). Listed from this lane's earliest dated ledger
- * line (or now, if that is earlier) less UNBOOKED_LOOKBACK_MS, or from
- * UNBOOKED_CHECK_FROM when this lane has no dated line (a missing or empty
- * ledger, or one only other lanes wrote: a launcher killed on this lane's very
- * first run is still found days later, whenever another lane began), archived
- * sessions included.
+ * id or by run id (charges), archived ones included; and those of `earlier`,
+ * the names its config had before (earlierLanes), each of which is
+ * named with its lane. `since` is where this lane's were listed from
+ * (listedSince).
  */
-export async function unbookedSessions(api: SandboxApi, ledgerFile: string, lane: string, now: Date): Promise<{ readonly since: string; readonly sessions: readonly UnbookedSession[] }> {
-  const { lines } = await readCreditLedger(ledgerFile);
-  // A loop, not Math.min(...times): a long ledger spread into one call would overflow the stack.
-  let earliest: number | null = null;
-  for (const line of lines) {
-    if (line.lane !== lane) continue;
-    const at = Date.parse(line.ts);
-    if (Number.isFinite(at) && (earliest === null || at < earliest)) earliest = at;
-  }
-  const since = earliest === null ? UNBOOKED_CHECK_FROM : new Date(Math.min(earliest, now.getTime()) - UNBOOKED_LOOKBACK_MS).toISOString();
-  const bookings = await readLedgerBookings(ledgerFile);
+export async function unbookedSessions(
+  api: SandboxApi,
+  ledgerFile: string,
+  lane: string,
+  now: Date,
+  earlier: readonly string[] = [],
+  callTimeoutMs?: number,
+): Promise<{ readonly since: string; readonly sessions: readonly UnbookedSession[] }> {
+  const ledgerText = await readLedgerText(ledgerFile);
+  const bookings = bookingsIn(ledgerText);
   const sessions: UnbookedSession[] = [];
-  for await (const session of api.listSessions(since)) {
-    if (session.metadata.lane === lane && !charges(bookings, session.id, session.metadata.run)) sessions.push({ id: session.id, status: session.status });
+  for (const name of [lane, ...earlier]) {
+    for await (const session of boundedApi(api, callTimeoutMs).listSessions(listedSince(ledgerText, name, now))) {
+      if (session.metadata.lane !== name || charges(bookings, session.id, session.metadata.run)) continue;
+      sessions.push({ id: session.id, status: session.status, ...(name === lane ? {} : { lane: name }) });
+    }
   }
-  return { since, sessions };
+  return { since: listedSince(ledgerText, lane, now), sessions };
 }
 
 /**
@@ -640,16 +715,18 @@ export async function unbookedSessions(api: SandboxApi, ledgerFile: string, lane
  * first (booking it meanwhile is still charged once: bookOnce then writes
  * nothing).
  */
-export function unbookedText(session: UnbookedSession): string {
+export function unbookedText(session: UnbookedSession, configFile?: string): string {
+  const command = bookCommand(session.id, { lane: session.lane, configFile });
   const how = isStopped(session.status)
-    ? `book it with ${bookCommand(session.id)}`
-    : `if a launcher is still following it, let that launcher finish (it books the session when it stops); otherwise book it with ${bookCommand(session.id)}`;
-  return `session ${session.id} (${session.status}) was made by this lane and has no ledger line; ${how}`;
+    ? `book it with ${command}`
+    : `if a launcher is still following it, let that launcher finish (it books the session when it stops); otherwise book it with ${command}`;
+  const by = session.lane === undefined ? "this lane" : `lane '${session.lane}', this launcher's earlier name,`;
+  return `session ${session.id} (${session.status}) was made by ${by} and has no ledger line; ${how}`;
 }
 
 /** Whether a ledger line charges the session, by its id or by the run id in its metadata (ledgerHasSession). */
 export async function sessionIsBooked(api: SandboxApi, ledgerFile: string, sessionId: string): Promise<boolean> {
-  const session = await api.retrieveSession(sessionId);
+  const session = await boundedApi(api).retrieveSession(sessionId);
   return ledgerHasSession(ledgerFile, session.id, session.metadata.run);
 }
 
@@ -659,7 +736,10 @@ export async function sessionIsBooked(api: SandboxApi, ledgerFile: string, sessi
  * does, so it can be run again safely. A session the platform reports stopped
  * is booked at the platform's figure; one it does not (still running), or
  * whose figure cannot be read, at its whole budget as unknown: the budget the
- * platform reports for it, or `budgetUsd` when it reports none.
+ * platform reports for it, or `budgetUsd` when it reports none. The ledger is
+ * read and written while holding its lock; when that does not come free,
+ * nothing is booked and the error says what to do. The line is marked
+ * `recovered`, as it is dated today and not when the session ran (laneStart).
  */
 export async function bookSession(options: {
   readonly api: SandboxApi;
@@ -669,17 +749,16 @@ export async function bookSession(options: {
   readonly budgetUsd?: number | undefined;
   readonly now?: () => Date;
 }): Promise<{ readonly added: boolean; readonly text: string }> {
-  const session = await options.api.retrieveSession(options.sessionId);
+  const session = await boundedApi(options.api).retrieveSession(options.sessionId);
   const { metadata, usage } = session;
   if (metadata.lane !== options.lane) {
     throw new Error(
-      `session ${session.id} was not made by lane '${options.lane}' (its metadata lane is ${metadata.lane === undefined ? "missing" : JSON.stringify(metadata.lane)}); collect --book books only this lane's sessions`,
+      `session ${session.id} was not made by lane '${options.lane}' (its metadata lane is ${metadata.lane === undefined ? "missing" : JSON.stringify(metadata.lane)}); collect --book books only this lane's sessions; if the lane was renamed, add --lane with its old name`,
     );
   }
   const runId = metadata.run;
-  if (await ledgerHasSession(options.ledgerFile, session.id, runId)) {
-    return { added: false, text: `the ledger already has a line for session ${session.id}; nothing was added` };
-  }
+  const already = { added: false, text: `the ledger already has a line for session ${session.id}; nothing was added` };
+  if (await ledgerHasSession(options.ledgerFile, session.id, runId)) return already;
   const stopped = isStopped(session.status);
   const figure = listCostUsd(session);
   const wholeBudget = usdFromCents(session.budget?.max_list_cost) ?? options.budgetUsd ?? null;
@@ -688,7 +767,7 @@ export async function bookSession(options: {
   }
   const cost = bookedCost(stopped, figure, wholeBudget ?? 0);
   const cacheCreation = (usage.cache_creation?.ephemeral_5m_input_tokens ?? 0) + (usage.cache_creation?.ephemeral_1h_input_tokens ?? 0);
-  await appendCreditLine(options.ledgerFile, {
+  const line: CreditLine = {
     ts: (options.now ?? (() => new Date()))().toISOString(),
     lane: options.lane,
     job: `${metadata.job ?? "unknown"}:${metadata.task ?? "unknown"}`,
@@ -700,7 +779,16 @@ export async function bookSession(options: {
     batchId: session.id,
     ...(runId === undefined ? {} : { runId }),
     ...ledgerCost(cost),
+    recovered: true,
+  };
+  const added = await underLedgerLock(options.ledgerFile, COLLECT_LOCK_WAIT_MS, async (held) => {
+    if (!held) throw new Error(lockRefusal(options.ledgerFile));
+    // Read again: another window may have booked it since.
+    if (charges(readLedgerBookingsSync(options.ledgerFile), session.id, runId)) return false;
+    await appendCreditLine(options.ledgerFile, line);
+    return true;
   });
+  if (!added) return already;
   const how = cost.costKnown
     ? "the platform's figure: it has stopped"
     : `unknown, as ${stopped ? "the platform reports no figure it can read" : "it has not stopped"}: counted at its whole budget, or the last figure if higher`;
@@ -724,22 +812,60 @@ function ledgerCost(cost: { readonly costUsd: number; readonly costKnown: boolea
   return cost.costKnown ? { costUsd: cost.costUsd } : { costUsd: cost.costUsd, costKnown: false };
 }
 
-async function writeRecord(
+type RanRecord = Extract<JobRecord, { kind: "ran" }>;
+
+/** The record of a run, with the review of what it left. */
+async function reviewedRecord(
   task: Task,
-  runDir: string,
-  branch: string,
-  baseSha: string,
+  run: Omit<RanRecord, "kind" | "taskId" | "review">,
   repoUrl: string | undefined,
-  result: SessionRunResult,
-  costUsd: number,
-  costKnown: boolean,
-  log?: (line: string) => void,
-): Promise<Extract<JobRecord, { kind: "ran" }>> {
-  const review = await reviewRun(result, { baseSha, repoUrl, log, preconditionExpected: task.precondition !== undefined });
-  const record = { kind: "ran", taskId: task.id, runDir, branch, baseSha, costUsd, costKnown, result, review } as const;
-  await writeFile(path.join(runDir, "result.json"), `${JSON.stringify(record, null, 2)}\n`, "utf8");
-  await writeFile(path.join(runDir, "review.md"), reviewMarkdown(task, record), "utf8");
-  return record;
+  log: ((line: string) => void) | undefined,
+): Promise<RanRecord> {
+  const review = await reviewRun(run.result, { baseSha: run.baseSha, repoUrl, log, preconditionExpected: task.precondition !== undefined });
+  return { kind: "ran", taskId: task.id, ...run, review };
+}
+
+async function writeRecord(folder: string, task: Task, record: RanRecord): Promise<void> {
+  await writeFile(path.join(folder, "result.json"), `${JSON.stringify(record, null, 2)}\n`, "utf8");
+  await writeFile(path.join(folder, "review.md"), reviewMarkdown(task, record), "utf8");
+}
+
+/** A record whose files have moved from `from` to `to`. */
+function movedRecord(record: RanRecord, from: string, to: string): RanRecord {
+  const moved = (file: string): string => path.join(to, path.relative(from, file));
+  const { result, review } = record;
+  return {
+    ...record,
+    result: {
+      ...result,
+      outputs: result.outputs.map(moved),
+      outputNames: Object.fromEntries(Object.entries(result.outputNames).map(([file, name]) => [moved(file), name])),
+    },
+    review: { ...review, patches: review.patches.map(moved), diffFile: review.diffFile === null ? null : moved(review.diffFile) },
+  };
+}
+
+/** Throws when the session ran another spec, or from another base, than collect was given; what it does not say is not held against it. */
+function refuseMismatch(sessionId: string, ran: { readonly task: unknown; readonly base: unknown }, task: Task, baseSha: string): void {
+  if (typeof ran.task === "string" && ran.task !== task.id) {
+    throw new Error(`session ${sessionId} ran the spec '${ran.task}', not '${task.id}'; collect it with that spec`);
+  }
+  if (typeof ran.base === "string" && ran.base !== baseSha) {
+    throw new Error(`session ${sessionId} started from ${ran.base}, not ${baseSha}; collect it with --base ${ran.base}`);
+  }
+}
+
+/** What the rebuilt result cannot know, from the record the run's own launcher wrote: how the run ended, and the errors on the way. */
+function withEarlierFacts(result: SessionRunResult, earlier: EarlierFacts | null): SessionRunResult {
+  if (earlier === null) return result;
+  return {
+    ...result,
+    timedOut: result.timedOut || earlier.timedOut,
+    archived: result.archived || earlier.archived,
+    runningAfterFinish: result.runningAfterFinish || earlier.runningAfterFinish,
+    stopInterrupted: result.stopInterrupted || earlier.stopInterrupted,
+    errors: [...new Set([...earlier.errors, ...result.errors])],
+  };
 }
 
 /**
@@ -748,6 +874,12 @@ async function writeRecord(
  * session was charged is not assumed: a launcher that died may have left no
  * line, so the CLI looks the session up in the ledger (ledgerHasSession) and
  * says which.
+ *
+ * A spec or a base that is not the session's is refused, and so is a run folder
+ * that holds another session's run. The new record is built in a folder of its
+ * own inside the run folder and put in place only once it is whole; what was
+ * there before is kept beside it (putInPlace). A collect that fails leaves the
+ * run folder as it was.
  */
 export async function collectSandboxJob(options: {
   readonly api: SandboxApi;
@@ -755,14 +887,41 @@ export async function collectSandboxJob(options: {
   readonly sessionId: string;
   readonly runDir: string;
   readonly baseSha: string;
-  /** What the run was charged when its cost could not be read: its whole budget (default: the spec's). */
+  /** What the run is counted at when its cost cannot be read and the platform reports no budget for it (default: the spec's budget). */
   readonly budgetUsd?: number | undefined;
   readonly repoUrl?: string | undefined;
   readonly log?: (line: string) => void;
-}): Promise<Extract<JobRecord, { kind: "ran" }>> {
-  refuseUnhonouredSpec(options.task);
-  const result = await recollectSession(options.api, options.sessionId, options.runDir, options.log);
-  // An unknown cost is counted at the whole budget, as runSandboxJob booked it; never shown as $0.
-  const { costUsd, costKnown } = bookedCost(result.stopped, result.listCostUsd, options.budgetUsd ?? options.task.budgetUsd);
-  return writeRecord(options.task, options.runDir, `credit/${options.task.id}`, options.baseSha, options.repoUrl, result, costUsd, costKnown, options.log);
+  readonly now?: () => Date;
+  /** Test seam: the waits between two looks at the session's files. */
+  readonly sleep?: (ms: number) => Promise<void>;
+}): Promise<RanRecord> {
+  const { api, task, sessionId, runDir, baseSha } = options;
+  refuseUnhonouredSpec(task);
+  const { metadata } = await boundedApi(api).retrieveSession(sessionId);
+  refuseMismatch(sessionId, { task: metadata.task, base: metadata.base }, task, baseSha);
+  const earlier = await readEarlierRun(runDir, sessionId, metadata.run);
+
+  const staging = await stagingFolder(runDir);
+  const result = withEarlierFacts(
+    await recollectSession({
+      api,
+      sessionId,
+      folder: staging.folder,
+      preconditionExpected: task.precondition !== undefined,
+      // A session made before its metadata named the base: its verifier says both.
+      beforeDownload: (verify) => {
+        refuseMismatch(sessionId, { task: verify?.taskId, base: verify?.baseSha }, task, baseSha);
+      },
+      log: options.log,
+      sleep: options.sleep,
+    }).catch(staging.discard),
+    earlier,
+  );
+  // An unknown cost is counted at the whole budget, in the order bookSession takes it from, so the review and the ledger agree; never shown as $0.
+  const { costUsd, costKnown } = bookedCost(result.stopped, result.listCostUsd, result.budgetUsd ?? options.budgetUsd ?? task.budgetUsd);
+  const built = await reviewedRecord(task, { runDir, branch: `credit/${task.id}`, baseSha, costUsd, costKnown, result }, options.repoUrl, options.log).catch(staging.discard);
+  const record = movedRecord(built, staging.folder, runDir);
+  await writeRecord(staging.folder, task, record).catch(staging.discard);
+  await putInPlace(staging.folder, runDir, stamp((options.now ?? (() => new Date()))()));
+  return record;
 }

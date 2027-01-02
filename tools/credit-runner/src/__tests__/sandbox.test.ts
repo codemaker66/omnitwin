@@ -287,7 +287,8 @@ function job(api: SandboxApi, config: LauncherConfig, from: PatchFixture = happy
 async function reviewOf(from: PatchFixture, options: { outputs?: Record<string, string | null>; events?: SessionEvent[] } = {}) {
   const config = await workspace();
   const api = new FakeApi([{ history: [], stream: options.events ?? happyEvents(from) }], options.outputs ?? outputsOf(from));
-  const record = await job(api, config, from);
+  // Some of these sessions leave too few files: the launcher looks again, and its waits take no time here.
+  const record = await job(api, config, from, { sleep: instant });
   if (record.kind !== "ran") throw new Error(record.reason);
   return record;
 }
@@ -859,6 +860,7 @@ describe("sandbox launcher", () => {
       stopReason: "end_turn",
       timedOut: false,
       listCostUsd: 2.87,
+      budgetUsd: 4.5,
       activeSeconds: 60,
       requests: 2,
       inputTokens: 1,
@@ -2763,7 +2765,7 @@ describe("sandbox launcher, the sessions the ledger lacks", () => {
     while (api.opened === 0) await new Promise((resolve) => setTimeout(resolve, 5));
     // status, in another window, while the launcher follows the session: a running session's advice says to let a launcher finish first.
     const seen = await unbookedSessions(api, config.ledgerFile, "sandbox", new Date());
-    expect(seen.sessions.map(unbookedText)).toEqual([
+    expect(seen.sessions.map((session) => unbookedText(session))).toEqual([
       "session sesn_1 (running) was made by this lane and has no ledger line; if a launcher is still following it, let that launcher finish (it books the session when it stops); otherwise book it with pnpm --filter @omnitwin/credit-runner sandbox collect sesn_1 --book",
     ]);
     // Booked all the same, then the launcher is stopped and reaches its own booking.
@@ -2811,6 +2813,7 @@ describe("sandbox launcher, the sessions the ledger lacks", () => {
       costUsd: 2.87,
       batchId: "sesn_1",
       runId: "run-lost",
+      recovered: true,
     });
     expect(await bookSession({ api: stopped, ledgerFile: config.ledgerFile, lane: "sandbox", sessionId: "sesn_1" })).toEqual({
       added: false,

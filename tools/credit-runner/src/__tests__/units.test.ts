@@ -130,6 +130,11 @@ describe("parseTask", () => {
     ["an id that cannot name a branch", "---\nid: Fix Thing\nacceptance: x\n---\nb", /id/u],
     ["an empty spec", "---\nid: a\nacceptance: x\n---\n", /spec/u],
     ["a budget over the per-task ceiling", "---\nid: a\nacceptance: x\nbudget_usd: 80\n---\nb", /budget_usd/u],
+    // Quoted, so that it is not simply missing: run as a command, it succeeds with the fix and without it.
+    ["an acceptance command of spaces alone", '---\nid: a\nacceptance: "  "\n---\nb', /"acceptance"[^{}]*must not be blank/u],
+    ["a mutation of spaces alone", '---\nid: a\nacceptance: x\nmutation: " "\n---\nb', /"mutation"[^{}]*must not be blank/u],
+    ["a precondition of spaces alone", '---\nid: a\nacceptance: x\nprecondition: "\\t"\n---\nb', /"precondition"[^{}]*must not be blank/u],
+    ["a budget below one cent", "---\nid: a\nacceptance: x\nbudget_usd: 0.004\n---\nb", /budget_usd/u],
     ["a budget at zero", "---\nid: a\nacceptance: x\nbudget_usd: 0\n---\nb", /budget_usd/u],
     ["a timeout over the limit", `---\nid: a\nacceptance: x\ntimeout_minutes: ${String(MAX_TIMEOUT_MINUTES + 1)}\n---\nb`, /timeout_minutes/u],
     ["a fractional timeout", "---\nid: a\nacceptance: x\ntimeout_minutes: 1.5\n---\nb", /timeout_minutes/u],
@@ -486,7 +491,7 @@ describe("key files", () => {
     expect(unexpectedPrincipals(sandboxAcl, file, expected)).toEqual(["HOST\\SandboxGroup", "S-1-5-21-1-2-3-1001"]);
   });
 
-  // Each platform's CI runs its own branch of keyFileExposure on a real file.
+  // Each platform runs its own branch of keyFileExposure on a real file. CI has no Windows machine: there, only the tests of icacls's text above run.
   it.runIf(process.platform === "win32")("reads a real key file's ACL: private when only its owner may open it, exposed once Everyone may", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "credit-runner-acl-"));
     try {

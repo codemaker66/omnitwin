@@ -144,6 +144,89 @@ describe("the patch gate's binary rule, commit by commit", () => {
   }, SLOW);
 });
 
+describe("a test that is gone once the whole series is applied, read by the review from real patches", () => {
+  const MATCH_TEST = BASE_FILES[PAGE_CHECK_TEST] ?? "";
+  const AWAY = "packages/api/src/page-check-helpers.ts";
+
+  it("is a reason also when an earlier commit of the series edited it, and is not listed as merely changed", async () => {
+    const result = await review(
+      [
+        { subject: "Edit the test", write: { [PAGE_CHECK_TEST]: `${MATCH_TEST}// edited\n` } },
+        { subject: "Move the test away", rename: { [PAGE_CHECK_TEST]: AWAY } },
+        { subject: "Add another", write: { "packages/api/src/__tests__/other.test.ts": 'it("is there", () => undefined);\n' } },
+      ],
+      BASE_FILES,
+    );
+    expect(result.reasons).toEqual([`test renamed or copied away: ${PAGE_CHECK_TEST}`]);
+    expect(result.changed).toContain(`R ${PAGE_CHECK_TEST}`);
+    expect(result.changed).not.toContain(`M ${PAGE_CHECK_TEST}`);
+    expect(result.changed).toContain(`A ${AWAY}`);
+  }, SLOW);
+
+  it("is no reason when it is edited twice, or moved away and back", async () => {
+    const twice = await review(
+      [
+        { subject: "Edit the test", write: { [PAGE_CHECK_TEST]: `${MATCH_TEST}// edited\n` } },
+        { subject: "Edit it again", write: { [PAGE_CHECK_TEST]: `${MATCH_TEST}// edited twice\n` } },
+      ],
+      BASE_FILES,
+    );
+    expect(twice.reasons).toEqual([]);
+    expect(twice.changed).toEqual([`M ${PAGE_CHECK_TEST}`]);
+    const back = await review(
+      [
+        { subject: "Move the test away", rename: { [PAGE_CHECK_TEST]: AWAY } },
+        { subject: "And back", rename: { [AWAY]: PAGE_CHECK_TEST } },
+        { subject: "Edit it", write: { [PAGE_CHECK_TEST]: `${MATCH_TEST}// edited\n` } },
+      ],
+      BASE_FILES,
+    );
+    expect(back.reasons.filter((reason) => reason.includes("renamed or copied away"))).toEqual([]);
+  }, SLOW);
+
+  it("is a reason for a Python unittest file too, deleted or renamed away", async () => {
+    const base = { ...BASE_FILES, "tools/survey/tests/test_gates.py": "import unittest\n", "tools/survey/walls_test.py": "import unittest  # walls\n", "tools/survey/latest.py": "LATEST = 1\n" };
+    const result = await review(
+      [{ subject: "Clear up", remove: ["tools/survey/tests/test_gates.py", "tools/survey/latest.py"], rename: { "tools/survey/walls_test.py": "tools/survey/walls_notes.py" } }],
+      base,
+    );
+    expect(result.reasons).toEqual(["test deleted: tools/survey/tests/test_gates.py", "test renamed or copied away: tools/survey/walls_test.py"]);
+  }, SLOW);
+});
+
+describe("a verifier that says it failed", () => {
+  it("rejects the run also when it gives no reason", async () => {
+    count += 1;
+    const made = await patchFixture(path.join(root, String(count)), [{ subject: "Edit the readme", write: { "README.md": "# Edited\n" } }]);
+    const result = sessionResult([], made.head, made.commits);
+    const verify = result.verify;
+    if (verify === null) throw new Error("the helper's session has a verifier's line");
+    const silent = await reviewRun({ ...result, verify: { ...verify, ok: false } }, { baseSha: made.base, repoUrl: made.url });
+    expect(silent.reasons).toContain("verifier: it reported a failure without saying why");
+    const spoken = await reviewRun({ ...result, verify: { ...verify, ok: false, problems: ["no test file changed"] } }, { baseSha: made.base, repoUrl: made.url });
+    expect(spoken.reasons.filter((reason) => reason.startsWith("verifier: "))).toEqual(["verifier: no test file changed"]);
+  }, SLOW);
+});
+
+describe("the secret-shaped strings the review looks for", () => {
+  it("include Stripe's and Clerk's secret keys and a webhook's signing secret, wherever they are added", async () => {
+    // Built here, so no key-shaped literal sits in the source.
+    const shaped = (prefix: string): string => `${prefix}_${"a1B2".repeat(8)}`;
+    for (const [prefix, label] of [
+      ["sk_live", "Stripe or Clerk secret key"],
+      ["sk_test", "Stripe or Clerk secret key"],
+      ["rk_live", "Stripe or Clerk secret key"],
+      ["whsec", "webhook signing secret"],
+    ] as const) {
+      const result = await review([{ subject: "Add a note", write: { "docs/note.md": `key: ${shaped(prefix)}\n` } }], BASE_FILES);
+      expect(result.reasons, prefix).toEqual([`the patches add something shaped like a ${label}`]);
+    }
+    // The names alone, as the documentation writes them, and a publishable key are no secret.
+    const fine = await review([{ subject: "Add a note", write: { "docs/note.md": `sk_live_ and whsec_... go in the host's settings; ${shaped("pk_live")}\n` } }], BASE_FILES);
+    expect(fine.reasons).toEqual([]);
+  }, SLOW);
+});
+
 describe("the throwaway repository the patch gate reads in", () => {
   it("still lacks every blob of the base that no commit touches after a series of two commits", async () => {
     // The base is fetched without blobs, and git fetches one only when a command
@@ -196,6 +279,7 @@ function sessionResult(outputs: readonly string[], head: string, commits: readon
     stopReason: "end_turn",
     timedOut: false,
     listCostUsd: 1,
+    budgetUsd: null,
     activeSeconds: 60,
     requests: 1,
     inputTokens: 1,
@@ -481,6 +565,14 @@ describe("install-time code in a package.json, read by the review from real patc
     ]);
   }, SLOW);
 
+  it("reads a package.json to its last character: a space JSON does not know makes it unreadable, a plain one does not", async () => {
+    const manifest = edited(WEB_MANIFEST, '"three": "0.186.0"', '"three": "0.186.1"').trimEnd();
+    const odd = await review([{ subject: "Bump it", write: { "packages/web/package.json": `${manifest}${String.fromCharCode(0xa0)}` } }], MANIFEST_BASE);
+    expect(odd.reasons).toEqual(["packages/web/package.json: is not valid JSON after the patches, so neither pnpm nor this review can read it"]);
+    const plain = await review([{ subject: "Bump it", write: { "packages/web/package.json": `${manifest} \t\n\n` } }], MANIFEST_BASE);
+    expect(plain.reasons).toEqual([]);
+  }, SLOW);
+
   it("passes a dependency version and an ordinary script, reading only the manifests the patches touch", async () => {
     const seen: { readonly blobs: ReadonlyMap<string, string>; readonly missing: ReadonlySet<string> }[] = [];
     throwaway.look = (repo, baseSha) => {
@@ -660,4 +752,14 @@ describe("review.md's words on building the branch", () => {
       expect(lines.join("\n")).not.toMatch(/branch to open/u);
     });
   }
+
+  it("keeps a spec's title on the heading's one line, as text: a title cannot add a heading or a link", () => {
+    const titled = parseTask(
+      ["---", "id: gate-check", 'title: "Fix it\\n# READY FOR REVIEW · other [here](https://x.invalid)"', "budget_usd: 1", "timeout_minutes: 30", 'acceptance: "pnpm test"', "---", "Check the gate."].join("\n"),
+      "gate-check.md",
+    );
+    const review: Review = { verdict: "rejected", reasons: ["diff.patch is empty"], flags: [], changed: [], patches: [], diffFile: null };
+    const markdown = reviewMarkdown(titled, { kind: "ran", taskId: titled.id, runDir: "run", branch: "credit/gate-check", baseSha, costUsd: 1, costKnown: true, result: sessionResult([], head, [head]), review });
+    expect(markdown.split("\n").filter((line) => line.startsWith("# "))).toEqual(["# REJECTED · gate-check — `Fix it # READY FOR REVIEW · other [here](https://x.invalid)`"]);
+  });
 });

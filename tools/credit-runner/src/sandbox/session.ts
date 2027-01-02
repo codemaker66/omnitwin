@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
 import { describeError, MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES } from "../task.js";
 import { isAmbiguousFailure, type OutputFile, type SandboxApi, type SessionEvent, type SessionRef } from "./api.js";
 import { outcomeFor, type RunFacts, VERIFY_COMMAND, verifyTaskJson } from "./brief.js";
-import { OUTPUT_CAPS, type OutputCaps, OutputTimeoutError, OutputTooLargeError, planOutputs } from "./outputs.js";
+import { boundedApi, CALL_TIMEOUT_MS } from "./deadline.js";
+import { type ExpectedOutputs, holdsExpected, OUTPUT_CAPS, type OutputCaps, OutputTimeoutError, OutputTooLargeError, planOutputs } from "./outputs.js";
 import type { SandboxState } from "./setup.js";
 
 export interface SessionRunOptions {
@@ -14,7 +15,7 @@ export interface SessionRunOptions {
   readonly facts: RunFacts;
   /** Hard cap on the session's list-priced spend, enforced by the platform. */
   readonly budgetUsd: number;
-  /** After this the launcher interrupts the agent; a grace period later it stops waiting. */
+  /** This long after the create is sent the launcher interrupts the agent; a grace period later it stops waiting. */
   readonly timeoutMinutes: number;
   /** Local folder for this run's event log, outputs and result. */
   readonly runDir: string;
@@ -33,12 +34,20 @@ export interface SessionRunOptions {
    * download then stalls or fails. A throw from it fails the run.
    */
   readonly onCostKnown?: (totals: RunTotals) => Promise<void>;
+  /**
+   * Called with every list cost the platform reports for the session, also
+   * while it is being stopped: a later read can fail or hold no price, and the
+   * session must then not be booked below a figure already seen.
+   */
+  readonly onCostSeen?: (listCostUsd: number) => void;
   /** Test seams: every wait (back-off, polls, lookups) goes through `sleep`. */
   readonly sleep?: (ms: number) => Promise<void>;
   /** How long after the deadline's interrupt the launcher keeps following (default DEFAULT_GRACE_MS, at most MAX_GRACE_MS). */
   readonly graceMs?: number;
   /** Test seam: the byte caps on what comes back (default OUTPUT_CAPS). */
   readonly outputCaps?: OutputCaps;
+  /** Test seam: how long one call to the platform may take (default CALL_TIMEOUT_MS). */
+  readonly callTimeoutMs?: number;
   /**
    * Stops the run as its deadline does (stopFollowing, in runSession): the
    * launcher stops following and stopSession interrupts the session, waits for
@@ -83,6 +92,8 @@ export interface SessionRunResult {
   readonly stopReason: string | null;
   readonly timedOut: boolean;
   readonly listCostUsd: number | null;
+  /** The whole budget, as the platform holds it for the session; null when it reports none. What a cost that cannot be read is counted at. */
+  readonly budgetUsd: number | null;
   readonly activeSeconds: number | null;
   readonly requests: number;
   readonly inputTokens: number;
@@ -328,13 +339,16 @@ async function finishRun(
   timedOut: boolean,
   stopping: Stopping,
   sleep: (ms: number) => Promise<void>,
+  preconditionExpected: boolean,
   caps: OutputCaps = OUTPUT_CAPS,
   onCostKnown?: (totals: RunTotals) => Promise<void>,
+  onCostSeen?: (listCostUsd: number) => void,
   signal?: AbortSignal,
 ): Promise<SessionRunResult> {
   // The platform's own totals: the cost includes the session-hour fee. It is
   // final only if the session has stopped.
   const final = await api.retrieveSession(sessionId);
+  reportCost(final, onCostSeen);
   const totals: RunTotals = {
     sessionId,
     status: final.status,
@@ -345,6 +359,7 @@ async function finishRun(
     stopReason: tally.stopReason,
     timedOut,
     listCostUsd: listCostUsd(final),
+    budgetUsd: usdFromCents(final.budget?.max_list_cost),
     activeSeconds: final.usage.active_seconds ?? null,
     requests: tally.requests,
     inputTokens: final.usage.input_tokens ?? tally.inputTokens,
@@ -367,12 +382,15 @@ async function finishRun(
     if (signal !== undefined && isAborted(signal)) throw new RunStoppedError(signal, totals);
   };
   stopIfAborted();
+  // Indexing lags the idle event by a second or two, and need not bring every file at once: a list still short of what
+  // the review will ask for is looked at again, and after the last look the review says what is missing.
+  const expected: ExpectedOutputs = { patches: tally.verify?.commits?.length ?? null, precondition: preconditionExpected };
   let files: OutputFile[] = [];
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let look = 1; look <= LISTING_LOOKS; look += 1) {
     stopIfAborted();
     files = await api.listOutputFiles(sessionId);
-    if (files.length > 0) break;
-    if (attempt < 5) await sleep(2000); // indexing lags the idle event by a second or two
+    if (holdsExpected(files, expected)) break;
+    if (look < LISTING_LOOKS) await sleep(LISTING_WAIT_MS);
   }
   // Only what the review reads comes to this machine, under the launcher's names (outputs.ts).
   const plan = planOutputs(files, caps);
@@ -410,6 +428,16 @@ export function isStopped(status: string): boolean {
   return status === "idle" || status === "terminated";
 }
 
+/** Hands a readable list cost to `onCostSeen`. */
+function reportCost(session: { readonly usage: { readonly list_cost?: unknown } }, onCostSeen: ((listCostUsd: number) => void) | undefined): void {
+  const cost = listCostUsd(session);
+  if (cost !== null) onCostSeen?.(cost);
+}
+
+/** How often, and how far apart, a finished session's files are listed until every one the review needs is there. */
+const LISTING_LOOKS = 6;
+const LISTING_WAIT_MS = 2000;
+
 const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Connections in a row that deliver nothing new before the launcher stops following. */
@@ -419,6 +447,13 @@ const INTERRUPT_ATTEMPTS = 5;
 const STOP_POLLS = 18;
 const STOP_POLL_MS = 10_000;
 const ARCHIVE_ATTEMPTS = 3;
+/**
+ * The most that stopping a session may take when the platform does not answer,
+ * in time limits of one call (CALL_TIMEOUT_MS each, so ten minutes): a quarter
+ * of it for the interrupts, half for waiting, and the rest for the archive. When
+ * it does answer, the counts above end each step long before.
+ */
+const STOP_CALL_LIMITS = 10;
 /** Waits before each metadata lookup after an unclear create: the API may still be making the session. */
 const LOOKUP_WAITS_MS = [0, 5_000, 15_000, 30_000] as const;
 /**
@@ -431,14 +466,28 @@ export const LOOKUP_CLOCK_SKEW_MS = 10 * 60_000;
 export const DEFAULT_GRACE_MS = 10 * 60_000;
 export const MAX_GRACE_MS = 60 * 60_000;
 
-/** Sends the interrupt, retrying with back-off; false if every attempt failed. */
-async function sendInterrupt(api: SandboxApi, sessionId: string, tally: EventTally, sleep: (ms: number) => Promise<void>): Promise<boolean> {
+/**
+ * Sends the interrupt, retrying with back-off until `enough` says to stop;
+ * false if every attempt failed. One given up because `cut` aborted is no
+ * failure to report: the launcher has stopped following, and stopSession sends
+ * another if the session still runs.
+ */
+async function sendInterrupt(
+  api: SandboxApi,
+  sessionId: string,
+  tally: EventTally,
+  sleep: (ms: number) => Promise<void>,
+  enough: () => boolean,
+  cut?: AbortSignal,
+): Promise<boolean> {
   for (let attempt = 0; attempt < INTERRUPT_ATTEMPTS; attempt += 1) {
     if (attempt > 0) await sleep(1000 * 2 ** (attempt - 1));
+    if (attempt > 0 && enough()) break;
     try {
       await api.sendEvents(sessionId, [{ type: "user.interrupt" }]);
       return true;
     } catch (error) {
+      if (cut?.aborted === true) return false;
       tally.errors.push(`interrupt failed: ${describe(error)}`);
     }
   }
@@ -462,7 +511,9 @@ interface Stopping {
  * it still runs, archived. A session that stops without the launcher having
  * seen it stop has its history replayed, so the tally is complete; that replay
  * answers no ask, since a confirmation could wake a session waiting on one.
- * Never throws.
+ * `api` gives up each call after `callMs`, and the whole takes at most
+ * STOP_CALL_LIMITS of them and the call under way, so a platform that does not
+ * answer cannot hold back the booking. Never throws.
  */
 async function stopSession(
   api: SandboxApi,
@@ -470,11 +521,19 @@ async function stopSession(
   tally: EventTally,
   sleep: (ms: number) => Promise<void>,
   log: (line: string) => void,
+  callMs: number,
+  onCostSeen?: (listCostUsd: number) => void,
 ): Promise<Stopping> {
+  const started = performance.now();
+  /** Whether this share of the whole time is used up. */
+  const past = (share: number): boolean => performance.now() - started > share * STOP_CALL_LIMITS * callMs;
   /** The platform's status: stopped (and the tally then completed), running, or unknown when the read failed. */
   const read = async (): Promise<"stopped" | "running" | "unknown"> => {
     const status = await api.retrieveSession(sessionId).then(
-      (session) => session.status,
+      (session) => {
+        reportCost(session, onCostSeen);
+        return session.status;
+      },
       (error: unknown) => {
         tally.errors.push(`status check failed: ${describe(error)}`);
         return null;
@@ -497,12 +556,12 @@ async function stopSession(
   // Only a read that said running counts: a failed read says nothing about the session.
   const runningAfterFinish = tally.finished && first === "running";
   log(`Session ${sessionId} has not been seen to stop; interrupting it again.`);
-  const interrupted = await sendInterrupt(api, sessionId, tally, sleep);
-  for (let poll = 0; poll < STOP_POLLS; poll += 1) {
+  const interrupted = await sendInterrupt(api, sessionId, tally, sleep, () => past(0.25));
+  for (let poll = 0; poll < STOP_POLLS && (poll === 0 || !past(0.75)); poll += 1) {
     if (poll > 0) await sleep(STOP_POLL_MS);
     if ((await read()) === "stopped") return { archived: false, runningAfterFinish, interrupted };
   }
-  for (let attempt = 0; attempt < ARCHIVE_ATTEMPTS; attempt += 1) {
+  for (let attempt = 0; attempt < ARCHIVE_ATTEMPTS && (attempt === 0 || !past(1)); attempt += 1) {
     if (attempt > 0) await sleep(2000 * attempt);
     try {
       await api.archiveSession(sessionId);
@@ -546,16 +605,20 @@ function stoppedBy(signal: AbortSignal): string {
  * The run was stopped through its abort signal (a signal to the launcher):
  * before the create, so nothing was created or spent, or after it, once the
  * session was stopped as at the deadline and its cost read and handed to
- * onCostKnown; nothing more is downloaded, and the run is not reviewed.
+ * onCostKnown; nothing more is downloaded, and the run is not reviewed. One
+ * that came during the review finds nothing left to stop: the review is then
+ * finished and kept, and `reviewFile` names it.
  */
 export class RunStoppedError extends Error {
   readonly sessionId: string | null;
-  constructor(signal: AbortSignal, session: Pick<RunTotals, "sessionId" | "stopped" | "archived"> | null) {
+  constructor(signal: AbortSignal, session: Pick<RunTotals, "sessionId" | "stopped" | "archived"> | null, reviewFile?: string) {
     const by = stoppedBy(signal);
     super(
       session === null
         ? `stopped by ${by} before a session was created; nothing was spent`
-        : `stopped by ${by}: session ${session.sessionId} ${
+        : reviewFile !== undefined
+          ? `stopped by ${by} during its review: session ${session.sessionId} is booked, and its record is complete in ${reviewFile}`
+          : `stopped by ${by}: session ${session.sessionId} ${
             session.stopped ? "has stopped" : session.archived ? "would not stop, so it was archived" : "had not stopped when its cost was read"
           }; its cost was read, and the run stopped before its review; collect it to review what it left`,
     );
@@ -665,8 +728,11 @@ export function checkRunBounds(bounds: RunBounds): void {
  * still runs, archived before the result is read.
  */
 export async function runSession(options: SessionRunOptions): Promise<SessionRunResult> {
-  const { api, state, facts, runDir, timeoutMinutes } = options;
+  const { state, facts, runDir, timeoutMinutes } = options;
   checkRunBounds(options);
+  const callMs = options.callTimeoutMs ?? CALL_TIMEOUT_MS;
+  // Every call has an end: one that stalls must not hold the run past its limit, or its booking back.
+  const api = boundedApi(options.api, callMs);
   const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
   const log = options.log ?? (() => undefined);
   const sleep = options.sleep ?? defaultSleep;
@@ -686,6 +752,8 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
   // A stop that came while the inputs uploaded: nothing is created. From the create on, it takes the deadline's path below.
   if (signal !== undefined && isAborted(signal)) throw new RunStoppedError(signal, null);
   options.beforeCreate?.(runId);
+  // The time limit counts from here: the session may start with the create, whenever its answer comes.
+  const sentAt = performance.now();
   const session = await createOrFind(
     api,
     {
@@ -715,11 +783,14 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
   options.onSessionCreated?.(sessionId);
   log(`Session ${sessionId} is ${session.status}.`);
 
+  // Aborted when the launcher stops following: what it then waits for (a stream's opening, a page of the history) is cut too.
+  const following = new AbortController();
+  const followed = boundedApi(options.api, callMs, following.signal);
   const tally = new EventTally(
     path.join(runDir, "events.jsonl"),
     // Nobody is watching: a call that needs a person is denied, with the reason.
     (toolUseEventId) =>
-      api.sendEvents(sessionId, [
+      followed.sendEvents(sessionId, [
         {
           type: "user.tool_confirmation",
           tool_use_id: toolUseEventId,
@@ -736,17 +807,19 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
   /** The deadline's last step: stop following, so stopSession, below, interrupts the session, waits for it and archives it if need be. */
   const stopFollowing = (): void => {
     run.giveUp = true;
+    following.abort();
     run.current?.close();
   };
+  const left = (ms: number): number => Math.max(0, ms - (performance.now() - sentAt));
   // Interrupt at the deadline (retried); stop waiting a grace period later, whatever happens.
   const interruptTimer = setTimeout(() => {
     run.timedOut = true;
     // From the interrupt on, an ask is left unanswered: a confirmation would wake the interrupted agent.
     tally.answering = false;
     log(`Time limit reached; interrupting ${sessionId}.`);
-    void sendInterrupt(api, sessionId, tally, sleep);
-  }, timeoutMinutes * 60_000);
-  const giveUpTimer = setTimeout(stopFollowing, timeoutMinutes * 60_000 + graceMs);
+    void sendInterrupt(followed, sessionId, tally, sleep, () => following.signal.aborted, following.signal);
+  }, left(timeoutMinutes * 60_000));
+  const giveUpTimer = setTimeout(stopFollowing, left(timeoutMinutes * 60_000 + graceMs));
   // A stop (a signal to the launcher) takes that path at once: no ask is answered from here on, and stopSession does the rest.
   const onAbort = (): void => {
     tally.answering = false;
@@ -769,10 +842,10 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
       if (done()) break;
       const before = tally.handled;
       try {
-        const stream = await api.openStream(sessionId);
+        const stream = await followed.openStream(sessionId);
         run.current = stream;
         try {
-          await tally.replay(api.listEvents(sessionId));
+          await tally.replay(followed.listEvents(sessionId));
           if (!done()) {
             for await (const event of stream.events) {
               await tally.handle(event);
@@ -793,25 +866,39 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
     signal?.removeEventListener("abort", onAbort);
     clearTimeout(interruptTimer);
     clearTimeout(giveUpTimer);
+    following.abort();
     // Even a session the stream said had stopped is checked: one the platform still reports running is stopped too.
-    stopping = await stopSession(api, sessionId, tally, sleep, log);
+    stopping = await stopSession(api, sessionId, tally, sleep, log, callMs, options.onCostSeen);
   }
 
-  return finishRun(api, sessionId, runDir, tally, run.timedOut, stopping, sleep, options.outputCaps, options.onCostKnown, signal);
+  const preconditionExpected = facts.task.precondition !== undefined;
+  return finishRun(api, sessionId, runDir, tally, run.timedOut, stopping, sleep, preconditionExpected, options.outputCaps, options.onCostKnown, options.onCostSeen, signal);
 }
 
 /**
  * Rebuilds a finished session's result from its history and fetches its
  * outputs again, without starting anything: for a run whose launcher stopped
  * after the session did (as the A4 trial's did, on an output it could not
- * download).
+ * download). `folder` is an empty one of the caller's: everything is written
+ * there, and nothing of an earlier record is touched. `beforeDownload` hears
+ * what the verifier reported before any output is fetched, and may refuse.
  */
-export async function recollectSession(api: SandboxApi, sessionId: string, runDir: string, log: (line: string) => void = () => undefined): Promise<SessionRunResult> {
-  await mkdir(path.join(runDir, "outputs"), { recursive: true });
-  const eventsFile = path.join(runDir, "events.jsonl");
-  await rm(eventsFile, { force: true });
-  const tally = new EventTally(eventsFile, () => Promise.resolve(), log);
+export async function recollectSession(options: {
+  readonly api: SandboxApi;
+  readonly sessionId: string;
+  readonly folder: string;
+  readonly preconditionExpected: boolean;
+  readonly beforeDownload: (verify: VerifyReport | null) => void;
+  readonly log?: ((line: string) => void) | undefined;
+  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+}): Promise<SessionRunResult> {
+  const { sessionId, folder } = options;
+  const api = boundedApi(options.api);
+  await mkdir(path.join(folder, "outputs"), { recursive: true });
+  const tally = new EventTally(path.join(folder, "events.jsonl"), () => Promise.resolve(), options.log ?? (() => undefined));
   await tally.replay(api.listEvents(sessionId));
   if (!tally.finished) throw new Error(`session ${sessionId} has not stopped; nothing to collect yet`);
-  return finishRun(api, sessionId, runDir, tally, false, { archived: false, runningAfterFinish: false, interrupted: false }, defaultSleep);
+  options.beforeDownload(tally.verify);
+  const stopping: Stopping = { archived: false, runningAfterFinish: false, interrupted: false };
+  return finishRun(api, sessionId, folder, tally, false, stopping, options.sleep ?? defaultSleep, options.preconditionExpected);
 }

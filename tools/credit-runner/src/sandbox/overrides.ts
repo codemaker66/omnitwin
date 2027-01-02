@@ -1,4 +1,4 @@
-import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES } from "../task.js";
+import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, MIN_BUDGET_USD } from "../task.js";
 
 /** A command-line number: positive, finite and, when `max` is given, no greater than it. */
 export function boundedNumber(value: string | undefined, name: string, max?: number): number | undefined {
@@ -9,9 +9,14 @@ export function boundedNumber(value: string | undefined, name: string, max?: num
   return parsed;
 }
 
-/** `--budget` obeys the spec's ceiling (task.ts), so a typo cannot pass the per-task limit. */
+/**
+ * `--budget` obeys the spec's own bounds (task.ts): a typo cannot pass the
+ * per-task limit, and collect --book cannot book less than any session has.
+ */
 export function budgetOverride(value: string | undefined): number | undefined {
-  return boundedNumber(value, "--budget", MAX_BUDGET_USD);
+  const parsed = boundedNumber(value, "--budget", MAX_BUDGET_USD);
+  if (parsed !== undefined && parsed < MIN_BUDGET_USD) throw new Error(`--budget must be at least ${String(MIN_BUDGET_USD)}`);
+  return parsed;
 }
 
 /** `--timeout` obeys the spec's limit: a whole number of minutes, at most 240. */

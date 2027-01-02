@@ -29,7 +29,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-const TEST_FILE = /(^|\/)(__tests__\/|[^/]+\.(test|spec)\.[cm]?[jt]sx?$)/u;
+// The same pattern as git.ts's, which a test holds this one to.
+const TEST_FILE = /(^|\/)(__tests__\/|[^/]+\.(test|spec)\.[cm]?[jt]sx?$|test_[^/]*\.py$|[^/]+_test\.py$)/u;
 // JavaScript or TypeScript: the files whose new names a test can fail on.
 const CODE_FILE = /\.[cm]?[jt]sx?$/iu;
 // Node in the sandbox image writes its compile cache into the working
@@ -142,7 +143,8 @@ const commits = log
   .filter((entry) => entry !== "")
   .map((entry) => {
     const [sha = "", body = ""] = entry.split("\x1f");
-    return { sha, trailer: body.includes(`Credit-Runner-Task: ${task.id}`) };
+    // A whole line below the subject: an id that only begins with this one is another task's, and a mention in a sentence is no trailer.
+    return { sha, trailer: body.split(/\r?\n/u).slice(1).some((line) => line.trimEnd() === `Credit-Runner-Task: ${task.id}`) };
   });
 result.commits = commits.map((commit) => commit.sha);
 if (commits.length === 0) problems.push("the branch has no commits on top of the base");
@@ -188,6 +190,8 @@ if (addOnlyCode.length > 0) {
 if (dirty.length === 0 && commits.length > 0) {
   result.branch = run(task.acceptance);
   if (result.branch.exitCode !== 0) problems.push("the acceptance command fails on the branch");
+  // What that run wrote must not be there for the run without the fix, which could then fail for it alone.
+  restore(head);
 
   /** @type {BaseRun} */
   let base = { mode: "none" };

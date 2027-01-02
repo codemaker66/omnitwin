@@ -111,7 +111,12 @@ export function gitResult(cwd: string, args: readonly string[], input?: Buffer):
   });
 }
 
-const TEST_FILE = /(^|\/)(__tests__\/|[^/]+\.(test|spec)\.[cm]?[jt]sx?$)/u;
+/**
+ * What counts as a test: the repository's vitest and Playwright files, and its
+ * Python tools' test files (unittest's and pytest's names). sandbox/verify.mjs
+ * holds the same pattern, and a test compares the two.
+ */
+const TEST_FILE = /(^|\/)(__tests__\/|[^/]+\.(test|spec)\.[cm]?[jt]sx?$|test_[^/]*\.py$|[^/]+_test\.py$)/u;
 
 export function isTestFile(file: string): boolean {
   return TEST_FILE.test(file.replace(/\\/gu, "/"));

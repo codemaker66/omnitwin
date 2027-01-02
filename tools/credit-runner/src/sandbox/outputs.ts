@@ -66,6 +66,32 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** The last part of a listed name, whatever folder the listing puts the file in. */
+function baseOf(file: OutputFile): string {
+  return segmentsOf(file.filename).pop() ?? "";
+}
+
+/** What a finished session's listing should hold, as far as the launcher can tell. */
+export interface ExpectedOutputs {
+  /** The commits the verifier counted, each of which format-patch writes as one file; null when it reported none. */
+  readonly patches: number | null;
+  /** The task has a precondition, so the brief asks for precondition.json. */
+  readonly precondition: boolean;
+}
+
+/**
+ * Whether a listing holds every file the review will ask for: as many
+ * format-patch files as the verifier counted commits (at least one), diff.patch
+ * and, for a task with a precondition, precondition.json. Until it does, it may
+ * only be filling up: the list also holds the session's copies of its inputs,
+ * so one that is not empty says nothing about the outputs.
+ */
+export function holdsExpected(files: readonly OutputFile[], expected: ExpectedOutputs): boolean {
+  const names = files.map(baseOf);
+  const patches = names.filter((name) => FORMAT_PATCH.test(name)).length;
+  return patches >= Math.max(1, expected.patches ?? 1) && names.includes("diff.patch") && (!expected.precondition || names.includes("precondition.json"));
+}
+
 /**
  * Decides, from the listing alone, what to download and under what names.
  * Nothing is fetched. The format-patch files are taken in the order of their
@@ -79,7 +105,6 @@ export function planOutputs(files: readonly OutputFile[], caps: OutputCaps = OUT
   const patches: OutputFile[] = [];
   const diffs: OutputFile[] = [];
   const preconditions: OutputFile[] = [];
-  const baseOf = (file: OutputFile): string => segmentsOf(file.filename).pop() ?? "";
   const patchOutputs = files.filter((file) => baseOf(file).toLowerCase().endsWith(".patch")).length;
   if (patchOutputs > MAX_PATCH_OUTPUTS) {
     refused.push(`${String(patchOutputs)} .patch outputs came back, more than the ${String(MAX_PATCH_OUTPUTS)} the launcher reads; none was downloaded`);
@@ -199,9 +224,11 @@ export async function* chunksOf(body: ReadableStream<Uint8Array>, signal?: Abort
 }
 
 /**
- * Streams `source` into `destination` (a launcher-chosen name; a collect into
- * the same run folder replaces it), holding one chunk at a time, and stops at
- * `maxBytes`: past it the file is removed and an OutputTooLargeError thrown.
+ * Streams `source` into `destination` (a launcher-chosen name), holding one
+ * chunk at a time, and stops at `maxBytes`: past it the file is removed and an
+ * OutputTooLargeError thrown. A write can take fewer bytes than it was given (a
+ * disk that is nearly full), so each chunk is written until all of it is; one
+ * of which nothing more is taken fails, and the partial file is removed.
  * Returns the bytes written.
  */
 export async function writeCapped(source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, destination: string, maxBytes: number): Promise<number> {
@@ -211,13 +238,18 @@ export async function writeCapped(source: AsyncIterable<Uint8Array> | Iterable<U
     for await (const chunk of source) {
       written += chunk.byteLength;
       if (written > maxBytes) throw new OutputTooLargeError(destination, maxBytes);
-      await handle.write(chunk);
+      for (let at = 0; at < chunk.byteLength; ) {
+        const { bytesWritten } = await handle.write(chunk, at, chunk.byteLength - at);
+        if (bytesWritten === 0) throw new Error(`the disk took only part of ${destination}; is it full?`);
+        at += bytesWritten;
+      }
     }
-  } catch (error) {
     await handle.close();
+  } catch (error) {
+    // Closed already when it was the close that failed.
+    await handle.close().catch(() => undefined);
     await rm(destination, { force: true });
     throw error;
   }
-  await handle.close();
   return written;
 }
