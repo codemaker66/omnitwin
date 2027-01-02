@@ -91,3 +91,6 @@ function covers(face: SheetFace, text: string): boolean {
 export function faceFor(text: string, preferred: SheetFace): SheetFace {
   return covers(preferred, text) ? preferred : FALLBACK[preferred];
 }
+
+/** Whether every letter of a string prints as itself, and none as the missing-glyph box. */
+export const prints = (text: string): boolean => covers("Inter-Regular", text);

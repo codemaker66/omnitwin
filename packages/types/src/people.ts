@@ -97,6 +97,13 @@ export function isUsablePhone(raw: string): boolean {
   return digitCount >= PHONE_DIGITS_MIN && digitCount <= PHONE_DIGITS_MAX;
 }
 
+/** Whether a name field holds a phone number and nothing else: a caller who
+ *  gave no name is filed under the number they rang from (T-1024). */
+export function isNumberForAName(value: string): boolean {
+  const digits = value.replace(/\D/gu, "").length;
+  return digits >= 6 && digits <= 15 && /^\+?[\d\s().-]+(?:,?\s*\(?(?:extension|extn|ext|x)\.?\s*\d+\s*\)?)?$/iu.test(value);
+}
+
 // ---------------------------------------------------------------------------
 // Shared building blocks
 // ---------------------------------------------------------------------------

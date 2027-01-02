@@ -25,68 +25,88 @@ describe("the venue's clock in words", () => {
 });
 
 describe("the printed sheet's times", () => {
+  /** Printed in the year of every day below. */
+  const PRINTED = "2026-10-01T08:00:00.000Z";
   // timing.setupBy opens the setup window (its name is historical); Ready by is
   // the planner's final time, else when guests come in (Blake, 18 Nov 2026).
   const final = (deadline: string): ReturnType<typeof EventInstructionsSchema.parse> =>
     EventInstructionsSchema.parse({ phaseDeadlines: [{ phase: "final", deadline }] });
 
   it("prints when setup starts, when the room must be ready and when guests come in, on the venue's clock", () => {
-    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 }, instructions: null }, LONDON))
-      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat, 3 Oct 2026");
+    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 }, instructions: null }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat 3 Oct");
     // December keeps the same wall clock; the offset is the venue's, not UTC's.
-    expect(formatSheetTimes({ timing: { eventStart: "2026-12-12T18:30:00.000Z", setupBy: "2026-12-12T16:00:00.000Z", bufferMinutes: 150 }, instructions: null }, LONDON))
-      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat, 12 Dec 2026");
+    expect(formatSheetTimes({ timing: { eventStart: "2026-12-12T18:30:00.000Z", setupBy: "2026-12-12T16:00:00.000Z", bufferMinutes: 150 }, instructions: null }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat 12 Dec");
+  });
+
+  it("says the day's year when it is printed in another, on the venue's clock", () => {
+    const sheet = { timing: { eventStart: "2027-01-02T18:30:00.000Z", setupBy: "2027-01-02T16:00:00.000Z", bufferMinutes: 150 }, instructions: null };
+    expect(formatSheetTimes(sheet, LONDON, "2026-12-30T09:00:00.000Z")).toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat 2 Jan 2027");
+    expect(formatSheetTimes(sheet, LONDON, "2027-01-01T00:30:00.000Z")).toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat 2 Jan");
   });
 
   it("takes the planner's final time as Ready by, and says when it is after guests come in", () => {
     const timing = { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 };
-    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T17:00:00.000Z") }, LONDON))
-      .toBe("Setup from 16:00 · Ready by 18:00 · Guests in 18:30 · Sat, 3 Oct 2026");
-    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T17:45:00.000Z") }, LONDON))
-      .toBe("Setup from 16:00 · Ready by 18:45, 15 min after guests come in · Guests in 18:30 · Sat, 3 Oct 2026");
+    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T17:00:00.000Z") }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 18:00 · Guests in 18:30 · Sat 3 Oct");
+    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T17:45:00.000Z") }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 18:45, 15 min after guests come in · Guests in 18:30 · Sat 3 Oct");
   });
 
   it("says why when no setup hour is set", () => {
-    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: null, bufferMinutes: null }, instructions: null }, LONDON))
-      .toBe("Setup from: not set, as no changeover time is recorded for this room · Ready by 18:30 · Guests in 18:30 · Sat, 3 Oct 2026");
+    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: null, bufferMinutes: null }, instructions: null }, LONDON, PRINTED))
+      .toBe("Setup from: not set, as no changeover time is recorded for this room · Ready by 18:30 · Guests in 18:30 · Sat 3 Oct");
   });
 
   // #454 round 1: a time on another day than guests come in carries its
   // weekday (YB3), and a window that leaves no time says so (YA5), as the PDF does.
   it("leads a setup start the evening before with its weekday, so it never reads as the guests' day", () => {
     // Saturday 3 October, guests in at 18:30; setup from Friday 17:00.
-    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-02T16:00:00.000Z", bufferMinutes: 1530 }, instructions: null }, LONDON))
-      .toBe("Setup from Fri 17:00 · Ready by 18:30 · Guests in 18:30 · Sat, 3 Oct 2026");
-    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-02T16:00:00.000Z", bufferMinutes: 1530 }, instructions: final("2026-10-02T21:00:00.000Z") }, LONDON))
-      .toBe("Setup from Fri 17:00 · Ready by Fri 22:00 · Guests in 18:30 · Sat, 3 Oct 2026");
+    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-02T16:00:00.000Z", bufferMinutes: 1530 }, instructions: null }, LONDON, PRINTED))
+      .toBe("Setup from Fri 17:00 · Ready by 18:30 · Guests in 18:30 · Sat 3 Oct");
+    expect(formatSheetTimes({ timing: { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-02T16:00:00.000Z", bufferMinutes: 1530 }, instructions: final("2026-10-02T21:00:00.000Z") }, LONDON, PRINTED))
+      .toBe("Setup from Fri 17:00 · Ready by Fri 22:00 · Guests in 18:30 · Sat 3 Oct");
   });
 
   it("says there is no time to set the room when the ready-by time is at or before setup starts", () => {
     const timing = { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 };
-    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T14:45:00.000Z") }, LONDON))
-      .toBe("Setup from 16:00 · Ready by 15:45 · No time to set the room · Guests in 18:30 · Sat, 3 Oct 2026");
-    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T15:00:00.000Z") }, LONDON))
-      .toBe("Setup from 16:00 · Ready by 16:00 · No time to set the room · Guests in 18:30 · Sat, 3 Oct 2026");
+    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T14:45:00.000Z") }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 15:45 · No time to set the room · Guests in 18:30 · Sat 3 Oct");
+    expect(formatSheetTimes({ timing, instructions: final("2026-10-03T15:00:00.000Z") }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 16:00 · No time to set the room · Guests in 18:30 · Sat 3 Oct");
   });
 
   // #454 round 2 (ZB2): with no booking the print line says what the PDF, the
   // phone card and the Day Board say, where it used to print nothing.
   it("prints a planner's time with no booking as Ready by, saying whose time it is, and with neither that no booking holds the room", () => {
-    expect(formatSheetTimes({ timing: null, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON))
+    expect(formatSheetTimes({ timing: null, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON, PRINTED))
       .toBe("Ready by 17:30 · The planner's time · no booking holds this room yet");
-    expect(formatSheetTimes({ timing: null, instructions: null }, LONDON)).toBe("No booking holds this room yet");
+    expect(formatSheetTimes({ timing: null, instructions: null }, LONDON, PRINTED)).toBe("No booking holds this room yet");
+  });
+
+  // A client whose own floor plan serves an event they are not let in to: the
+  // hours are left out of their sheet, and it never says there are none.
+  it("sends a client who is not given the hours to the venue for them, and keeps the planner's own time", () => {
+    expect(formatSheetTimes({ timing: null, hoursWithVenue: true, instructions: null }, LONDON, PRINTED)).toBe("Ask the venue for the hours");
+    expect(formatSheetTimes({ timing: null, hoursWithVenue: true, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON, PRINTED))
+      .toBe("Ready by 17:30 · Ask the venue for the hours");
+    // Another event of the plan is theirs to read: its hours stand.
+    const timing = { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 };
+    expect(formatSheetTimes({ timing, hoursWithVenue: true, instructions: null }, LONDON, PRINTED))
+      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat 3 Oct");
   });
 
   // T-1041: opened for an event since cancelled or lost, a sheet with no hours
   // of its own never reads as a room waiting for its booking.
   it("says an event is no longer going ahead only where it would say no booking holds the room", () => {
     const timing = { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 };
-    expect(formatSheetTimes({ timing: null, instructions: null }, LONDON, true)).toBe("No longer going ahead");
-    expect(formatSheetTimes({ timing: null, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON, true))
+    expect(formatSheetTimes({ timing: null, instructions: null }, LONDON, PRINTED, true)).toBe("No longer going ahead");
+    expect(formatSheetTimes({ timing: null, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON, PRINTED, true))
       .toBe("Ready by 17:30 · The planner's time · no booking holds this room yet");
     // Another event that is going ahead holds the room: its hours stand.
-    expect(formatSheetTimes({ timing, instructions: null }, LONDON, true))
-      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat, 3 Oct 2026");
+    expect(formatSheetTimes({ timing, instructions: null }, LONDON, PRINTED, true))
+      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat 3 Oct");
   });
 });
 

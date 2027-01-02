@@ -1,0 +1,200 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/hallkeeper.spec.ts src/components/hallkeeper/ChairNotes.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/InteractiveFloorPlan.tsx src/components/hallkeeper/PrintedChairNotes.tsx src/components/hallkeeper/SavedFloorPlan.tsx src/lib/__tests__/chair-note-marks.test.ts src/lib/__tests__/table-names.test.ts src/lib/chair-note-marks.ts src/lib/find-words.ts src/lib/table-names.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-floor-plan.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-compiler.test.ts src/services/hallkeeper-pdf-v2.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/fonts.ts src/services/sheet-pdf/plan-drawing.ts src/services/sheet-pdf/style.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/chair-words.test.ts src/__tests__/names-of-many-countries.ts src/__tests__/plan-numbers.test.ts src/__tests__/sheet-brief.test.ts src/chair-words.ts src/index.ts src/plan-numbers.ts src/sheet-brief.ts"
+        },
+        {
+          "name": "planted-faults-aa",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs aa"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "planted-faults-ab",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs ab"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-names-hosted.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-names-hosted.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-names-hosted.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "types",
+        "names": [
+          "names-a-number-beside-its-chair-touches-another",
+          "names-a-number-stands-on-the-next-guest-s-chair",
+          "names-a-number-is-not-tied-to-its-chair",
+          "rings-rings-lie-over-each-other",
+          "rings-one-that-has-no-room-on-its-chair-is-left-out",
+          "rings-a-name-s-number-has-a-ring",
+          "rings-a-line-runs-over-another-chair-s-middle",
+          "rings-a-number-stands-on-a-line",
+          "numbers-those-on-their-chairs-touch",
+          "numbers-none-stands-beside-its-chair",
+          "numbers-thirty-equal-words-come-before-one-allergy",
+          "numbers-a-need-of-thirty-is-thirty-needs-where-each-has-a-name-beside-it",
+          "rings-two-rings-touch-by-their-lines",
+          "plan-a-long-room-is-never-turned",
+          "plan-every-room-is-turned",
+          "plan-the-room-is-turned-as-in-a-mirror",
+          "plan-the-pieces-are-not-turned-with-it",
+          "plan-the-pieces-are-turned-the-other-way",
+          "plan-the-walls-keep-their-places-when-it-is-turned",
+          "plan-a-small-room-fills-the-paper",
+          "plan-it-is-higher-than-the-paper",
+          "plan-what-stands-outside-the-room-is-off-the-paper",
+          "seating-plan-a-ring-stands-at-the-corner",
+          "rings-the-small-plan-has-them-on-the-chairs",
+          "rings-a-table-s-note-has-no-number",
+          "rings-a-table-s-takes-the-room-of-a-guest-s-at-it",
+          "rings-a-table-s-second-corner-is-off-the-table",
+          "numbers-one-stands-outside-the-room",
+          "numbers-one-without-room-is-not-told",
+          "numbers-a-line-runs-over-another-number",
+          "numbers-a-line-begins-beside-its-chair",
+          "numbers-a-line-runs-into-its-ring",
+          "numbers-a-line-stops-short-of-its-number",
+          "words-a-ring-is-not-said",
+          "words-a-line-is-not-said",
+          "words-a-line-is-said-where-there-is-none",
+          "words-nobody-hears-that-the-room-is-turned",
+          "words-what-has-no-room-is-not-said",
+          "words-what-has-no-room-is-the-others",
+          "rings-a-number-may-stand-on-another-guest-with-words",
+          "rings-a-line-may-run-over-another-guest-with-words",
+          "ring-it-may-touch-the-next-chair",
+          "ring-one-that-lies-well-inside-a-wide-chair-counts-as-clear-of-it",
+          "ring-only-its-middle-is-held-against-the-next-chair",
+          "ring-half-of-it-may-lie-over-the-next-chair-s-edge",
+          "ring-it-may-stand-against-the-next-chair-s-edge-without-a-gap"
+        ]
+      }
+    },
+    "aa": {
+      "steps": [],
+      "faults": {
+        "against": "against-aa.txt",
+        "pkg": "api",
+        "names": [
+          "letters-12-beside-arabic-letters-prints-as-21",
+          "pdf-a-number-has-the-next-one-s-words",
+          "pdf-the-names-are-listed-twice",
+          "pdf-a-few-names-are-not-listed",
+          "pdf-a-note-without-room-on-page-1-does-not-say-where-it-is"
+        ]
+      }
+    },
+    "ab": {
+      "steps": [],
+      "faults": {
+        "against": "against-ab.txt",
+        "pkg": "api",
+        "names": [
+          "pdf-every-note-is-said-to-be-on-the-seating-plan",
+          "pdf-where-the-names-are-is-not-said",
+          "pdf-page-1-s-plan-does-not-speak-of-the-other",
+          "pdf-on-the-seating-plan-no-number-stands-on-its-chair",
+          "pdf-a-line-from-a-number-is-not-drawn"
+        ]
+      }
+    }
+  }
+}

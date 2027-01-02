@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import PDFDocument from "pdfkit";
-import type { HallkeeperFloorPlan } from "@omnitwin/types";
+import { planLabel, type HallkeeperFloorPlan } from "@omnitwin/types";
 import { buildHallkeeperFloorPlan, footprintCorners, projectHallkeeperFloorPlan } from "../services/hallkeeper-floor-plan.js";
-import { drawScaleBar, drawSheetPlan, planLabel } from "../services/sheet-pdf/plan-drawing.js";
+import { drawScaleBar, drawSheetPlan } from "../services/sheet-pdf/plan-drawing.js";
 import { registerSheetFonts } from "../services/sheet-pdf/fonts.js";
 import { extractEventSheet } from "../services/event-sheet-extractor.js";
 import { pdfStreams } from "./helpers/pdf-text.js";
