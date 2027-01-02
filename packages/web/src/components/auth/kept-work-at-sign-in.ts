@@ -8,7 +8,8 @@ import { useAuthStore } from "../../stores/auth-store.js";
 // What a person left on this device goes when they sign in here, whichever
 // staff page that lands them on. Each page sends its own by itself, and only
 // while it is open: the event-day board its tasks and issues, the Day Board
-// its facts and the steps on requests, the setup sheet its checks. A
+// its facts, the steps on requests and every sheet's checks, the setup sheet
+// every sheet's checks too. A
 // hallkeeper lands on the Day Board, and a task of theirs would wait there
 // unseen. So the staff shell and the setup sheet try the rest once, as the
 // person becomes known. What the server does not take stays for the page it
@@ -16,7 +17,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 // ---------------------------------------------------------------------------
 
 const BOARD: readonly KeptKind[] = ["task_status", "issue_create"];
-const DAY_BOARD: readonly KeptKind[] = ["observation_record", "request_step"];
+const DAY_BOARD: readonly KeptKind[] = ["observation_record", "request_step", "check"];
 const NOTHING: readonly KeptKind[] = [];
 /** The setup sheet sends the checks of every sheet as it opens. */
 export const SENT_BY_THE_SHEET: readonly KeptKind[] = ["check"];
