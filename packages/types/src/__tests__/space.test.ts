@@ -18,10 +18,6 @@ import {
 } from "../space.js";
 import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, TRADES_HALL_SHAPED_ROOM_SLUGS, isTradesHallShapedRoomSlug } from "../trades-hall-room-floors.js";
 
-// ---------------------------------------------------------------------------
-// Test fixtures
-// ---------------------------------------------------------------------------
-
 const VALID_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const VALID_VENUE_UUID = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
 const VALID_DATETIME = "2025-01-15T10:30:00.000Z";
@@ -70,10 +66,6 @@ const validCreateSpace = {
   floorPlanOutline: validRectangle,
 };
 
-// ---------------------------------------------------------------------------
-// SpaceIdSchema
-// ---------------------------------------------------------------------------
-
 describe("SpaceIdSchema", () => {
   it("accepts a valid UUID", () => {
     expect(SpaceIdSchema.safeParse(VALID_UUID).success).toBe(true);
@@ -87,10 +79,6 @@ describe("SpaceIdSchema", () => {
     expect(SpaceIdSchema.safeParse("").success).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// SpaceSlugSchema
-// ---------------------------------------------------------------------------
 
 describe("SpaceSlugSchema", () => {
   it("accepts a valid slug", () => {
@@ -117,10 +105,6 @@ describe("SpaceSlugSchema", () => {
     expect(SpaceSlugSchema.safeParse("grand-").success).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// SpaceDimensionsSchema — client-side convenience type (numbers, not strings)
-// ---------------------------------------------------------------------------
 
 describe("SpaceDimensionsSchema", () => {
   it("accepts valid dimensions", () => {
@@ -204,10 +188,6 @@ describe("SpaceDimensionsSchema", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// FloorPlanPointSchema
-// ---------------------------------------------------------------------------
-
 describe("FloorPlanPointSchema", () => {
   it("accepts valid coordinates", () => {
     expect(FloorPlanPointSchema.safeParse({ x: 0, y: 0 }).success).toBe(true);
@@ -246,10 +226,6 @@ describe("FloorPlanPointSchema", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// FloorPlanOutlineSchema
-// ---------------------------------------------------------------------------
-
 describe("FloorPlanOutlineSchema", () => {
   it("accepts a triangle (3 points — minimum)", () => {
     expect(FloorPlanOutlineSchema.safeParse(validTriangle).success).toBe(true);
@@ -280,10 +256,6 @@ describe("FloorPlanOutlineSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// SpaceSchema — full entity (flat widthM/lengthM/heightM strings)
-// ---------------------------------------------------------------------------
 
 describe("SpaceSchema", () => {
   it("accepts a fully valid space", () => {
@@ -504,10 +476,6 @@ describe("CreateSpaceSchema", () => {
     expect(CreateSpaceSchema.safeParse({ ...validCreateSpace, heightM: -1 }).success).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Trades Hall Room Constants — validate through schemas
-// ---------------------------------------------------------------------------
 
 describe("Trades Hall room constants", () => {
   it("Grand Hall has its laser-scanned dimensions and clear height", () => {

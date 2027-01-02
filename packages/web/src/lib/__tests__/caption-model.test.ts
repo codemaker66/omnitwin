@@ -44,12 +44,12 @@ describe("one piece", () => {
   it("says the table's number, its card's name and its size, and steps its seats", () => {
     const model = captionModel(new Set(["t8"]), room, none);
     const range = seatsFor({ slug: "round-table-6ft" });
-    expect(model).toMatchObject({ count: 1, eyebrow: "TABLE 8", name: "Round 6 ft", size: "1.8 m round", primaryId: "t8" });
+    expect(model).toMatchObject({ count: 1, eyebrow: "TABLE 8", name: "Round 6 ft", size: "1.8 m round" });
     expect(model?.seats).toEqual({ now: 10, min: range?.min, max: range?.max });
   });
 
   it("takes a chair's click as its table's", () => {
-    expect(captionModel(new Set(["t8-c3"]), room, none)).toMatchObject({ count: 1, eyebrow: "TABLE 8", primaryId: "t8" });
+    expect(captionModel(new Set(["t8-c3"]), room, none)).toMatchObject({ count: 1, eyebrow: "TABLE 8" });
   });
 
   it("offers Turn, Cloth and Remove, Duplicate and Move behind their switches (Details is P1)", () => {

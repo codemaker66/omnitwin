@@ -7,7 +7,7 @@ import { prepareFrozenPlan, type ProjectedFrozenPlan } from "../../../lib/hallke
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { eventDateParts, eventLead, eventWeekday, relativeAge, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  claimLine, eventCalendarDate, hallkeepersEmailed, reviewStage, STATUS_IN_WORDS, timelineSentence, venueShown, waitingSince,
+  claimLine, eventCalendarDate, hallkeepersEmailed, reviewStage, STATUS_IN_WORDS, timelineSentence, venueShown,
 } from "./review-desk-format.js";
 import { ReviewStageChip } from "./ReviewStages.js";
 
@@ -697,9 +697,4 @@ function ReviewTimeline({ history, status }: {
       {history === null && status === "error" && <p className="enq-next__hint">The timeline could not be read.</p>}
     </>
   );
-}
-
-/** Since when this review has waited, for the overview. */
-export function waitedWords(entry: PendingReviewEntry, nowMs: number): string | null {
-  return relativeAge(waitingSince(entry), nowMs);
 }

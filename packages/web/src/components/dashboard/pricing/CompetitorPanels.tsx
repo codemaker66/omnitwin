@@ -67,10 +67,6 @@ function capitalised(words: string): string {
   return words.replace(/^the /u, "").replace(/^./u, (first) => first.toUpperCase());
 }
 
-// ---------------------------------------------------------------------------
-// At rest
-// ---------------------------------------------------------------------------
-
 export function WatchOverview({ watch, busy, onStart, onAdd, onCheckPages }: {
   readonly watch: CompetitorWatch;
   readonly busy: WatchBusy | null;
@@ -122,10 +118,6 @@ export function WatchOverview({ watch, busy, onStart, onAdd, onCheckPages }: {
     </aside>
   );
 }
-
-// ---------------------------------------------------------------------------
-// One venue in the set
-// ---------------------------------------------------------------------------
 
 export function CompetitorPanel(props: {
   readonly competitor: Competitor;
@@ -468,10 +460,6 @@ function LossesSection({ competitor, timeZone }: { readonly competitor: Competit
   );
 }
 
-// ---------------------------------------------------------------------------
-// Adding or changing a venue
-// ---------------------------------------------------------------------------
-
 export interface CompetitorDraft {
   readonly name: string;
   readonly website: string;
@@ -661,10 +649,6 @@ export function CompetitorForm({ venueId, competitor, today, saving: savingHere,
     </form>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Recording a figure
-// ---------------------------------------------------------------------------
 
 export interface CaptureDraft {
   readonly sourceKind: CaptureSourceKind;

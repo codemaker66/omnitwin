@@ -27,11 +27,15 @@ class SourceManifestTests(unittest.TestCase):
         self.git("config", "gc.auto", "0")
         self.expected = {}
         for name in sm.REQUIRED_SOURCES:
-            data = (Path(__file__).parent / "fixtures/pinned-twin-performance.spec.ts").read_bytes() if name == sm.BENCHMARK_PATH else ("fixture " + name + "\n").encode()
+            data = ("fixture " + name + "\n").encode()
             file = self.repo / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(data)
             self.expected[name] = hashlib.sha256(data).hexdigest()
+        # The real benchmark is held to the real pin by the runs of source_manifest.py in ci.yml.
+        pin = patch.object(sm, "BENCHMARK_SHA256", self.expected[sm.BENCHMARK_PATH])
+        pin.start()
+        self.addCleanup(pin.stop)
         self.commit = self.commit_worktree()
 
     def git(self, *args, data=None):

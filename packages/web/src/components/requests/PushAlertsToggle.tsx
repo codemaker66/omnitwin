@@ -101,5 +101,3 @@ export function PushAlertsToggle({ venueId, deviceKind }: PushAlertsToggleProps)
     </div>
   );
 }
-
-export default PushAlertsToggle;

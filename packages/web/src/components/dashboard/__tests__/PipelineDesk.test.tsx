@@ -1610,7 +1610,7 @@ describe("a colleague's change to the same deal", () => {
         await Promise.resolve();
       });
       // It names what was typed, which went with the panel, and stays until it is dismissed.
-      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays])).toEqual([[notice, "error", true]]); });
+      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays, toast.person])).toEqual([[notice, "error", true, "u1"]]); });
       expect(screen.queryByText(/changed elsewhere/u)).toBeNull();
       expect(screen.queryByText("The value did not save. It is as it was.")).toBeNull();
     });
@@ -1795,23 +1795,6 @@ describe("a colleague's change to the same deal", () => {
     const toasts = render(<ToastContainer />);
     expect(within(toasts.container).queryByRole("alert")).toBeNull();
     expect(useToastStore.getState().toasts).toEqual([]);
-  });
-
-  it("stamps a notice that stays with the person whose save it is", async () => {
-    useToastStore.setState({ toasts: [] });
-    let answerWith: (error: unknown) => void = () => undefined;
-    mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
-    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2" ? detail({}, { id: "opp2", title: "Merchants dinner" }) : detail()));
-    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { answerWith = reject; }));
-    render(<PipelineDesk />);
-    const panel = within(await openDeal());
-    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
-    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
-    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
-    fireEvent.click(row(/^Merchants dinner,/u));
-    await screen.findByRole("heading", { level: 2, name: "Merchants dinner" });
-    await act(async () => { answerWith(new Error("Unavailable")); await Promise.resolve(); });
-    await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => toast.person)).toEqual(["u1"]); });
   });
 
   it("ties each Saved elsewhere hint to the field it speaks of, so the field says it when it is read", async () => {

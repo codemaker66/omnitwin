@@ -280,7 +280,7 @@ async function setupMocks(page, role) {
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
   });
-  await page.route(`${API}/events/${EVENT_ID}/change-feed*`, (route) => {
+  await page.route(`${API}/events/${EVENT_ID}/changes-awaiting-acknowledgement`, (route) => {
     void route.fulfill({ json: { data: [] } });
   });
   await page.route(`${API}/ops-tasks/${TASK_ID}/status`, (route) => {

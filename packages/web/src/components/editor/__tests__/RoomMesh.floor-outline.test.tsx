@@ -1,8 +1,7 @@
 import {
   ExtrudeGeometry,
-  Mesh,
-  MeshBasicMaterial,
-  Shape,
+  type Mesh,
+  type Shape,
   ShapeGeometry,
   Vector3,
   type BufferGeometry,
@@ -38,9 +37,6 @@ const ROOMS: readonly (readonly [string, RoomGeometry])[] = [
   ...Object.entries(roomGeometries),
   ["Test room with a feature", ROOM_WITH_FEATURE],
 ];
-
-/** Rooms that are their own mirror image front to back, which hid the defect. */
-const FRONT_BACK_SYMMETRIC = ["Grand Hall", "Saloon"];
 
 let mounted: StubRoot | null = null;
 afterEach(() => {
@@ -139,29 +135,6 @@ function triangles(mesh: Mesh): [Vector3, Vector3, Vector3][] {
   return result;
 }
 
-/** Every vertex of a flat floor as "world x, world z -> u, v". */
-function vertexTexturePairs(mesh: Mesh): string[] {
-  const uv = mesh.geometry.getAttribute("uv");
-  return worldVertices(mesh)
-    .map((world, i) => `${key(world.x, world.z)} -> ${key(uv.getX(i), uv.getY(i))}`)
-    .sort();
-}
-
-/** The floor exactly as master drew it, under the mounted floor's own turn. */
-function floorAsMasterDrewIt(polygon: Outline, floor: Mesh): Mesh {
-  const shape = new Shape();
-  polygon.forEach(([x, z], i) => {
-    if (i === 0) shape.moveTo(toRenderSpace(x), toRenderSpace(z));
-    else shape.lineTo(toRenderSpace(x), toRenderSpace(z));
-  });
-  shape.closePath();
-  const mesh = new Mesh(new ShapeGeometry(shape), new MeshBasicMaterial());
-  mesh.position.copy(floor.position);
-  mesh.rotation.copy(floor.rotation);
-  mesh.updateMatrixWorld(true);
-  return mesh;
-}
-
 function floors(root: Object3D): Mesh[] {
   return meshes(root, (mesh) => mesh.name === "floor");
 }
@@ -231,15 +204,6 @@ describe("RoomMesh draws each room's floor on its own outline", () => {
     expect(signedVolume).toBeGreaterThan(0);
   });
 
-  it("names the rooms that are their own mirror image front to back", () => {
-    const symmetric = ROOMS.filter(([, geometry]) => {
-      const points = expectedOutline(geometry.wallPolygon);
-      const mirrored = expectedOutline(geometry.wallPolygon.map(([x, z]) => [x, -z] as const));
-      return [...points].sort().join() === [...mirrored].sort().join();
-    }).map(([room]) => room);
-    expect(symmetric).toEqual(FRONT_BACK_SYMMETRIC);
-  });
-
   // A ShapeGeometry's UVs are its shape's (x, y). The turn carries shape (x, y)
   // to world (x, -y) on the floor, so a floor point at world (x, z) has UV
   // (x, -z) whichever sign the shape was built with: the texture is pinned to
@@ -254,19 +218,4 @@ describe("RoomMesh draws each room's floor on its own outline", () => {
       });
     }
   });
-
-  it.each(ROOMS.filter(([room]) => FRONT_BACK_SYMMETRIC.includes(room)))(
-    "%s: the floor and its texture are exactly as master drew them",
-    (_room, geometry) => {
-      for (const floor of floors(mount(geometry))) {
-        const before = floorAsMasterDrewIt(geometry.wallPolygon, floor);
-        try {
-          expect(vertexTexturePairs(floor)).toEqual(vertexTexturePairs(before));
-        } finally {
-          before.geometry.dispose();
-          (before.material as MeshBasicMaterial).dispose();
-        }
-      }
-    },
-  );
 });

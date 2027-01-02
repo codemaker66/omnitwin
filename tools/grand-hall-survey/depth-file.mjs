@@ -1,4 +1,4 @@
-// A station's depth map on disk, for render-depth.mjs and ../surveyed-rooms/render-depth-room.mjs:
+// A station's depth map on disk, for ../surveyed-rooms/render-depth-room.mjs:
 // six faces of size x size 32-bit floats (page/index.html, renderCubeDistance), so exactly
 // 24 * size * size bytes. A run that was stopped while it wrote a map used to leave a short file
 // under the map's own name, which every later run then skipped.

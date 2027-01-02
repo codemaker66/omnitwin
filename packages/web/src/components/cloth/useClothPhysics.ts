@@ -50,13 +50,6 @@ export function computeSmoothedVelocity(
 }
 
 /**
- * Compute the Euclidean length of a 3D vector.
- */
-export function vectorLength(v: readonly [number, number, number]): number {
-  return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-}
-
-/**
  * Update displacement intensity based on current speed.
  * Grows quickly when moving, decays smoothly when stopped.
  */

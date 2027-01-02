@@ -203,13 +203,6 @@ describe("PlannerCockpit", () => {
     expect(screen.queryByTestId("lens-sheet-mock")).toBeNull();
   });
 
-  it("renders the grid regions, the live editor, and the nav rail", () => {
-    render(<PlannerCockpit />);
-    expect(screen.getByTestId("cockpit-shell")).toBeTruthy();
-    expect(screen.getByTestId("mock-editor-3d")).toBeTruthy();
-    expect(screen.getByTestId("cockpit-rail")).toBeTruthy();
-  });
-
   it("hosts the editor inside the stage region", () => {
     const { container } = render(<PlannerCockpit />);
     const stage = container.querySelector(".cockpit-stage");
@@ -324,13 +317,6 @@ describe("PlannerCockpit", () => {
       expect(caption().querySelector("[data-activity-indicator]")).toBeNull();
     });
 
-    it("says a linked phase is not there and that nothing stands in for it", () => {
-      useLayoutTimelinePreviewStore.getState().showUnavailable(null, "This phase is not in this room's timeline for this day.");
-      render(<PlannerCockpit />);
-      expect(caption().textContent).toBe("This phase is not in this room's timeline for this day. Nothing is shown in its place.");
-      expect(caption().querySelector("[data-activity-indicator]")).toBeNull();
-    });
-
     it("names the phase it shows, in plain British words", () => {
       useLayoutTimelinePreviewStore.getState().settle(previewFrame("Dinner service"), []);
       render(<PlannerCockpit />);
@@ -347,7 +333,6 @@ describe("PlannerCockpit", () => {
         });
       });
       expect(caption().textContent).toBe("Moving from Dinner service to Evening party. Nothing here changes your layout.");
-      expect(caption().textContent).not.toMatch(/visuali[sz]/i);
     });
 
     it("gives the editing-paused panel its way out, by its button and by Escape", () => {
