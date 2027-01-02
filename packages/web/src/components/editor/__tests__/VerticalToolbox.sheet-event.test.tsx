@@ -58,7 +58,6 @@ beforeEach(() => {
   media.narrow = false;
   media.coarse = false;
   window.localStorage.clear();
-  window.localStorage.setItem("omnitwin_onboarding_seen", "1");
   opened.mockClear();
   vi.spyOn(window, "open").mockImplementation(opened);
   useEditorStore.setState({ configId: LAYOUT });

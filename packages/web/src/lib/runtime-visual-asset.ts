@@ -7,10 +7,6 @@ export interface RuntimeSplatUrlResult {
   readonly error: string | null;
 }
 
-export interface RuntimeSplatUrlSearchOptions {
-  readonly allowManualUrl?: boolean;
-}
-
 function result(
   ok: boolean,
   url: string | null,
@@ -49,21 +45,4 @@ export function parseRuntimeSplatUrl(rawUrl: string | null | undefined): Runtime
   }
 
   return result(true, trimmed, extension, null);
-}
-
-export function runtimeSplatUrlFromSearchParams(
-  searchParams: URLSearchParams,
-  options: RuntimeSplatUrlSearchOptions = {},
-): RuntimeSplatUrlResult {
-  const rawUrl = searchParams.get("splatUrl");
-  const trimmed = rawUrl?.trim() ?? "";
-  if (trimmed.length > 0 && options.allowManualUrl === false) {
-    return result(
-      false,
-      null,
-      null,
-      "Manual runtime asset URLs are disabled in this build; use a registered runtime package.",
-    );
-  }
-  return parseRuntimeSplatUrl(rawUrl);
 }

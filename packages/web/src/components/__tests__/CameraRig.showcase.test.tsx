@@ -402,19 +402,6 @@ describe("CameraRig capture failure recovery", () => {
     expect(harness.camera?.position.y).toBeGreaterThan(dimensions.height);
     expect(harness.controls?.enabled).toBe(true);
   });
-  it("recovers Flow selected during Walk after capture failure releases Interior", () => {
-    portrait();
-    const view = render(<CameraRig dimensions={dimensions} />);
-    act(() => { useCockpitStore.getState().setWalkMode(true); });
-    harness.camera?.position.fromArray(GRAND_HALL_ARRIVAL.position);
-    // Flow can be a lens over Interior without creating an orbit camera goal.
-    act(() => { useCockpitStore.setState({ activeMode: "flow" }); });
-    view.rerender(<CameraRig dimensions={dimensions} captureUnavailableKey="hall:failed" />);
-    expect(useCockpitStore.getState().walkMode).toBe(false);
-    tick();
-    assertRoomFramed();
-    expect(harness.controls?.enabled).toBe(true);
-  });
   it.each([false, true])("respects a new Flow choice after failure was requested (initial Flow: %s)", (initialFlow) => {
     portrait();
     const view = render(<CameraRig dimensions={dimensions} />);

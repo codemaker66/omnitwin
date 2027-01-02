@@ -389,6 +389,46 @@ describe("media-container Source Facts inspector", () => {
     expectFailure(await inspect(malformed), "BMFF_BOX_SIZE_INVALID");
   });
 
+  it("refuses a box that ends after the one it lies in, and a rest too short for a box", async () => {
+    const ftyp = isoBmffFixture().subarray(0, 20);
+    const mdat = box("mdat", Buffer.alloc(16));
+    const tooLong = box("mvhd", Buffer.alloc(100));
+    tooLong.writeUInt32BE(tooLong.length + 8, 0);
+    expectFailure(await inspect(Buffer.concat([ftyp, box("moov", tooLong), mdat])), "BMFF_BOX_SIZE_INVALID");
+    const withRest = box("moov", box("mvhd", Buffer.alloc(100)), Buffer.alloc(4));
+    expectFailure(await inspect(Buffer.concat([ftyp, withRest, mdat])), "BMFF_BOX_TILING_INVALID");
+  });
+
+  it("knows a picture by all of its first bytes, not by some of them", async () => {
+    for (const [picture, position] of [
+      [jpegFixture(), 0], [jpegFixture(), 1], [jpegFixture(), 2],
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((position) => [pngFixture(), position] as const),
+    ] as const) {
+      picture[position] = 0x0c;
+      expectFailure(await inspect(picture), "MEDIA_CONTAINER_UNRECOGNIZED");
+    }
+  });
+
+  it("refuses a picture that is written to while it is read", async () => {
+    const bytes = jpegFixture();
+    await withHandle(bytes, async (handle) => {
+      const realStat = handle.stat.bind(handle);
+      let looks = 0;
+      Object.defineProperty(handle, "stat", {
+        value: async () => {
+          const stats = await realStat();
+          looks += 1;
+          if (looks > 1) stats.mtimeMs += 1;
+          return stats;
+        },
+      });
+      expectFailure(
+        await inspectMediaContainerSourceFacts(handle, bytes.length, "a".repeat(64)),
+        "MEDIA_CONTAINER_SOURCE_CHANGED",
+      );
+    });
+  });
+
   it("rejects unsupported JPEG coding markers and HEIF-family BMFF brands", async () => {
     expectFailure(await inspect(jpegFixture(0xc8)), "JPEG_CODING_PROCESS_UNSUPPORTED");
     expectFailure(await inspect(isoBmffFixture({ majorBrand: "heim" })), "BMFF_HEIF_AVIF_UNSUPPORTED");

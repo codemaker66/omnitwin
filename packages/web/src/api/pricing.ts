@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   LineItemSchema, ModifierSchema, PRICING_RULE_CHANGED_SINCE_SEEN, PRICING_RULE_SEEN_FIELDS, PricingTypeSchema,
-  type LineItem, type PricingRuleSeen, type PricingRuleSeenField,
+  type PricingRuleSeen, type PricingRuleSeenField,
 } from "@omnitwin/types";
 import { ApiError, api } from "./client.js";
 
@@ -15,8 +15,6 @@ import { ApiError, api } from "./client.js";
 // plain interfaces — they are outbound payloads, not parsed from untrusted
 // JSON.
 // ---------------------------------------------------------------------------
-
-export type { LineItem };
 
 // A price by guest count, and a day's or month's adjustment (a multiplier),
 // as the rule was written. One the API holds in another shape reads as

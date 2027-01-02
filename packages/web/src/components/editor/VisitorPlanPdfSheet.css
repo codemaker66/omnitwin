@@ -108,5 +108,4 @@
 @media (prefers-reduced-motion: reduce) {
   .visitor-pdf-sheet__backdrop,
   .visitor-pdf-sheet { animation: none; }
-  .visitor-pdf-sheet__close { transition: none; }
 }

@@ -58,10 +58,6 @@ export function PanelFrame({ label, layout, onClose, children }: {
   );
 }
 
-// ---------------------------------------------------------------------------
-// At rest
-// ---------------------------------------------------------------------------
-
 export function DeskOverview(props: {
   readonly canSetPrices: boolean;
   readonly setters: readonly string[];
@@ -98,10 +94,6 @@ export function DeskOverview(props: {
     </aside>
   );
 }
-
-// ---------------------------------------------------------------------------
-// One rate
-// ---------------------------------------------------------------------------
 
 export function RatePanel(props: {
   readonly rule: DeskRule;
@@ -195,10 +187,6 @@ export function RatePanel(props: {
     </PanelFrame>
   );
 }
-
-// ---------------------------------------------------------------------------
-// One suggestion
-// ---------------------------------------------------------------------------
 
 type Direction = PricingAdviceItem["reasons"][number]["direction"];
 

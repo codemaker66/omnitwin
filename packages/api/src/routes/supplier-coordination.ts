@@ -211,27 +211,20 @@ async function loadPackSource(db: Database, handoffPackId: string): Promise<{
   readonly handoffPackId: string;
   readonly eventId: string | null;
   readonly venueId: string;
-  readonly venueName: string | null;
   readonly status: string;
   readonly snapshotHash: string;
-  readonly version: number;
   readonly sourceLabel: string;
-  readonly compiledAt: Date;
 } | null> {
   const [source] = await db.select({
     handoffPackId: handoffPacks.id,
     eventId: handoffPacks.eventId,
     venueId: configurations.venueId,
-    venueName: venues.name,
     status: handoffPacks.status,
     snapshotHash: handoffPacks.snapshotHash,
-    version: handoffPacks.version,
     sourceLabel: handoffPacks.sourceLabel,
-    compiledAt: handoffPacks.compiledAt,
   })
     .from(handoffPacks)
     .innerJoin(configurations, eq(handoffPacks.configId, configurations.id))
-    .leftJoin(venues, eq(configurations.venueId, venues.id))
     .where(and(eq(handoffPacks.id, handoffPackId), isNull(configurations.deletedAt)))
     .limit(1);
   return source ?? null;
@@ -288,17 +281,12 @@ function uniqueNonNull(values: readonly (string | null)[]): readonly string[] {
 }
 
 async function resolveSupplier(db: Database, supplierId: string | null, venueId: string): Promise<{
-  readonly id: string;
-  readonly name: string;
-  readonly venueId: string | null;
   readonly contactName: string | null;
   readonly email: string | null;
   readonly phone: string | null;
 } | "missing" | "venue_mismatch" | null> {
   if (supplierId === null) return null;
   const [supplier] = await db.select({
-    id: suppliers.id,
-    name: suppliers.name,
     venueId: suppliers.venueId,
     contactName: suppliers.contactName,
     email: suppliers.email,
@@ -801,7 +789,6 @@ async function buildSupplierSafePackView(
     });
   } catch (error: unknown) {
     onDetailsFailed(error);
-    passDetails = undefined;
   }
 
   return SupplierSafePackViewSchema.parse({

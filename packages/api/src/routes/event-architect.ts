@@ -22,7 +22,7 @@ import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.j
 import { AIAccessPolicy, AIAssistantDisabledError, AIDraftsUnavailableError } from "../services/ai-access.js";
 import {
   DisabledAIGenerationAdapter,
-  createAIStructuredGenerationAdapterFromEnv,
+  createAIGenerationAdapterFromEnv,
   type AIStructuredGenerationAdapter,
 } from "../services/ai-assistant.js";
 import { AIBudgetReachedError, venueAllowanceMeter, type AIUsageMeter } from "../services/ai-usage.js";
@@ -232,7 +232,7 @@ export async function eventArchitectRoutes(
   const briefReader = opts.briefReader
     ?? (opts.env === undefined
       ? new DisabledAIGenerationAdapter()
-      : createAIStructuredGenerationAdapterFromEnv(opts.env, opts.aiUsage ?? venueAllowanceMeter(db, opts.env, server.log)));
+      : createAIGenerationAdapterFromEnv(opts.env, opts.aiUsage ?? venueAllowanceMeter(db, opts.env, server.log)));
   const access = opts.access ?? (opts.env === undefined ? AIAccessPolicy.unrestricted() : AIAccessPolicy.fromEnv(opts.env));
 
   // -------------------------------------------------------------------------

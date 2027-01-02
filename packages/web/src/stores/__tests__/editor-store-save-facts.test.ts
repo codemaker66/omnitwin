@@ -170,6 +170,16 @@ describe("why a save did not land", () => {
     expect(store()).toMatchObject({ saveError: null, saveErrorCode: null });
   });
 
+  it("says what is missing when the layout has no revision, and sends nothing", async () => {
+    open([editor(T1, 10)], true);
+    useEditorStore.setState({ configRevision: null, saveErrorCode: "UNAUTHORIZED" });
+    expect(await store().saveToServer(true)).toBe(false);
+    expect(store()).toMatchObject({
+      saveError: "Cannot save because the layout revision is missing. Reload the layout and try again.", saveErrorCode: null, isDirty: true,
+    });
+    expect(configApi.authBatchSave).not.toHaveBeenCalled();
+  });
+
   it("reads a review-lock refusal as view-only, in review, until the layout is editable again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     open([editor(T1, 10)], true);

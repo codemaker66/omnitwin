@@ -798,10 +798,6 @@ export async function transitionRequestCore(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Read
-// ---------------------------------------------------------------------------
-
 export interface HandoverShiftOk {
   readonly ok: true;
   readonly handedOver: readonly VenueRequest[];

@@ -654,5 +654,3 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
     </section>
   );
 }
-
-export default ClientRequests;
