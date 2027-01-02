@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { OPEN_OPPORTUNITY_STAGES, ProposalStatusSchema, SENT_PROPOSAL_STATUSES, proposalMustHaveEvent } from "@omnitwin/types";
 import { z } from "zod";
-import { bookings, enquiries, events, opportunities, proposalDepositRequests, proposals } from "../db/schema.js";
+import { bookings, enquiries, events, opportunities, payments, proposalDepositRequests, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { enquiryEventNaming, eventReached, makeEnquiryEvent, readEnquiryWaits } from "./enquiry-event.js";
 import { createEventFor, readEnquiryReach, setEnquiryEvent, type BindConn } from "./event-binding.js";
@@ -98,14 +98,14 @@ export interface ProposalForEvent {
 
 /** The refusal an edit meets when it would move the event of a proposal something was agreed on. */
 export const PROPOSAL_EVENT_FIXED = {
-  error: "This proposal has an agreement or a deposit request, so it stays with its event.",
+  error: "This proposal has an agreement, a deposit request or a payment on record, so it stays with its event.",
   code: "PROPOSAL_EVENT_FIXED",
 } as const;
 
 /** Thrown inside an edit's transaction, so nothing it wrote on the way (an enquiry's link, a new event) is kept. */
 export class ProposalEventFixed extends Error {
   constructor() {
-    super("The proposal's event is fixed by an agreement or a deposit request");
+    super("The proposal's event is fixed by an agreement, a deposit request or a payment");
     this.name = "ProposalEventFixed";
   }
 }
@@ -292,10 +292,12 @@ export async function ensureProposalEvent(conn: BindConn, proposal: ProposalForE
   return eventId;
 }
 
-/** Whether something was agreed on the proposal: an agreement, or a deposit request in force. */
+/** Whether something was agreed on the proposal: an agreement, a deposit request in force, or money the venue took for it. */
 async function hasPapers(conn: BindConn, proposalId: string): Promise<boolean> {
   const papers = await readProposalPapers(conn, proposalId);
-  return papers.hasAgreement || papers.request !== null;
+  if (papers.hasAgreement || papers.request !== null) return true;
+  const [payment] = await conn.select({ id: payments.id }).from(payments).where(eq(payments.proposalId, proposalId)).limit(1);
+  return payment !== undefined;
 }
 
 /** Whether the event is only this proposal's: no enquiry, undeleted deal or other undeleted proposal is on it, and

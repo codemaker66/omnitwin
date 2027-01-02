@@ -1,0 +1,292 @@
+%% own rule-C a confirmed one asked again for the rule
+@BM
+toState === "ink" && currentState !== "ink"
+=>
+toState === "ink"
+@@
+%% bookings rule-C a confirmed one asked again for the rule
+@BM
+toState === "ink" && currentState !== "ink"
+=>
+toState === "ink"
+@@
+%% own rule-K the first acceptance is the day said
+@RD
+.orderBy(asc(proposalStatusHistory.createdAt))
+=>
+.orderBy(desc(proposalStatusHistory.createdAt))
+@@
+%% own rule-L one that is over keeps its deposit
+@RD
+new Set(["draft", "sent", "changes_requested"])
+=>
+new Set(["draft", "sent", "changes_requested", "withdrawn", "declined", "expired"])
+@@
+%% own rule-f archived: the first time counts
+@DP
+.orderBy(asc(proposalStatusHistory.createdAt));
+=>
+.orderBy(desc(proposalStatusHistory.createdAt));
+@@
+%% deposits rule-f archived: the first time counts
+@DP
+.orderBy(asc(proposalStatusHistory.createdAt));
+=>
+.orderBy(desc(proposalStatusHistory.createdAt));
+@@
+%% own beside-B an owner at another venue is told
+@HP
+return owner.venueId === venueId && holdOwnerRoles.has(owner.role);
+=>
+return holdOwnerRoles.has(owner.role);
+@@
+%% promotion beside-B an owner at another venue is told
+@HP
+return owner.venueId === venueId && holdOwnerRoles.has(owner.role);
+=>
+return holdOwnerRoles.has(owner.role);
+@@
+%% own beside-F a confirmed event that was emptied stays
+@EB
+!(isPipelineEventStatus(from) && await stillAskedFor(conn, eventId))
+=>
+!(await stillAskedFor(conn, eventId))
+@@
+%% event beside-F a confirmed event that was emptied stays
+@EB
+!(isPipelineEventStatus(from) && await stillAskedFor(conn, eventId))
+=>
+!(await stillAskedFor(conn, eventId))
+@@
+%% own beside-H a declined proposal still asks for the event
+@EB
+notInArray(proposals.status, ["declined", "withdrawn", "expired"])
+=>
+notInArray(proposals.status, ["expired"])
+@@
+%% event beside-H a declined proposal still asks for the event
+@EB
+notInArray(proposals.status, ["declined", "withdrawn", "expired"])
+=>
+notInArray(proposals.status, ["expired"])
+@@
+%% own beside-K join: archived from anything offered
+@JB
+offers.filter(({ id }) => accepted.has(id))
+=>
+offers
+@@
+%% own beside-L join: one that waits on a deal is offered
+@JB
+reached.kind === "several" || reached.kind === "waits" ||
+=>
+reached.kind === "several" ||
+@@
+%% event beside-L join: one that waits on a deal is offered
+@JB
+reached.kind === "several" || reached.kind === "waits" ||
+=>
+reached.kind === "several" ||
+@@
+%% own beside-M join: an enquiry beside its own accepted proposal
+@JB
+if (eventId === null || !offered.has(eventId)) found.push
+=>
+found.push
+@@
+%% own beside-N join: its own event offered
+@JB
+const anotherEvent = booking.eventId === null ? undefined : or(
+=>
+const anotherEvent = booking.eventId !== "" ? undefined : or(
+@@
+%% erase Q the reason naming them on another booking stays
+@PE
+or(among(bookings.enquiryId, [...leaving]), ...mentions)
+=>
+or(among(bookings.enquiryId, [...leaving]))
+@@
+%% erase R the reason on their own booking stays unless it names them
+@PE
+(row.enquiryId !== null && leaving.has(row.enquiryId)) || namesThem
+=>
+namesThem
+@@
+%% erase S a kept person's spare enquiry takes the reason
+@PE
+new Set(ofAKeptPerson(records) ? [] : records.enquiries.map
+=>
+new Set(records.enquiries.map
+@@
+%% own days-C ending at four in the morning takes the next day
+@PD
+endsAt.getTime() - 1
+=>
+endsAt.getTime()
+@@
+%% own days-F interest only counts for the run
+@PD
+inArray(bookings.kind, ["hold", "ink"])
+=>
+inArray(bookings.kind, ["hold", "ink", "prospect"])
+@@
+%% own days-H its first confirmation speaks, not its newest
+@PD
+.orderBy(asc(bookingConfirmations.confirmedAt), asc(bookingConfirmations.id))
+=>
+.orderBy(sql`${bookingConfirmations.confirmedAt} desc`)
+@@
+%% own days-I a confirmed one that had no deposit takes it
+@PD
+ && basis.deposit.state === "met"
+=>
+@@
+%% own days-J another request's deposit is the same
+@PD
+ && basis.deposit.requestId === requestId
+=>
+@@
+%% own days-K another proposal's deposit is the same
+@PD
+ && basis.accepted.proposalId === proposalId
+=>
+@@
+%% own notice-B the bookings are not held
+@RN
+.orderBy(asc(bookings.id))
+        .for("no key update");
+=>
+.orderBy(asc(bookings.id));
+@@
+%% deposits notice-B the bookings are not held
+@RN
+.orderBy(asc(bookings.id))
+        .for("no key update");
+=>
+.orderBy(asc(bookings.id));
+@@
+%% own notice-G a confirmed one loses its notice
+@RN
+, or(ne(bookings.kind, "ink"), ne(bookings.status, "active"))
+=>
+@@
+%% promotion notice-G a confirmed one loses its notice
+@RN
+, or(ne(bookings.kind, "ink"), ne(bookings.status, "active"))
+=>
+@@
+%% answers notice-G a confirmed one loses its notice
+@RN
+, or(ne(bookings.kind, "ink"), ne(bookings.status, "active"))
+=>
+@@
+%% own routes-D the hold owners of a new confirmed booking are not alerted
+@RB
+announcePromotionNotices(request.log, result.promotionNotices);
+    return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+=>
+return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+@@
+%% bookings routes-D the hold owners of a new confirmed booking are not alerted
+@RB
+announcePromotionNotices(request.log, result.promotionNotices);
+    return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+=>
+return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+@@
+%% promotion routes-D the hold owners of a new confirmed booking are not alerted
+@RB
+announcePromotionNotices(request.log, result.promotionNotices);
+    return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+=>
+return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+@@
+%% own routes-F one confirmed in between is listed
+@RCa
+eq(bookings.status, "active"),
+        inArray(bookings.kind, ["hold", "prospect"]),
+=>
+@@
+%% bookings routes-F one confirmed in between is listed
+@RCa
+eq(bookings.status, "active"),
+        inArray(bookings.kind, ["hold", "prospect"]),
+=>
+@@
+%% own routes-I a deleted venue takes a rule
+@RR
+and(eq(venues.id, venueId), isNull(venues.deletedAt))
+=>
+eq(venues.id, venueId)
+@@
+%% own routes-L acceptance by a status step tells nobody
+@RP
+if (parsed.data.status === "accepted") await besideTheRequest(
+=>
+if (parsed.data.status === "accepted" && request.id === "") await besideTheRequest(
+@@
+%% answers routes-L acceptance by a status step tells nobody
+@RP
+if (parsed.data.status === "accepted") await besideTheRequest(
+=>
+if (parsed.data.status === "accepted" && request.id === "") await besideTheRequest(
+@@
+%% own routes-N the public step tells nobody
+@RP
+if (toStatus === "accepted") await besideTheRequest(
+=>
+if (toStatus === "accepted" && request.id === "") await besideTheRequest(
+@@
+%% answers routes-N the public step tells nobody
+@RP
+if (toStatus === "accepted") await besideTheRequest(
+=>
+if (toStatus === "accepted" && request.id === "") await besideTheRequest(
+@@
+%% own routes-R a part given back is told as paid again
+@RS
+outcome.kind !== "applied" || outcome.after !== "paid" || outcome.before === "paid"
+=>
+outcome.kind !== "applied"
+@@
+%% deposits routes-R a part given back is told as paid again
+@RS
+outcome.kind !== "applied" || outcome.after !== "paid" || outcome.before === "paid"
+=>
+outcome.kind !== "applied"
+@@
+%% promotionb beside-B an owner at another venue is told
+@HP
+return owner.venueId === venueId && holdOwnerRoles.has(owner.role);
+=>
+return holdOwnerRoles.has(owner.role);
+@@
+%% promotionb notice-G a confirmed one loses its notice
+@RN
+, or(ne(bookings.kind, "ink"), ne(bookings.status, "active"))
+=>
+@@
+%% promotionb routes-D the hold owners of a new confirmed booking are not alerted
+@RB
+announcePromotionNotices(request.log, result.promotionNotices);
+    return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+=>
+return reply.status(result.status).send({ data: serializeBooking(result.booking) });
+@@
+%% answersb notice-G a confirmed one loses its notice
+@RN
+, or(ne(bookings.kind, "ink"), ne(bookings.status, "active"))
+=>
+@@
+%% answersb routes-L acceptance by a status step tells nobody
+@RP
+if (parsed.data.status === "accepted") await besideTheRequest(
+=>
+if (parsed.data.status === "accepted" && request.id === "") await besideTheRequest(
+@@
+%% answersb routes-N the public step tells nobody
+@RP
+if (toStatus === "accepted") await besideTheRequest(
+=>
+if (toStatus === "accepted" && request.id === "") await besideTheRequest(
+@@

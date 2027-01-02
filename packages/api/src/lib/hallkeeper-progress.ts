@@ -63,6 +63,24 @@ export function progressEventFor(input: {
   return linkedEventIds.length === 1 ? linkedEventIds[0] ?? null : null;
 }
 
+/** How far ahead of the server a press may say it was made and still be
+ *  believed: a tablet's clock is corrected by the server's own, so a minute or
+ *  two is a slow answer, and an hour is a wrong clock. */
+export const PRESS_AHEAD_MS = 5 * 60_000;
+
+/**
+ * Whether a tick that waited on a device was pressed before the row was last
+ * taken off, and so must not go over that.
+ *
+ * A press that says it is still to come was made at a moment nobody knows.
+ * It is then the older of the two: the person is asked, which costs a press,
+ * where the other way round a correction would be undone without a word.
+ */
+export function tickedBeforeUntick(pressedAt: Date, untickedAt: Date, now: Date): boolean {
+  if (pressedAt.getTime() - now.getTime() > PRESS_AHEAD_MS) return true;
+  return pressedAt.getTime() < untickedAt.getTime();
+}
+
 /** The checked state that results from applying a resolved mutation. */
 export function checkedStateAfter(mutation: ProgressMutation, existing: boolean): boolean {
   switch (mutation) {
