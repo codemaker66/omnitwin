@@ -332,23 +332,7 @@ describe("a setup sheet whose layout's events change while it is open", () => {
 
     const notice = await theChange();
     expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_AN_EVENT}`);
-    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
-    expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]);
-  });
-
-  it("never says an event is no longer going ahead when it left the layout's events and still goes ahead", async () => {
-    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
-    mount(`?eventId=${EVENT_A}`);
-    fireEvent.click(await row(false));
-    await waitFor(() => { expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]); });
-    await settle();
-
-    // An archived variant, or a phase frozen on another layout: still going ahead, no longer this layout's.
-    venue.set(EVENT_A, "left the layout");
-    await showAgain();
-
-    const notice = await theChange();
-    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_AN_EVENT}`);
+    // The server answers the same when the event left the layout and still goes ahead: the page can't say that it doesn't.
     expect(notice.textContent).not.toMatch(/no longer going ahead/u);
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
     expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]);

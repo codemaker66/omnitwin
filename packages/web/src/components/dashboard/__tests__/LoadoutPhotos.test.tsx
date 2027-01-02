@@ -25,7 +25,7 @@ const OPS = { id: "u1", email: "", role: "staff", platformRole: "none" as const,
 const NEXT_PERSON = { ...OPS, id: "u2", name: "Fiona Grant" };
 
 let onServer: LoadoutDetailPhoto[] = [];
-let name = "Dinner reset";
+const name = "Dinner reset";
 
 const photo = (fileId: string, filename: string, caption: string | null = null): LoadoutDetailPhoto => ({
   id: `photo-of-${fileId}`, fileId, caption, sortOrder: onServer.length, fileKey: `k/${filename}`, filename, contentType: "image/jpeg", readUrl: null,
@@ -77,7 +77,6 @@ function typeCaption(of: string, words: string): HTMLElement {
 
 beforeEach(() => {
   onServer = [];
-  name = "Dinner reset";
   onServer = [photo("file-of-main.jpg", "main.jpg", "Main entrance")];
   act(() => { useAuthStore.getState().setUser(OPS); });
   useToastStore.setState({ toasts: [] });
@@ -654,5 +653,48 @@ describe("a loadout whose read never answers", () => {
     late.resolve(detail());
     await wait(10);
     expect(screen.getByRole("heading", { name })).toBeTruthy();
+  });
+});
+
+describe("the order of a loadout's photos", () => {
+  const move = (filename: string, way: "up" | "down"): HTMLButtonElement =>
+    screen.getByRole<HTMLButtonElement>("button", { name: `Move ${filename} ${way}` });
+  /** Each photo's moves that can be pressed now, in the order on screen. */
+  const offered = (): string[] => screen.getAllByRole<HTMLButtonElement>("button", { name: /^Move .+ (?:up|down)$/u })
+    .filter((button) => !button.disabled).map((button) => button.getAttribute("aria-label") ?? "");
+
+  beforeEach(() => {
+    onServer = [...onServer, photo("file-of-stage.jpg", "stage.jpg")];
+    onServer = [...onServer, photo("file-of-bar.jpg", "bar.jpg")];
+    vi.mocked(loadoutsApi.reorderPhotos).mockImplementation((_loadout, ids) => {
+      onServer = ids.flatMap((id) => onServer.filter((one) => one.id === id));
+      return Promise.resolve(onServer);
+    });
+  });
+
+  it("moves the photo that was pressed one place up or down", async () => {
+    await open();
+    expect(move("bar.jpg", "up").textContent).toBe("Move Up");
+    fireEvent.click(move("bar.jpg", "up"));
+    await waitFor(() => { expect(offered()).toEqual(["Move main.jpg down", "Move bar.jpg up", "Move bar.jpg down", "Move stage.jpg up"]); });
+    expect(linked()).toEqual(["main.jpg", "bar.jpg", "stage.jpg"]);
+
+    expect(move("main.jpg", "down").textContent).toBe("Move Down");
+    fireEvent.click(move("main.jpg", "down"));
+    await waitFor(() => { expect(offered()).toEqual(["Move bar.jpg down", "Move main.jpg up", "Move main.jpg down", "Move stage.jpg up"]); });
+    expect(linked()).toEqual(["bar.jpg", "main.jpg", "stage.jpg"]);
+  });
+
+  it("offers no move past the first place or the last, and none while an order is being saved", async () => {
+    const saving = held<LoadoutDetailPhoto[]>();
+    vi.mocked(loadoutsApi.reorderPhotos).mockReturnValueOnce(saving.promise);
+    await open();
+    const ends = ["Move main.jpg down", "Move stage.jpg up", "Move stage.jpg down", "Move bar.jpg up"];
+    expect(offered()).toEqual(ends);
+
+    fireEvent.click(move("stage.jpg", "up"));
+    await waitFor(() => { expect(offered()).toEqual([]); });
+    saving.resolve(onServer);
+    await waitFor(() => { expect(offered()).toEqual(ends); });
   });
 });

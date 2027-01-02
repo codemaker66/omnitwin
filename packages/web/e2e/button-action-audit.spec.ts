@@ -100,7 +100,6 @@ interface DashboardMockState {
   readonly deletedPricingRules: string[];
   readonly restoredPricingRules: string[];
   readonly createdPipelineOpportunities: string[];
-  readonly enquiryOpportunityRequests: string[];
   readonly pipelineStageUpdates: string[];
   readonly completedPipelineTasks: string[];
   readonly addedPipelineTasks: string[];
@@ -987,7 +986,6 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   const deletedPricingRules: string[] = [];
   const restoredPricingRules: string[] = [];
   const createdPipelineOpportunities: string[] = [];
-  const enquiryOpportunityRequests: string[] = [];
   const pipelineStageUpdates: string[] = [];
   const completedPipelineTasks: string[] = [];
   const addedPipelineTasks: string[] = [];
@@ -1328,21 +1326,6 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
       opportunities: [{ ...opportunityFixture({ stage: opportunityStage }), contactName: null }],
     }) } });
   });
-  await page.route(`${API}/crm/from-enquiry/**`, (route) => {
-    const enquiryId = decodeURIComponent(route.request().url().split("/").pop() ?? "");
-    enquiryOpportunityRequests.push(enquiryId);
-    void route.fulfill({
-      json: {
-        data: {
-          created: true,
-          opportunity: opportunityFixture({ sourceEnquiryId: enquiryId }),
-          clientAccount: null,
-          contact: null,
-          followUpTask: pipelineTaskFixture(),
-        },
-      },
-    });
-  });
   await page.route(`${API}/opportunities`, (route) => {
     const body = route.request().postDataJSON() as {
       readonly title?: string;
@@ -1667,7 +1650,6 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     deletedPricingRules,
     restoredPricingRules,
     createdPipelineOpportunities,
-    enquiryOpportunityRequests,
     pipelineStageUpdates,
     completedPipelineTasks,
     addedPipelineTasks,

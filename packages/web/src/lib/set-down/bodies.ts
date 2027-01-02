@@ -320,11 +320,11 @@ function isCrafted(slug: string): slug is CraftedFurnitureSlug {
 
 /**
  * The body to set down for a piece. A crafted slug returns its own body; any
- * other piece (an imported model, a proxy box) takes a family template from
- * its catalogue category, table shape and size, or a generic cabinet if the
- * catalogue does not know it. `scale` (a placed item's scale) scales feet and
- * lengths by itself and mass by its cube; a scale that is not a positive
- * number counts as 1, and one beyond 0.01–100 is held to that range.
+ * other piece takes a family template from its catalogue category, table shape
+ * and size, or a generic cabinet if the catalogue does not know it. `scale`
+ * (a placed item's scale) scales feet and lengths by itself and mass by its
+ * cube; a scale that is not a positive number counts as 1, and one beyond
+ * 0.01–100 is held to that range.
  */
 export function bodyFor(slug: string, scale?: number): SetDownBody {
   const s = sane(scale);

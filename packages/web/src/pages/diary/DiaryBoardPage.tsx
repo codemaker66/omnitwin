@@ -1827,5 +1827,3 @@ export function DiaryBoardPage(): ReactElement {
     </DashboardLayout>
   );
 }
-
-export default DiaryBoardPage;

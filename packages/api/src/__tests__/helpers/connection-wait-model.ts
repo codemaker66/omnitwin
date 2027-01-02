@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Duplex } from "node:stream";
+import type { Duplex } from "node:stream";
 import type { Pool, PoolClient } from "pg";
 import {
   connectionWaitRefusalIn,
@@ -9,7 +9,22 @@ import {
   type ConnectionWaitEvent,
   type StartTimer,
 } from "../../db/connection-wait.js";
-import { processIdOf, ready, type ModelWebSocketClass } from "./refused-begin-model.js";
+import {
+  cstring,
+  frame,
+  loggedIn,
+  ModelSocket,
+  ModelWorld,
+  nextOrder,
+  ONE_ROW,
+  processIdOf,
+  ready,
+  settle,
+  takeSteps,
+  webSocketClass,
+  type ModelWebSocketClass,
+  type RunResult,
+} from "./refused-begin-model.js";
 
 // ---------------------------------------------------------------------------
 // A model of waiting for a connection, run on the pools and drivers as
@@ -59,45 +74,7 @@ export interface WaitScenario {
   readonly closes: boolean;
 }
 
-// --- The protocol, as a server writes it ----------------------------------
-
-function int32(value: number): Buffer {
-  const bytes = Buffer.alloc(4);
-  bytes.writeInt32BE(value);
-  return bytes;
-}
-
-function int16(value: number): Buffer {
-  const bytes = Buffer.alloc(2);
-  bytes.writeInt16BE(value);
-  return bytes;
-}
-
-function cstring(text: string): Buffer {
-  return Buffer.from(`${text}\0`, "utf8");
-}
-
-function frame(type: string, ...parts: readonly Buffer[]): Buffer {
-  const body = Buffer.concat(parts);
-  return Buffer.concat([Buffer.from(type, "ascii"), int32(body.length + 4), body]);
-}
-
-function loggedIn(pid: number): Buffer {
-  return Buffer.concat([frame("R", int32(0)), frame("S", cstring("server_version"), cstring("16.0")), frame("K", int32(pid), int32(pid)), ready("I")]);
-}
-
-const ONE_ROW = Buffer.concat([
-  frame("T", int16(1), cstring("?column?"), int32(0), int16(0), int32(23), int16(4), int32(-1), int16(0)),
-  frame("D", int16(1), int32(1), Buffer.from("1")),
-  frame("C", cstring("SELECT 1")),
-]);
-
 // --- The model's server ---------------------------------------------------
-
-interface Step {
-  readonly label: string;
-  readonly take: () => void;
-}
 
 class Backend {
   readonly pid: number;
@@ -168,51 +145,28 @@ class Backend {
   }
 }
 
-class WaitWorld {
-  readonly violations: string[] = [];
+class WaitWorld extends ModelWorld {
   readonly backends: Backend[] = [];
   /** Every statement text the server was sent, in order. */
   readonly statements: string[] = [];
-  readonly lent = new Set<number>();
-  progress = 0;
-  inFlight = 0;
   /** The database is back: every login is answered at once, and no step waits. */
   atOnce = false;
-  private readonly steps: Step[] = [];
   private readonly logins: readonly LoginFate[];
   private loginsAsked = 0;
 
   constructor(logins: readonly LoginFate[]) {
+    super();
     this.logins = logins;
   }
 
-  touch(): void {
-    this.progress += 1;
-  }
-
-  violate(what: string): void {
-    this.violations.push(what);
-  }
-
   step(label: string, take: () => void): () => void {
-    const step: Step = { label, take };
+    const step = { label, take };
     this.steps.push(step);
     this.touch();
     return () => {
       const at = this.steps.indexOf(step);
       if (at >= 0) this.steps.splice(at, 1);
     };
-  }
-
-  enabled(): readonly Step[] {
-    return [...this.steps].sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
-  }
-
-  take(step: Step): void {
-    const at = this.steps.indexOf(step);
-    if (at >= 0) this.steps.splice(at, 1);
-    this.touch();
-    step.take();
   }
 
   accept(toClient: (bytes: Buffer) => void, hangUp: () => void): Backend {
@@ -261,112 +215,9 @@ class WaitWorld {
     if (this.lent.has(pid)) this.violate(`the pool lent connection ${String(pid)} while it was already lent`);
     this.lent.add(pid);
   }
-
-  released(pid: number): void {
-    this.touch();
-    this.lent.delete(pid);
-  }
 }
 
 // --- What the drivers are handed ------------------------------------------
-
-class ModelSocket extends Duplex {
-  private readonly world: WaitWorld;
-  private backend: Backend | null = null;
-
-  constructor(world: WaitWorld) {
-    super({ allowHalfOpen: false });
-    this.world = world;
-  }
-
-  connect(): this {
-    this.world.inFlight += 1;
-    setImmediate(() => {
-      this.world.inFlight -= 1;
-      this.backend = this.world.accept((bytes) => { this.push(bytes); }, () => { this.push(null); });
-      this.emit("connect");
-    });
-    return this;
-  }
-
-  setNoDelay(): this {
-    return this;
-  }
-
-  setKeepAlive(): this {
-    return this;
-  }
-
-  ref(): this {
-    return this;
-  }
-
-  unref(): this {
-    return this;
-  }
-
-  _read(): void {
-    // The server pushes when it has something to say.
-  }
-
-  _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
-    this.backend?.fromClient(chunk);
-    callback();
-  }
-
-  _final(callback: (error?: Error | null) => void): void {
-    this.backend?.end();
-    callback();
-  }
-
-  _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
-    this.backend?.end();
-    callback(error);
-  }
-}
-
-type SocketEventListener = (event: { readonly data?: Buffer }) => void;
-
-function webSocketClass(world: WaitWorld): ModelWebSocketClass {
-  return class ModelWebSocket {
-    binaryType = "arraybuffer";
-    private readonly listeners = new Map<string, SocketEventListener[]>();
-    private readonly backend: Backend;
-    private closed = false;
-
-    constructor(_url: string) {
-      this.backend = world.accept(
-        (bytes) => { this.dispatch("message", { data: bytes }); },
-        () => {
-          if (this.closed) return;
-          this.closed = true;
-          this.dispatch("close", {});
-        },
-      );
-      world.inFlight += 1;
-      setImmediate(() => {
-        world.inFlight -= 1;
-        this.dispatch("open", {});
-      });
-    }
-
-    addEventListener(type: string, listener: SocketEventListener): void {
-      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-    }
-
-    send(data: Uint8Array): void {
-      this.backend.fromClient(Buffer.from(data));
-    }
-
-    close(): void {
-      this.backend.end();
-    }
-
-    private dispatch(type: string, event: { readonly data?: Buffer }): void {
-      for (const listener of this.listeners.get(type) ?? []) listener(event);
-    }
-  };
-}
 
 type ModelConnectCallback = (error: Error | undefined, client: PoolClient | undefined, done: (release?: Error | boolean) => void) => void;
 
@@ -403,28 +254,8 @@ interface Caller {
   gotClient: boolean;
 }
 
-function nextTurn(): Promise<void> {
-  return new Promise((resolve) => { setImmediate(resolve); });
-}
-
-async function settle(world: WaitWorld): Promise<boolean> {
-  let quiet = 0;
-  for (let turn = 0; turn < 20_000; turn += 1) {
-    const before = world.progress;
-    await nextTurn();
-    quiet = world.progress === before && world.inFlight === 0 ? quiet + 1 : 0;
-    if (quiet >= 3) return true;
-  }
-  return false;
-}
-
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-interface RunResult {
-  readonly decisions: readonly { readonly chosen: number; readonly of: number }[];
-  readonly violations: readonly string[];
 }
 
 async function runOnce(driver: WaitDriver, scenario: WaitScenario, choices: readonly number[]): Promise<RunResult> {
@@ -511,19 +342,7 @@ async function runOnce(driver: WaitDriver, scenario: WaitScenario, choices: read
     });
   }
 
-  const decisions: { chosen: number; of: number }[] = [];
-  let rested = await settle(world);
-  for (let turn = 0; rested && turn < 1_000; turn += 1) {
-    const enabled = world.enabled();
-    if (enabled.length === 0) break;
-    const chosen = Math.min(choices[decisions.length] ?? 0, enabled.length - 1);
-    if (enabled.length > 1) decisions.push({ chosen, of: enabled.length });
-    const step = enabled[chosen];
-    if (step === undefined) break;
-    await new Promise<void>((resolve) => { setImmediate(() => { world.take(step); resolve(); }); });
-    rested = await settle(world);
-  }
-  if (!rested) world.violate("the model never came to rest");
+  const decisions = await takeSteps(world, choices);
 
   for (const caller of callers) {
     const text = `select ${caller.label}`;
@@ -615,17 +434,12 @@ export async function exploreWaits(driver: WaitDriver, scenario: WaitScenario, l
       }
     }
     if (result.violations.length > 0) break;
-    let at = result.decisions.length - 1;
-    while (at >= 0) {
-      const decision = result.decisions[at];
-      if (decision !== undefined && decision.chosen + 1 < decision.of) break;
-      at -= 1;
-    }
-    if (at < 0) {
+    const next = nextOrder(result.decisions);
+    if (next === null) {
       complete = true;
       break;
     }
-    choices = [...result.decisions.slice(0, at).map((decision) => decision.chosen), (result.decisions[at]?.chosen ?? 0) + 1];
+    choices = next;
   }
   return { runs, complete, violations: [...found.values()] };
 }

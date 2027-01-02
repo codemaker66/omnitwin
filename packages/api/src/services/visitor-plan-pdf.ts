@@ -28,10 +28,6 @@ import { renderHallkeeperFloorPlan } from "./hallkeeper-floor-plan-pdf.js";
 // team confirms prices, availability and what the room can hold.
 // ---------------------------------------------------------------------------
 
-/** The provenance line every visitor plan carries, in the venue's words. The
- *  view-only page shows the same line, so it lives with that contract. */
-export { VISITOR_PLAN_PROVENANCE };
-
 /** The planner's default name for a guest plan; it says nothing to a reader. */
 const DEFAULT_PLAN_NAME = "Untitled Layout";
 

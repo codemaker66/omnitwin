@@ -1,0 +1,23 @@
+{
+ "before": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+ "specs": [
+  "button-action-audit.spec.ts"
+ ],
+ "only": [
+  "-g",
+  "venue.settings.direct.route"
+ ],
+ "faults": [
+  {
+   "name": "a venue is changed at another address",
+   "file": "packages/web/src/api/spaces.ts",
+   "from": "  return writing(api.patch(`/venues/${venueId}`, data, VenueSchema));\n",
+   "to": "  return writing(api.patch(`/venue/${venueId}`, data, VenueSchema));\n",
+   "specs": [
+    "button-action-audit.spec.ts",
+    "-g",
+    "venue.settings.direct.route"
+   ]
+  }
+ ]
+}

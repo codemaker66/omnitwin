@@ -33,6 +33,7 @@ vi.mock("../../../api/spaces.js", () => ({
 const PAGE: PlannerModules = { store, bridge, live, liveDocument, liveStore, selection, actionLog, authBridge, auth, configurations };
 const ME = { userId: "planner-here", name: "Planner Here" };
 const COLLEAGUE = "planner-there";
+const THERE = { userId: COLLEAGUE, name: "Planner There" };
 const THEIRS = "00000000-0000-4000-8000-000000000777";
 
 /**
@@ -51,6 +52,9 @@ function replacementsOf(identity: string, configId: string): readonly string[] {
 
 let planner: Planner | null = null;
 let startMs = 0;
+/** The colleague's page, with modules of its own, loaded once; and the colleague who has the layout open on it. */
+let colleaguePage: PlannerModules | null = null;
+let colleague: Planner | null = null;
 
 /** Opens the layout (in the room, unless a guest's); each save ends as the next fate says, then as answered. */
 async function open(server: StandInServer, fates: readonly SaveFate[] = []): Promise<Planner> {
@@ -62,6 +66,16 @@ async function open(server: StandInServer, fates: readonly SaveFate[] = []): Pro
   await vi.advanceTimersByTimeAsync(3_000);
   startMs = Date.now();
   return planner;
+}
+
+/** The colleague opens the layout as it stands now. */
+function colleagueOpens(server: StandInServer): Planner {
+  const page = colleaguePage;
+  if (page === null) throw new Error("the colleague's page did not load");
+  const there = new Planner(page, THERE, server);
+  colleague = there;
+  there.open();
+  return there;
 }
 
 /** Nothing waits to be saved, nobody is asked, and the screen shows what is stored. */
@@ -93,12 +107,16 @@ function setVisibility(state: DocumentVisibilityState): void {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
+beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
 });
 
 afterEach(async () => {
+  colleague?.close();
+  colleague = null;
   planner?.close();
   planner = null;
   await vi.advanceTimersByTimeAsync(1_000);
@@ -234,20 +252,11 @@ describe("an identity that is another layout's row", () => {
 });
 
 describe("a table brought back after another layout has taken its id", () => {
-  const THERE = { userId: COLLEAGUE, name: "Planner There" };
-  let colleaguePage: PlannerModules | null = null;
-  let colleague: Planner | null = null;
   /** The most tables either page held at once on the second table's spot. */
   let mostOnTheSpot = 0;
   const watching: (() => void)[] = [];
 
-  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
-
-  afterEach(() => {
-    for (const stop of watching.splice(0)) stop();
-    colleague?.close();
-    colleague = null;
-  });
+  afterEach(() => { for (const stop of watching.splice(0)) stop(); });
 
   function watch(desk: Planner): void {
     watching.push(desk.page.store.useEditorStore.subscribe((state) => {
@@ -264,12 +273,8 @@ describe("a table brought back after another layout has taken its id", () => {
       colleagueSaves += 1;
       return colleagueSaves === 1 ? "dropped-before-commit" : "answered";
     };
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
     server.dropRoom(COLLEAGUE);
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     mostOnTheSpot = 0;
     watch(here);
     watch(there);
@@ -348,20 +353,11 @@ describe("a table brought back after another layout has taken its id", () => {
 });
 
 describe("a table a colleague keeps, which the person had put back with Undo and taken away again before any save sent it", () => {
-  const THERE = { userId: COLLEAGUE, name: "Planner There" };
-  let colleaguePage: PlannerModules | null = null;
-  let colleague: Planner | null = null;
   /** The most tables either page held at once on the second table's spot. */
   let mostOnTheSpot = 0;
   const watching: (() => void)[] = [];
 
-  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
-
-  afterEach(() => {
-    for (const stop of watching.splice(0)) stop();
-    colleague?.close();
-    colleague = null;
-  });
+  afterEach(() => { for (const stop of watching.splice(0)) stop(); });
 
   /**
    * The person in the room, their saves ending as `mine` says and then answered; the colleague with their link down,
@@ -376,12 +372,8 @@ describe("a table a colleague keeps, which the person had put back with Undo and
       colleagueSaves += 1;
       return colleagueSaves === 1 ? "dropped-before-commit" : "answered";
     };
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
     server.dropRoom(COLLEAGUE);
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     mostOnTheSpot = 0;
     for (const desk of [here, there]) {
       watching.push(desk.page.store.useEditorStore.subscribe((state) => {
@@ -472,17 +464,6 @@ describe("a table a colleague keeps, which the person had put back with Undo and
 });
 
 describe("a table the person took away, the save's answer lost, that a newer copy still holds", () => {
-  const THERE = { userId: COLLEAGUE, name: "Planner There" };
-  let colleaguePage: PlannerModules | null = null;
-  let colleague: Planner | null = null;
-
-  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
-
-  afterEach(() => {
-    colleague?.close();
-    colleague = null;
-  });
-
   /** Both pages open; the person's and the colleague's saves end as given, then answered; the person's room then drops. */
   async function personAway(
     server: StandInServer, mine: readonly SaveFate[], theirs: readonly SaveFate[] = [],
@@ -491,11 +472,7 @@ describe("a table the person took away, the save's answer lost, that a newer cop
     const myFates = [...mine];
     const theirFates = [...theirs];
     server.fate = (person) => (person === COLLEAGUE ? theirFates.shift() : myFates.shift()) ?? "answered";
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     await until(startMs, 300);
     server.dropRoom(ME.userId);
     return { here, there };
@@ -579,34 +556,15 @@ describe("a table the person took away, the save's answer lost, that a newer cop
 });
 
 describe("a table someone put back after it was taken away", () => {
-  const THERE = { userId: COLLEAGUE, name: "Planner There" };
   /** How the second table stands: where along the room's depth, and its note. */
   interface Standing { readonly depth: number; readonly note: string }
   const AS_OPENED: Standing = { depth: 1, note: "" };
   /** As one person's work on it leaves it. */
   const WORKED_ON: Standing = { depth: 5, note: "Nut allergy" };
-  let colleaguePage: PlannerModules | null = null;
-  let colleague: Planner | null = null;
   /** Whose saves do not arrive just now. */
   const offline = new Set<string>();
 
-  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
-
-  afterEach(() => {
-    colleague?.close();
-    colleague = null;
-    offline.clear();
-  });
-
-  /** The colleague opens the layout as it stands now. */
-  function colleagueOpens(server: StandInServer): Planner {
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
-    return there;
-  }
+  afterEach(() => { offline.clear(); });
 
   /** The person opens the layout; every save is answered but those of someone offline. */
   async function personOpens(server: StandInServer): Promise<Planner> {
@@ -1886,17 +1844,6 @@ describe("a removal that gives way to a colleague's change", () => {
 });
 
 describe("a table taken away and put back with Undo while a colleague is moving it", () => {
-  const THERE = { userId: COLLEAGUE, name: "Planner There" };
-  let colleaguePage: PlannerModules | null = null;
-  let colleague: Planner | null = null;
-
-  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
-
-  afterEach(() => {
-    colleague?.close();
-    colleague = null;
-  });
-
   const ways = [
     ["the removal stored and its answer lost", "dropped-after-commit", 0],
     ["the removal stored and answered after the colleague's move arrived", "answered", 600],
@@ -1906,11 +1853,7 @@ describe("a table taken away and put back with Undo while a colleague is moving 
       const server = new StandInServer();
       server.slowerBy = (person) => (person === ME.userId ? slower : 0);
       const here = await open(server, [fate]);
-      const page = colleaguePage;
-      if (page === null) throw new Error("the colleague's page did not load");
-      const there = new Planner(page, THERE, server);
-      colleague = there;
-      there.open();
+      const there = colleagueOpens(server);
       // The colleague takes hold of the second table, moves it, and holds it still.
       await until(startMs, 500);
       const token = there.state.beginHistoryGesture();
@@ -1936,11 +1879,7 @@ describe("a table taken away and put back with Undo while a colleague is moving 
   it("stands once, where the colleague left it, when the person puts it back with Undo after taking in their own stored removal", async () => {
     const server = new StandInServer();
     const here = await open(server, ["gateway-after-commit"]);
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     await until(startMs, 500);
     const token = there.state.beginHistoryGesture();
     if (token === null) throw new Error("the colleague took hold of the table");
@@ -1968,11 +1907,7 @@ describe("a table taken away and put back with Undo while a colleague is moving 
     // The person's removal takes long to reach the store: the colleague's save gets there first.
     server.slowerBy = (person) => (person === ME.userId ? 1_500 : 0);
     const here = await open(server);
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     await until(startMs, 500);
     const token = there.state.beginHistoryGesture();
     if (token === null) throw new Error("the colleague took hold of the table");
@@ -2001,11 +1936,7 @@ describe("a table taken away and put back with Undo while a colleague is moving 
     // The person's removal takes long to reach the store: the colleague's save gets there first.
     server.slowerBy = (person) => (person === ME.userId ? 1_500 : 0);
     const here = await open(server);
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     await until(startMs, 500);
     const token = there.state.beginHistoryGesture();
     if (token === null) throw new Error("the colleague took hold of the table");
@@ -2167,17 +2098,6 @@ describe("a colleague's save between the lost answer and this planner's next rea
 });
 
 describe("a table a colleague picks up and puts back in the live room while the person's save goes unanswered", () => {
-  const THERE = { userId: COLLEAGUE, name: "Planner There" };
-  let colleaguePage: PlannerModules | null = null;
-  let colleague: Planner | null = null;
-
-  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
-
-  afterEach(() => {
-    colleague?.close();
-    colleague = null;
-  });
-
   it("stays where the person's stored move put it when their next save meets that move", async () => {
     // Each save reaches the room 3 s after it is stored, so the person's next save goes before the room's read.
     const server = new StandInServer({ timing: { ...QUICK, announceMs: 3_000 } });
@@ -2186,11 +2106,7 @@ describe("a table a colleague picks up and puts back in the live room while the 
     here.move(SECOND, 4);
     await until(startMs, 3_500);
     expect(depthsAt(server, 2)).toEqual([4]);
-    const page = colleaguePage;
-    if (page === null) throw new Error("the colleague's page did not load");
-    const there = new Planner(page, THERE, server);
-    colleague = there;
-    there.open();
+    const there = colleagueOpens(server);
     await until(startMs, 4_000);
     // The colleague picks the table up and puts it back where it is stored: the person's screen gives it to them.
     const token = there.state.beginHistoryGesture();

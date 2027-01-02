@@ -46,9 +46,6 @@ import {
 //                                               edit and send again)
 //   submitted / under_review                  → locked banner + "Withdraw"
 //   approved                                  → "Approved" read-only pill
-//                                               (edits below still go through —
-//                                               snapshot is frozen, editor
-//                                               shows divergence banner)
 //   archived                                  → minimal closed pill
 //
 // Submit and Withdraw are offered only to whom the API offers them

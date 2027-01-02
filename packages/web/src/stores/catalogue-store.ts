@@ -15,7 +15,7 @@ import {
 } from "../lib/setup-cards.js";
 
 // ---------------------------------------------------------------------------
-// Catalogue drawer state, and the card in hand (card-dock spec §7.1).
+// The card in hand (card-dock spec §7.1).
 //
 // Arming a card puts its main catalogue piece in `selectedItemId`, so the
 // placement ghost and every reader of the piece in hand keep working, and
@@ -33,8 +33,6 @@ const EMPTY_HAND = {
 } as const;
 
 export interface CatalogueState {
-  /** Whether the catalogue drawer is open. */
-  readonly drawerOpen: boolean;
   /** Currently selected catalogue item ID (ready for placement). Null if none. */
   readonly selectedItemId: string | null;
   /** Whether user is actively dragging an item from the shop bar. */
@@ -46,12 +44,6 @@ export interface CatalogueState {
   /** The seats last chosen at each kind of table this session (by seat base slug), so + and − stick. */
   readonly rememberedSeats: Readonly<Record<string, number>>;
 
-  /** Open the catalogue drawer. */
-  readonly openDrawer: () => void;
-  /** Close the drawer and clear selection. */
-  readonly closeDrawer: () => void;
-  /** Toggle drawer open/closed. */
-  readonly toggleDrawer: () => void;
   /** Select a catalogue item for placement (arms its piece card). */
   readonly selectItem: (id: string) => void;
   /** Begin drag from shop bar. */
@@ -111,26 +103,8 @@ export const useCatalogueStore = create<CatalogueState>()((set, get) => {
   };
 
   return {
-    drawerOpen: false,
     ...EMPTY_HAND,
     rememberedSeats: {},
-
-    openDrawer: () => {
-      set({ drawerOpen: true });
-    },
-
-    closeDrawer: () => {
-      set({ drawerOpen: false, ...EMPTY_HAND });
-    },
-
-    toggleDrawer: () => {
-      const state = get();
-      if (state.drawerOpen) {
-        set({ drawerOpen: false, ...EMPTY_HAND });
-      } else {
-        set({ drawerOpen: true });
-      }
-    },
 
     selectItem: (id: string) => {
       pickPiece(id, false);

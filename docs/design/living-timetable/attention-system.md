@@ -37,7 +37,6 @@ Measured 10 November 2026, when the board moved onto the desks' sheet.
 | `--lt-amber` | #a07614 | 3.52 | 3.88 | guests due: dot, icon and edge |
 | `--lt-amber-deep` | #b5581a | 4.10 | 4.52 | imminent: dot, icon and edge |
 | `--lt-live` | `var(--house-ink-1)` #14302A | 12.07 | 13.30 | live (since 22 November 2026): an ink dot inside a thin ink ring that breathes, the room's edge and the legend's chip; on the forest panel live is `--house-sage-lit` |
-| `--lt-sage` | `var(--hk-sage)` #a9c3a4 | decorative | decorative | clear-down on the bar; its words use `--lt-sage-ink` |
 | `--lt-sage-ink` | `var(--house-sage-text)` #2f5a3a | 6.78 | 7.47 | clear-down's dot and an owned ring's edge |
 | `--lt-faded` | `var(--house-slate-dot)` #8e9992 | edge only | edge only | done: the faded dot and bar; the words stay full ink |
 | `--lt-red` | `var(--hk-alert)` #c2503e | 3.98 | 4.38 | changeover at risk: the room's edge, the legend's dot and a short turn-round's rule on the bar; the words say why |
@@ -68,7 +67,6 @@ set.
 | `--lt-breath-attention` | 4s | an unowned request's ring, after its arrival |
 | `--lt-pulse-urgent` | 1.5s | urgent, until somebody takes it |
 | `--lt-arrival` | 200ms | one arrival stamp when a request lands |
-| `--lt-live-amplitude` | 0.12 | the live overlay's peak opacity: at most 12 % luminance change |
 | `--lt-dot-amplitude` | 0.35 | the breathing dot's opacity floor is 1 − this |
 | `--lt-epoch-phase-ms` | set once per mount | the phase of corrected now inside the 60-second epoch |
 
@@ -88,7 +86,7 @@ motion; reduced motion keeps the words and loses only the motion.
 | Guests due | doors within 30 min | `Users` · "Guests · 22 min" | `--lt-amber` | dot breath, `--lt-breath-guests` | "Guests · 22 min" | — |
 | Imminent | doors within 10 min | `DoorOpen` · "Doors · 6 min" | `--lt-amber-deep` | dot breath, `--lt-breath-imminent` | "Doors · 6 min" | — |
 | Live | start ≤ now < end | `Radio` · "LIVE · 1 h 12 elapsed"; a booking that runs for days, "LIVE · day 3 of 5" | `--lt-live`, the house ink: a still dot in a thin ring | the ring round the dot breathes, `--lt-breath-live` | "LIVE · 1 h 12 elapsed", steady dot and ring | — |
-| Clear-down | end to the setup of the next function that opens once it has ended, within the turnaround; one booked over its own hours (an option, a room block) takes none of it | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage` hatch, `--lt-sage-ink` label | none | — | — |
+| Clear-down | end to the setup of the next function that opens once it has ended, within the turnaround; one booked over its own hours (an option, a room block) takes none of it | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage-ink` label | none | — | — |
 | Done | marked done by a hallkeeper (S5) | `Check` · "Done 17:40" | `--lt-faded` edge | none | — | — |
 | Attention | a request landed and nobody owns it | `Bell` · "1 request · nobody has this" | `--lt-ring` with a count | one `--lt-arrival` stamp, then ring breath `--lt-breath-attention` until somebody takes it | steady ring and count | one chime, opt-in |
 | Urgent | an urgent request nobody has taken; an overrun; a changeover at risk | `AlertTriangle` · "URGENT · waiting 3 min" | `--lt-ring`, label `--lt-urgent-label` | ring pulse `--lt-pulse-urgent` until somebody takes it | steady ring and "URGENT" | one chime, opt-in |

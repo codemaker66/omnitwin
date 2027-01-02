@@ -183,7 +183,6 @@
 .plan-view__button:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 
 @media (prefers-reduced-motion: reduce) {
-  .plan-view__button { transition: none; }
   .plan-view__button:active { transform: none; }
 }
 

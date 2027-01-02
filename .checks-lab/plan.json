@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "pages",
+     "dir": ".",
+     "run": "bash .checks-lab/pages.sh"
+    }
+   ]
+  }
+ }
+}

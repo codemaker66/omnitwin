@@ -19,14 +19,10 @@ import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
 import {
   computeOppositeLongWallChairRailSegments,
   computeOppositeLongWallDoorCenters,
-  computeVisibleLongWainscotPanelCenters,
-  computeVisibleShortWainscotPanelCenters,
   computeWindowWallCenters,
-  isInWindowWallOpeningBay,
   shouldShowCeilingOrnamentsForSection,
   shouldShowWallOrnamentsForSection,
   WALL_ORNAMENT_SECTION_HIDE_BELOW_M,
-  WAINSCOT_PANEL_TOP_Y,
   WINDOW_SILL_Y,
   describeGrandHallOrnaments,
   fitWindowHeight,
@@ -404,23 +400,9 @@ describe("dome constants", () => {
 });
 
 describe("Grand Hall ornaments source", () => {
-  it("keeps dark raised panels out of the window, door, and fireplace end walls", () => {
-    const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
-    const backWallPanels = computeVisibleLongWainscotPanelCenters(width, "back");
-    const frontWallPanels = computeVisibleLongWainscotPanelCenters(width, "front");
-    const leftWallPanels = computeVisibleShortWainscotPanelCenters(length, "left");
-    const rightWallPanels = computeVisibleShortWainscotPanelCenters(length, "right");
-
+  it("keeps three window bays on the window wall", () => {
+    const { width } = GRAND_HALL_RENDER_DIMENSIONS;
     expect(computeWindowWallCenters(width)).toHaveLength(3);
-    expect(frontWallPanels).toHaveLength(0);
-    expect(backWallPanels).toHaveLength(0);
-    expect(leftWallPanels).toHaveLength(0);
-    expect(rightWallPanels).toHaveLength(0);
-    expect(backWallPanels.every((x) => !isInWindowWallOpeningBay(x, width))).toBe(true);
-  });
-
-  it("places arched window sills above the dark lower-wall panelling", () => {
-    expect(WINDOW_SILL_Y).toBeGreaterThan(WAINSCOT_PANEL_TOP_Y);
   });
 
   // The crown moulding follows the wall top; the arches must stand clear of

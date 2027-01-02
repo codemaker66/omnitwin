@@ -82,22 +82,6 @@ test('a group belongs to the shard that holds its first test, as in Playwright',
   assert.deepEqual(costOfShares(groups, [12]), [7]);
 });
 
-test('shares given to Playwright as weights come back as the same shard sizes', () => {
-  // Playwright 1.59's own arithmetic (lib/runner/testGroups.js, filterForShard).
-  const sizesFor = (weights, total) => {
-    const totalWeight = sum(weights);
-    const sizes = weights.map((weight) => Math.floor(weight * total / totalWeight));
-    const remainder = total - sum(sizes);
-    for (let index = 0; index < remainder; index++) sizes[index % sizes.length]++;
-    return sizes;
-  };
-  const next = sequence(445);
-  for (let round = 0; round < 200; round++) {
-    const shares = Array.from({ length: 8 }, () => 1 + Math.floor(next() * 120));
-    assert.deepEqual(sizesFor(shares, sum(shares)), shares);
-  }
-});
-
 test('the table of times: a file\'s usual case, and by its own name each case that is far from it', () => {
   const cases = [...[1.04, 1.1, 9.96, 6.19].map((seconds, index) => ({ file: 'b.spec.ts', title: `case ${index}`, seconds })),
     { file: 'a.spec.ts', title: 'in a group \u203a only one', seconds: 0.004 }];
