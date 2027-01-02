@@ -83,7 +83,7 @@ beforeEach(() => {
   mocks.getToken.mockResolvedValue("test-token");
   // The page is left through location.assign, which jsdom does not carry out.
   const here = window.location;
-  vi.stubGlobal("location", { get href() { return here.href; }, get pathname() { return here.pathname; }, get search() { return here.search; }, assign: mocks.goesTo });
+  vi.stubGlobal("location", { get href() { return here.href; }, get pathname() { return here.pathname; }, get search() { return here.search; }, get hash() { return here.hash; }, assign: mocks.goesTo });
 });
 
 afterEach(() => {
@@ -286,6 +286,105 @@ describe("authoritative account access", () => {
       fireEvent.click(screen.getByRole("button", { name: "Request access" }));
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
       expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }), { stopAfterMs: 35_000 });
+    });
+  });
+
+  describe("where the page is an event's own, or \"Your events\"", () => {
+    const EVENT = "/events/0b5f2c1e-7a55-4c1d-9a51-6f0f3a1d2c44";
+    const NOT_LINKED = "This event is not linked to the account you are signed in with. If the venue invited you, sign in with the address it wrote to.";
+    const NONE_LINKED = "No event is linked to the account you are signed in with. If a venue invited you, sign in with the address it wrote to.";
+    let before = "";
+    beforeEach(() => { before = window.location.href; });
+    afterEach(() => { window.history.replaceState(null, "", before); });
+
+    function cardAt(path: string): void {
+      window.history.replaceState(null, "", path);
+      render(<FlowAt path={path} />);
+    }
+    const toSignIn = (returnTo: string): string => `/login?${new URLSearchParams({ returnTo }).toString()}`;
+
+    it.each([
+      ["an event's page", EVENT, "Your event", EVENT],
+      ["an event's page, further down", `${EVENT}?day=2027-06-12#requests`, "Your event", `${EVENT}?day=2027-06-12#requests`],
+      ["\"Your events\"", "/events", "Your events", "/events"],
+      ["the sign-in page on the way to an event", toSignIn(EVENT), "Your event", EVENT],
+      ["the sign-up page on the way to \"Your events\"", "/register?returnTo=%2Fevents", "Your events", "/events"],
+    ])("says at %s which address to sign in with, and keeps the page's own through signing in as somebody else", async (_where, path, heading, address) => {
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.endSessions.mockResolvedValue();
+      cardAt(path);
+      await screen.findByRole("heading", { name: heading });
+      expect(screen.getByRole("status").textContent).toBe(heading === "Your event" ? NOT_LINKED : NONE_LINKED);
+      expect(screen.getByText("elaine@example.test")).toBeDefined();
+      expect(screen.getByText("If it has not, ask your contact there to invite this address.")).toBeDefined();
+      // Nothing there speaks of a venue's team, or asks to join one.
+      expect(document.body.textContent).not.toMatch(/Venue access pending|grant this email venue access|invitation email|Request access/u);
+      // The way to the right address comes first, and is the one that stands out.
+      const offered = screen.getAllByRole("button");
+      expect(offered.map((button) => button.textContent)).toEqual(["Use another account", "Check my access"]);
+      expect(offered.map((button) => button.classList.contains("workspace-access__secondary"))).toEqual([false, true]);
+      fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+      await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledExactlyOnceWith(toSignIn(address)); });
+    });
+
+    it.each(["/plan", "/dashboard?view=events", "/event-architect", `${EVENT}/seating`, toSignIn("/hallkeeper/today"),
+      "/login?returnTo=https%3A%2F%2Felsewhere.example.test%2Fevents"])("speaks at %s of the venue's own access, as before, and leads to the plain sign-in page", async (path) => {
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.endSessions.mockResolvedValue();
+      cardAt(path);
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      expect(screen.getByRole("status").textContent).toBe("Ask your Venviewer contact to grant this email venue access.");
+      expect(screen.getByText("Invited? Sign in with your invitation email.")).toBeDefined();
+      expect(document.body.textContent).not.toContain("not linked");
+      expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Request access", "Check my access", "Use another account"]);
+      fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+      await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledExactlyOnceWith("/login"); });
+    });
+
+    it("opens the event once the venue has let this very address in and the person asks again", async () => {
+      mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      cardAt(EVENT);
+      await screen.findByText(NOT_LINKED);
+      mocks.getCurrentAuthUser.mockResolvedValueOnce({ ...venueAdmin, role: "client", venueId: null });
+      fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+      await screen.findByText("Venue operations");
+    });
+
+    it("is headed as the page is while the account is checked, before anything is known of it", async () => {
+      const answer = deferred<AuthSessionUser>();
+      mocks.getCurrentAuthUser.mockReturnValueOnce(answer.promise);
+      cardAt(EVENT);
+      await screen.findByRole("heading", { name: "Your event" });
+      expect(screen.getByText("Checking access…")).toBeDefined();
+      expect(document.body.textContent).not.toMatch(/Venue access|not linked/u);
+      answer.resolve({ ...venueAdmin, role: "client", venueId: null });
+      await screen.findByText("Venue operations");
+    });
+
+    it("says only that access could not be confirmed where it could not, and still keeps the event's address", async () => {
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+      mocks.endSessions.mockResolvedValue();
+      cardAt(EVENT);
+      await screen.findByRole("heading", { name: "Connection unavailable" });
+      expect(document.body.textContent).not.toContain("not linked");
+      fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+      await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledExactlyOnceWith(toSignIn(EVENT)); });
+    });
+
+    it("leads somebody whose address is not verified yet to their account settings, not to another account", async () => {
+      mocks.identity.user.primaryEmailAddress.verification.status = "unverified";
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      cardAt(EVENT);
+      await screen.findByRole("heading", { name: "Verify your email" });
+      expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Open account settings", "Check my access", "Use another account"]);
+    });
+
+    it("asks for the address to be verified first, where it is not", async () => {
+      mocks.identity.user.primaryEmailAddress.verification.status = "unverified";
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      cardAt(EVENT);
+      await screen.findByRole("heading", { name: "Verify your email" });
+      expect(document.body.textContent).not.toContain("not linked");
     });
   });
 

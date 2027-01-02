@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clientAnswerNotice, clipped, proposalDeskPath } from "../services/client-answer-notice.js";
+import { agreementNoticeWords } from "../services/contracts.js";
 
 // ---------------------------------------------------------------------------
 // What the venue team is told when a client answers a proposal (roadmap X1):
@@ -45,6 +46,19 @@ describe("clientAnswerNotice", () => {
     expect(notice.summary.length).toBeLessThanOrEqual(800);
     expect(notice.summary.startsWith("Version 12. “W")).toBe(true);
     expect(notice.summary.endsWith("…”")).toBe(true);
+  });
+
+  it("says what became of the agreement before the client's words, and never cuts it for them", () => {
+    // The longest of its sentences, which leaves the client's words the least room.
+    const agreement = agreementNoticeWords({ state: "ready", onLink: false });
+    const said = (words: string | null): string =>
+      clientAnswerNotice({ act: "accepted", proposalTitle: "Autumn gala", version: 1, name: "Ada Example", words, agreement }).summary;
+    expect(said("See you in June.")).toBe(`Version 1. ${agreement} “See you in June.”`);
+    expect(said(null)).toBe(`Version 1. ${agreement}`);
+    const long = said("W".repeat(1000));
+    expect(long.length).toBeLessThanOrEqual(800);
+    expect(long.startsWith(`Version 1. ${agreement} “W`)).toBe(true);
+    expect(long.endsWith("…”")).toBe(true);
   });
 
   it("never cuts through the middle of a character, emoji and flags included", () => {
