@@ -3,19 +3,24 @@ import {
   allergyFacts,
   buildProtectedPremisesSummary,
   careTables,
+  drawnForAnotherWords,
   EVENT_NOT_GOING_AHEAD,
   formatTableLabels,
   noCareNamed,
+  guestsInOneLine,
+  HOURS_WITH_THE_VENUE,
   NO_BOOKING,
   NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
   otherMeals,
+  paperDay,
   PLANNER_TIME_NO_BOOKING,
   readyByWords,
   seatedChairNotes,
   sheetHasNotes,
   setupFromWords,
   sheetClock,
+  sheetGuests,
   sheetNoteMarkers,
   sheetRunningOrder,
   sheetSetupSteps,
@@ -109,11 +114,10 @@ function drawQr(doc: Doc, rows: readonly string[], x: number, y: number, size: n
   doc.fill("#000000").restore();
 }
 
-/** "Saturday 24 October · Grand Hall · Dinner rounds", with the guest count when asked for. */
+/** "Saturday 24 October · Grand Hall · Dinner rounds", with how many it is for when asked for ("Grand Hall · Set for 130 · 126 expected"). */
 function ledeWords(sheet: HallkeeperSheetV2, withGuests: boolean): string {
-  const when = sheet.timing === null ? "Date not set" : longDay(sheet.timing.eventStart, sheet.venue.timezone);
-  const count = sheet.config.guestCount;
-  const guests = withGuests && count > 0 ? `${String(count)} ${count === 1 ? "guest" : "guests"}` : null;
+  const when = sheet.timing === null ? (sheet.hoursWithVenue === true ? null : "Date not set") : paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.generatedAt, "long");
+  const guests = withGuests ? guestsInOneLine(sheetGuests(sheet)) : null;
   return [when, sheet.space.name, guests, layoutWords(sheet.config.layoutStyle)].filter((part): part is string => part !== null).join(" · ");
 }
 
@@ -162,7 +166,7 @@ export function onGuestsDay(iso: string, words: string, guestsIn: string | null,
  * The header's facts (Blake, 18 November 2026: "Setup from + Ready by"):
  * when the setup window opens, when the room must be ready (the planner's
  * final time, else when guests come in, sheetTimes), when guests come in, how
- * many and where. A ready-by time after guests come in is set in brick and says
+ * many (what the room is set for, sheetGuests) and where. A ready-by time after guests come in is set in brick and says
  * so; it is the planner's time and is never moved. When the event the sheet
  * was opened for is cancelled or lost and no booking holds the room, the facts
  * say that where they would ask for a booking and its time. A booking's hours
@@ -172,7 +176,10 @@ export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): F
   const timeZone = sheet.venue.timezone;
   const timing = sheet.timing;
   const times = sheetTimes(sheet);
+  const guests = sheetGuests(sheet).figure;
   const nothingToConfirm = eventNotGoingAhead && timing === null;
+  // The venue has hours that this reader is not given: never "no booking".
+  const askTheVenue = timing === null && sheet.hoursWithVenue === true;
   const setup: Fact = times.setupFrom === null
     ? { label: "Setup from", value: "—", caption: timing === null ? "" : "No changeover time for this room", tone: timing === null ? "plain" : "alert" }
     : {
@@ -182,9 +189,9 @@ export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): F
       tone: times.noTimeToSet ? "alert" : "plain",
     };
   const ready: Fact = times.readyBy === null
-    ? { label: "Ready by", value: "—", caption: nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING, tone: "alert" }
+    ? { label: "Ready by", value: "—", caption: askTheVenue ? HOURS_WITH_THE_VENUE : nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING, tone: askTheVenue ? "plain" : "alert" }
     : timing === null
-      ? { label: "Ready by", value: clock(times.readyBy, timeZone), caption: PLANNER_TIME_NO_BOOKING, tone: "alert" }
+      ? { label: "Ready by", value: clock(times.readyBy, timeZone), caption: askTheVenue ? HOURS_WITH_THE_VENUE : PLANNER_TIME_NO_BOOKING, tone: askTheVenue ? "plain" : "alert" }
       : {
         label: "Ready by",
         value: clock(times.readyBy, timeZone),
@@ -195,9 +202,9 @@ export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): F
     setup,
     ready,
     timing === null
-      ? { label: "Guests in", value: "—", caption: nothingToConfirm ? "" : "Confirm the time first", tone: "plain" }
-      : { label: "Guests in", value: clock(timing.eventStart, timeZone), caption: `${shortDay(timing.eventStart, timeZone)} · ${venueZoneLabel(timeZone)}`, tone: "plain" },
-    { label: "Guests", value: String(sheet.config.guestCount), caption: layoutWords(sheet.config.layoutStyle), tone: "plain" },
+      ? { label: "Guests in", value: "—", caption: nothingToConfirm || askTheVenue ? "" : "Confirm the time first", tone: "plain" }
+      : { label: "Guests in", value: clock(timing.eventStart, timeZone), caption: `${paperDay(timing.eventStart, timeZone, sheet.generatedAt)} · ${venueZoneLabel(timeZone)}`, tone: "plain" },
+    { label: guests.label, value: guests.value, caption: [guests.caption, layoutWords(sheet.config.layoutStyle)].filter((part) => part !== "").join(" · "), tone: "plain" },
     { label: "Room", value: sheet.space.name, caption: `${metres(sheet.space.widthM)} × ${metres(sheet.space.lengthM)} m · ${metres(sheet.space.heightM)} m high`, tone: "plain", name: true },
   ];
 }
@@ -267,6 +274,8 @@ export function captionLines(doc: Doc, style: TextStyle, caption: string, width:
  * A caption that cannot get a whole line may borrow for its two parts
  * either side of its middle dot; failing that it keeps its cell and wraps,
  * evened out. So a sheet whose captions fit keeps the widths it always had.
+ * A count of four figures ("1,250") is wider than its cell and borrows as a
+ * caption does, so that it never runs over the rule beside it.
  */
 function factCells(doc: Doc, all: readonly Fact[]): FactCell[] {
   const fixed = FACT_WIDTHS.reduce((sum, width) => sum + width, 0);
@@ -274,12 +283,13 @@ function factCells(doc: Doc, all: readonly Fact[]): FactCell[] {
   const text = all.map((_, index) => (FACT_WIDTHS[index] ?? W - fixed) - (gaps[index] ?? 0));
   const overline = (fact: Fact): number => textWidth(doc, fact.tone === "alert" ? TYPE.overlineAlert : TYPE.overline, fact.label);
   const measure = (fact: Fact, words: string): number => textWidth(doc, captionStyle(fact), words);
-  // What a fact needs for its caption on one line; and what it keeps when it lends.
-  const wants = all.map((fact) => Math.max(overline(fact), fact.caption.length === 0 ? 0 : measure(fact, fact.caption)));
+  // A numeral is drawn a point left of its cell; a name shrinks to its own.
+  const numeral = (fact: Fact): number => (fact.name === true ? 0 : textWidth(doc, numeralStyle(fact), fact.value) - 1);
+  // What a fact needs for its numeral and its caption on one line; and what it keeps when it lends.
+  const wants = all.map((fact) => Math.max(overline(fact), numeral(fact), fact.caption.length === 0 ? 0 : measure(fact, fact.caption)));
   const keeps = all.map((fact, index) => Math.max(wants[index] ?? 0, fact.name === true
     ? textWidth(doc, nameStyle(doc, fact.value, text[index] ?? 0), fact.value)
-    // A numeral is drawn a point left of its cell.
-    : textWidth(doc, numeralStyle(fact), fact.value) - 1));
+    : 0));
   const short = all.map((_, index) => index).filter((index) => (wants[index] ?? 0) > (text[index] ?? 0))
     .sort((a, b) => ((wants[a] ?? 0) - (text[a] ?? 0)) - ((wants[b] ?? 0) - (text[b] ?? 0)));
   const spare = all.map((_, index) => (short.includes(index) ? 0 : Math.max(0, (text[index] ?? 0) - (keeps[index] ?? 0))));
@@ -301,7 +311,7 @@ function factCells(doc: Doc, all: readonly Fact[]): FactCell[] {
     const fact = all[index];
     const parts = fact === undefined ? null : dotParts(fact.caption);
     if (fact === undefined || parts === null || (text[index] ?? 0) >= (wants[index] ?? 0)) continue;
-    borrow(index, Math.max(...parts.map((part) => measure(fact, part))));
+    borrow(index, Math.max(numeral(fact), ...parts.map((part) => measure(fact, part))));
   }
   let ruleX = X;
   return all.map((_, index) => {
@@ -311,6 +321,7 @@ function factCells(doc: Doc, all: readonly Fact[]): FactCell[] {
   });
 }
 
+/** The facts between two rules; under them, in brick, what is drawn for another number than the room is set for. */
 export function facts(flow: Flow, sheet: HallkeeperSheetV2, eventNotGoingAhead = false): void {
   const { doc } = flow;
   const top = flow.y;
@@ -339,7 +350,8 @@ export function facts(flow: Flow, sheet: HallkeeperSheetV2, eventNotGoingAhead =
     for (const [line, words] of (captions[index] ?? []).entries()) drawLine(doc, style, words, cell.x, captionTop + line * step);
   }
   hairline(doc, X, bottom + 8, X + W, INK.ruleStrong, 0.7);
-  flow.y = bottom + 20;
+  const another = drawnForAnotherWords(sheetGuests(sheet));
+  flow.y = (another === null ? bottom + 8 : drawBlock(doc, TYPE.statusAlert, another, X, bottom + 14, W)) + 12;
 }
 
 // ------------------------------------------------- what to keep in view ----
@@ -1271,7 +1283,8 @@ const SPILL_SHARE = 0.4;
 /**
  * The head of the setup's own page, for the crew handed it alone: which
  * event, when, where and for how many, a warning when that event is no longer
- * going ahead, and whether this copy is approved.
+ * going ahead or the steps are drawn for another number, and whether this copy
+ * is approved.
  * Page 1 keeps the paper check's code; every page's footer names the copy.
  */
 function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, eventNotGoingAhead: boolean): void {
@@ -1281,6 +1294,8 @@ function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, eve
   let y = drawBlock(doc, TYPE.runningTitle, sheet.config.name, X, top + 11, W);
   y = drawBlock(doc, TYPE.lede, ledeWords(sheet, true), X, y + 2, W);
   if (eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, W);
+  const another = drawnForAnotherWords(sheetGuests(sheet));
+  if (another !== null) y = drawBlock(doc, TYPE.ledeAlert, another, X, y + 3, W);
   const status = statusOf(sheet, copyLine);
   y = drawBlock(doc, status.style, status.text, X, y + 4, W);
   hairline(doc, X, y + 8, X + W, INK.ruleStrong, 0.7);
@@ -1329,7 +1344,10 @@ export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string
   if (spilled) {
     ruleAbove(flow);
     // No head here to carry it, and this page can be handed out alone too.
-    if (eventNotGoingAhead) flow.y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, flow.y, W) + 10;
+    const another = drawnForAnotherWords(sheetGuests(sheet));
+    for (const warning of [eventNotGoingAhead ? EVENT_NOT_GOING_AHEAD : null, another]) {
+      if (warning !== null) flow.y = drawBlock(doc, TYPE.ledeAlert, warning, X, flow.y, W) + 10;
+    }
   } else {
     if (flow.y > flow.top) flow.newPage();
     setupHeader(flow, sheet, copyLine, eventNotGoingAhead);
@@ -1392,9 +1410,13 @@ const MARTYNS_VALUE: TextStyle = { face: "Inter-SemiBold", size: 8.4, color: INK
 const MARTYNS_UNSET: TextStyle = { face: "Inter-Regular", size: 8.4, color: INK.quiet, lineGap: 1 };
 const MARTYNS_NOTE: TextStyle = { ...TYPE.note, size: 8.2 };
 
+/** The prompts, by the largest number on the sheet: how many the room may hold is not what it is set for alone. */
+const premisesOf = (sheet: HallkeeperSheetV2): ReturnType<typeof buildProtectedPremisesSummary> =>
+  buildProtectedPremisesSummary(sheet.instructions?.protectedPremises, { guests: { numbers: sheet.eventNumbers, layout: sheet.config.guestCount }, timeZone: sheet.venue.timezone });
+
 /** Lays the block out from `y`, drawing only when asked; returns its bottom. */
 function martynsLayout(doc: Doc, sheet: HallkeeperSheetV2, y: number, draw: boolean): number {
-  const summary = buildProtectedPremisesSummary(sheet.instructions?.protectedPremises, { guestCount: sheet.config.guestCount, timeZone: sheet.venue.timezone });
+  const summary = premisesOf(sheet);
   const all = [...summary.people, ...summary.arrangements, ...summary.procedures];
   const line = (style: TextStyle, text: string, x: number, at: number, width: number): number =>
     draw ? drawBlock(doc, style, text, x, at, width) : at + blockHeight(doc, style, text, width);
@@ -1440,7 +1462,7 @@ export function martynsLaw(flow: Flow, sheet: HallkeeperSheetV2): void {
  */
 function martynsFlowing(flow: Flow, sheet: HallkeeperSheetV2): void {
   const { doc } = flow;
-  const summary = buildProtectedPremisesSummary(sheet.instructions?.protectedPremises, { guestCount: sheet.config.guestCount, timeZone: sheet.venue.timezone });
+  const summary = premisesOf(sheet);
   const valueX = X + MARTYNS_LABEL_W;
   const valueW = W - MARTYNS_LABEL_W;
   flow.ensure(13 + lineHeight(doc, TYPE.bodyDim) * 2);
@@ -1481,7 +1503,7 @@ export function footers(doc: Doc, sheet: HallkeeperSheetV2, copyLine: string, fi
   const range = doc.bufferedPageRange();
   const last = range.start + range.count - 1;
   const total = last - firstPage + 1;
-  const when = sheet.timing === null ? "" : ` · ${shortDay(sheet.timing.eventStart, sheet.venue.timezone)}`;
+  const when = sheet.timing === null ? "" : ` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.generatedAt)}`;
   for (let index = firstPage; index <= last; index++) {
     doc.switchToPage(index);
     const y = PAGE.footerTop;
