@@ -62,7 +62,7 @@ function fakeRouter(paths: readonly (string | undefined)[]): AppRoutes & { move:
 }
 
 /** An ordinary visitor's browser (happy-dom's says it is driven). */
-function ordinaryBrowser(overrides: { globalPrivacyControl?: boolean; webdriver?: boolean } = {}): void {
+function ordinaryBrowser(overrides: { doNotTrack?: string; globalPrivacyControl?: boolean; webdriver?: boolean } = {}): void {
   vi.stubGlobal("navigator", { webdriver: false, doNotTrack: null, globalPrivacyControl: false, ...overrides });
 }
 
@@ -94,14 +94,14 @@ describe("the sample rate", () => {
     expect(webVitalsSampleRate({ MODE: "test", VITE_WEB_VITALS_SAMPLE_RATE: "0.5" })).toBe(0);
   });
 
-  it("reports a page load only when sampled in, never under a driver or against the browser's wish", () => {
+  it("reports a page load only when sampled in, never under a driver or against the visitor's wish", () => {
     expect(shouldReportWebVitals(0, {}, () => 0)).toBe(false);
     expect(shouldReportWebVitals(0.5, {}, () => 0.49)).toBe(true);
     expect(shouldReportWebVitals(0.5, {}, () => 0.5)).toBe(false);
     expect(shouldReportWebVitals(1, { webdriver: true }, () => 0)).toBe(false);
-    expect(shouldReportWebVitals(1, { globalPrivacyControl: true }, () => 0)).toBe(false);
-    expect(shouldReportWebVitals(1, { doNotTrack: "1" }, () => 0)).toBe(false);
-    expect(shouldReportWebVitals(1, { doNotTrack: "0", globalPrivacyControl: false, webdriver: false }, () => 0)).toBe(true);
+    // Global Privacy Control, Do Not Track and the switch are one answer (measurement-choice.ts).
+    expect(shouldReportWebVitals(1, { measurementDeclined: true }, () => 0)).toBe(false);
+    expect(shouldReportWebVitals(1, { measurementDeclined: false, webdriver: false }, () => 0)).toBe(true);
   });
 });
 
@@ -442,7 +442,9 @@ describe("starting on a page load", () => {
   it.each([
     ["in tests", { MODE: "test", VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, 0, {}],
     ["unsampled", { VITE_WEB_VITALS_SAMPLE_RATE: "0.1" }, 0.5, {}],
-    ["where the browser objects", { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, 0, { globalPrivacyControl: true }],
+    ["where the browser sends Global Privacy Control", { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, 0, { globalPrivacyControl: true }],
+    ["where the browser sends Do Not Track", { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, 0, { doNotTrack: "1" }],
+    ["where the browser sends both", { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, 0, { globalPrivacyControl: true, doNotTrack: "1" }],
     ["under a driver", { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, 0, { webdriver: true }],
   ] as const)("measures nothing %s, and stops recording the route", async (_case, env, draw, browser) => {
     const send = vi.fn<(body: string) => void>();
@@ -466,7 +468,6 @@ describe("starting on a page load", () => {
       expect(vitals.callbacks.size).toBe(0);
       expect(router.listeners).toBe(0);
       expect(send).not.toHaveBeenCalled();
-      expect(shouldReportWebVitals(1, { measurementDeclined: true }, () => 0)).toBe(false);
     } finally {
       setMeasurementDeclined(false);
     }
@@ -501,6 +502,26 @@ describe("starting on a page load", () => {
       setMeasurementDeclined(false);
     }
   });
+
+  // A setting changed while the page is open: the privacy page would say at once
+  // that the visits are not measured, so the load under way is not sent either.
+  it.each([["Global Privacy Control", { globalPrivacyControl: true }], ["Do Not Track", { doNotTrack: "1" }]] as const)(
+    "sends nothing once the browser begins to ask with %s while the load is measured", async (_signal, asks) => {
+      const send = vi.fn<(body: string) => void>();
+      ordinaryBrowser();
+      const router = fakeRouter(["/"]);
+      try {
+        expect(await startWebVitals({ env: { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, landing: recordLandingRoute(router, new EventTarget()), random: () => 0, send })).toBe(true);
+        for (const [name, entry] of vitals.callbacks) entry.callback(metric(name as Metric["name"], name === "CLS" ? 0.02 : 300));
+        ordinaryBrowser(asks);
+        setVisibility("hidden");
+        expect(send).not.toHaveBeenCalled();
+        expect(router.listeners).toBe(0);
+      } finally {
+        setVisibility("visible");
+      }
+    },
+  );
 
   it("sends nothing once another tab has chosen \"Don't measure my visits\" before this one is hidden", async () => {
     const send = vi.fn<(body: string) => void>();

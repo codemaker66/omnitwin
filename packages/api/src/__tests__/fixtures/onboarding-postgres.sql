@@ -48,3 +48,34 @@ CREATE TABLE general_audit_log (
   CONSTRAINT general_audit_log_action_nonempty CHECK (length(trim(action)) > 0),
   CONSTRAINT general_audit_log_summary_nonempty CHECK (length(trim(summary)) > 0)
 );
+
+-- An event as a sign-in asks of one: only whether it is still there.
+CREATE TABLE events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  venue_id uuid NOT NULL REFERENCES venues(id),
+  deleted_at timestamptz,
+  UNIQUE (id, venue_id)
+);
+
+-- As migration 0130 declares it, whose own first rows need tables that are not
+-- here. A sign-in with no account on record asks it whether a venue has let
+-- the address in to an event (middleware/auth.ts).
+CREATE TABLE event_participants (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id uuid NOT NULL,
+  venue_id uuid NOT NULL REFERENCES venues(id),
+  email varchar(255) NOT NULL,
+  name varchar(200),
+  part varchar(20) NOT NULL,
+  user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  taken_up_at timestamptz,
+  origin varchar(20) NOT NULL DEFAULT 'staff',
+  added_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  added_at timestamptz NOT NULL DEFAULT now(),
+  removed_at timestamptz,
+  removed_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (event_id, venue_id) REFERENCES events(id, venue_id) ON DELETE CASCADE,
+  CONSTRAINT event_participants_email_shape CHECK (email = lower(btrim(email)) AND email LIKE '%_@_%'),
+  CONSTRAINT event_participants_part_check CHECK (part IN ('client', 'planner')),
+  CONSTRAINT event_participants_taken_up_check CHECK ((user_id IS NULL) = (taken_up_at IS NULL))
+);

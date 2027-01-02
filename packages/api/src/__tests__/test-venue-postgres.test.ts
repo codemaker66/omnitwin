@@ -268,11 +268,13 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
       requestedByName: "Fixture staff", requestedByRole: "admin", audienceRoles: ["admin"], idempotencyKey: `test-venue:${requestId}` });
     const [booking] = await insertBoundBookings(db, [{ venueId, spaceId, kind: "ink", title: "Fixture booking",
       startsAt: new Date("2030-05-04T10:00:00Z"), endsAt: new Date("2030-05-04T22:00:00Z") }]);
+    const [letIn] = await db.insert(schema.eventParticipants).values({ eventId: booking?.eventId ?? "", venueId, email: "guest@example.test", part: "client" }).returning();
     const records: Readonly<Record<string, string | undefined>> = {
       "enquiry-approved": marked.enquiryId, "enquiry-rejected": marked.enquiryId, "enquiry-acknowledged": marked.enquiryId, "enquiry-new": marked.enquiryId,
-      "venue-team-invitation": invitationId, "hold-reminder": booking?.id, "request-escalation": requestId,
+      "enquiry-reply": marked.enquiryId,
+      "venue-team-invitation": invitationId, "hold-reminder": booking?.id, "request-escalation": requestId, "event-invitation": letIn?.id,
       "config-submitted": sheetId, "config-approved": sheetId, "hallkeeper-notified": sheetId,
-      "config-rejected": moveId, "config-changes-requested": moveId,
+      "config-rejected": moveId, "config-changes-requested": moveId, "venue-pay-to": venueId,
     };
     for (const kind of EMAIL_RECORDS.keys()) {
       expect(await testMailAddressFor(db, `${kind}:${records[kind] ?? "missing"}:more`), kind).toBe(CHECKS_MAIL);

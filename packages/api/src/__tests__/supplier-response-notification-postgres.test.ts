@@ -291,7 +291,7 @@ describe.skipIf(testUrl === undefined)("supplier responses reach the venue on is
       severity: "attention", actionPath, unlessToldSince: since,
     });
     const told: number[] = [];
-    for (const path of ["/ops/events/one", "/ops/events/two", "/ops/events/one", "/ops/events/two", null, null]) told.push(await tell(path));
+    for (const path of ["/ops/events/one", "/ops/events/two", "/ops/events/one", "/ops/events/two", null, null]) told.push((await tell(path)).length);
     expect(told).toEqual([1, 1, 0, 0, 1, 0]);
   });
 

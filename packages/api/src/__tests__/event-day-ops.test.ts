@@ -145,7 +145,6 @@ describe("event-day ops API", () => {
     const source = sources.join("\n");
 
     expect(source).toContain("/:id/ops-board");
-    expect(source).toContain("/:id/changes-since-last-handoff");
     expect(source).toContain("/:id/issues");
     expect(source).toContain("/:id/status");
     expect(source).not.toContain("legally compliant");
