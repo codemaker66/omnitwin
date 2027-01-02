@@ -1,0 +1,52 @@
+{
+ "17-office-l-a-name-that-only-the-enquiry-has-is-not-taken": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "      else if (before.name === null && name !== null) clients.set(email.data, { ...before, name });",
+  "to": ""
+ },
+ "17-office-m-the-client-of-a-proposal-that-was-deleted-is-offered": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "      eq(proposals.venueId, venueId), isNull(proposals.deletedAt),",
+  "to": "      eq(proposals.venueId, venueId),"
+ },
+ "17-office-n-the-client-of-a-deal-that-was-deleted-is-offered": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "    .where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), ofEvent))",
+  "to": "    .where(and(eq(opportunities.venueId, venueId), ofEvent))"
+ },
+ "17-office-o-the-event-s-own-deal-is-not-looked-at": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "event.opportunityId === null ? eq(opportunities.eventId, eventId) : or(eq(opportunities.eventId, eventId), eq(opportunities.id, event.opportunityId));",
+  "to": "eq(opportunities.eventId, eventId);"
+ },
+ "17-office-p-a-proposal-that-hangs-on-the-deal-alone-is-not-looked-at": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "dealIds.length === 0 ? undefined : and(isNull(proposals.eventId), inArray(proposals.opportunityId, dealIds))",
+  "to": "undefined"
+ },
+ "17-erase-c-the-subject-of-every-letter-about-their-event-is-emptied": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  const naming = subjects.filter((row) => namesThem(row.subject, names)).map((row) => row.id);",
+  "to": "  const naming = subjects.map((row) => row.id);"
+ },
+ "17-erase-e-only-the-events-that-are-theirs-alone-are-looked-at-for-their-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "among(eventParticipants.eventId, [...records.eventIds, ...records.nearby.eventIds])",
+  "to": "among(eventParticipants.eventId, [...records.eventIds])"
+ },
+ "18-once-h-any-words-are-taken-for-an-id": {
+  "file": "packages/api/src/routes/reference-loadouts.ts",
+  "from": "  id: z.uuid().optional(),\n  name: z.string().trim().min(1).max(500),",
+  "to": "  id: z.string().optional(),\n  name: z.string().trim().min(1).max(500),"
+ },
+ "18-file-a-a-client-s-file-says-0-guests-in-its-line": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "          row.estimatedGuests === null || row.estimatedGuests === 0 ? null : `${String(row.estimatedGuests)} guests`, row.state),",
+  "to": "          row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),"
+ },
+ "19-set-j-an-event-that-is-gone-or-ended-gives-its-number-to-the-day-s-cover": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": "const numbers = booking.eventId === null || row.guestCount === null ? null :",
+  "to": "const numbers = row.guestCount === null ? null :"
+ }
+}

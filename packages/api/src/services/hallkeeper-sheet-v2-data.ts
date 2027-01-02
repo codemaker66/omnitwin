@@ -4,10 +4,11 @@ import type {
   HallkeeperSheetV2,
   HireDoors,
   SheetApproval,
+  SheetEventNumbers,
   Timing,
   SetupPhase,
 } from "@omnitwin/types";
-import { EVENT_ENDED_STATUSES, GangwayReviewSchema, hasInstructionContent, hireDoors, pieceDressing, type GangwayReview } from "@omnitwin/types";
+import { EVENT_ENDED_STATUSES, GangwayReviewSchema, hasInstructionContent, hireDoors, pieceDressing, sheetEventNumbersOf, type GangwayReview } from "@omnitwin/types";
 import {
   configurations, placedObjects, assetDefinitions, assetAccessories,
   spaces, venues, configurationSheetSnapshots, users,
@@ -21,6 +22,7 @@ import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { buildHallkeeperFloorPlan, type FloorPlanAsset } from "./hallkeeper-floor-plan.js";
 import { resolveTurnaroundRule } from "./calendar-conflicts.js";
+import { eventsLetInTo } from "./event-participation.js";
 import type { SheetIssue } from "./sheet-paper-check.js";
 
 // ---------------------------------------------------------------------------
@@ -65,6 +67,10 @@ import type { SheetIssue } from "./sheet-paper-check.js";
 // or a layout's events together, may hold the room more than once. The clock
 // chooses (bookingForSheet): the booking that starts first among those not
 // over yet, and once all are over the last one to start.
+//
+// How many (sheet-guests.ts in @omnitwin/types): the numbers on a sheet are
+// those of the event whose booking gave it its times, read with them and by
+// no rule of their own. They stand beside the payload, never in it.
 // ---------------------------------------------------------------------------
 
 
@@ -79,6 +85,14 @@ export interface SheetDataV2Internal {
     readonly configUserId: string | null;
   };
   readonly payload: HallkeeperSheetV2;
+  /**
+   * What the event that gives this sheet its times says now of how many it is
+   * for; null when no such event does, for a caller that asked for no times,
+   * and for a reader from outside the venue. Kept beside the payload, as `issue` is, because createSnapshot
+   * freezes the payload: a number that can change tomorrow is added to a sheet
+   * as it is served (withEventNumbers), and never stored with one.
+   */
+  readonly eventNumbers: SheetEventNumbers | null;
   /**
    * The approved snapshot this payload was read from, so a printout can name
    * the exact version it is (services/sheet-paper-check.ts). Null for a live,
@@ -97,6 +111,11 @@ export class ApprovedSnapshotUnavailableError extends Error {
   }
 }
 
+/** The sheet as it is served: what was assembled, with the event's numbers as they stand now. */
+export function withEventNumbers(result: Pick<SheetDataV2Internal, "payload" | "eventNumbers">): HallkeeperSheetV2 {
+  return { ...result.payload, eventNumbers: result.eventNumbers };
+}
+
 export async function assembleSheetDataV2(
   db: Database,
   configId: string,
@@ -106,11 +125,31 @@ export async function assembleSheetDataV2(
    *  layout is linked to. */
   requestedEventId: string | null = null,
   /** `timing: false` skips the Diary reads for a caller that never shows the
-   *  sheet's hours (the changeover); its payload then carries no timing. */
-  options: { readonly timing?: boolean } = {},
+   *  sheet's hours (the changeover) or has its own (the day's print); it is
+   *  then given no timing and no numbers.
+   *  `outsider` names the reader where they are not one of the plan's venue's
+   *  own people: they get the hours of the events they are let in to
+   *  (event-participation.ts), and are told that the venue has the others. A
+   *  plan of one's own opens no event. How many an event is set for is the
+   *  venue's working number, so an outsider is given none: their sheet has
+   *  the layout's own. */
+  options: { readonly timing?: boolean; readonly outsider?: (venueId: string) => string | null } = {},
 ): Promise<SheetDataV2Internal | null> {
-  const timingOf = (config: { readonly id: string; readonly spaceId: string; readonly venueId: string }): Promise<Timing | null> =>
-    options.timing === false ? Promise.resolve(null) : resolveTiming(db, config, requestedEventId);
+  const diaryOf = async (config: { readonly id: string; readonly spaceId: string; readonly venueId: string }): Promise<SheetDiary> => {
+    if (options.timing === false) return NOTHING_IN_THE_DIARY;
+    const outsider = options.outsider?.(config.venueId) ?? null;
+    if (outsider === null) return resolveSheetDiary(db, config, requestedEventId);
+    const served = await eventsGoingAhead(db, await linkedEventIds(db, config.id));
+    const theirs = await eventsLetInTo(db, outsider, served);
+    // Opened for an event of this plan that they are not let in to: another
+    // event's hours are no answer to that.
+    if (requestedEventId !== null && served.includes(requestedEventId) && !theirs.includes(requestedEventId)) {
+      return { hours: { timing: null, hoursWithVenue: true }, eventNumbers: null };
+    }
+    const chosen = await chosenAmong(db, config, theirs, requestedEventId, new Date());
+    const timing = chosen === null ? null : await timingFor(db, config, chosen.eventIds, chosen.held, chosen.booking);
+    return { hours: timing === null && theirs.length < served.length ? { timing, hoursWithVenue: true } : { timing }, eventNumbers: null };
+  };
   // Step 1: config is the root — every subsequent query either uses its
   // columns or needs it to exist to be meaningful.
   const [config] = await db.select().from(configurations)
@@ -130,14 +169,15 @@ export async function assembleSheetDataV2(
     // approval moves the sheet, its PDF and the Day Board with it. Only the
     // response carries them; the stored snapshot is never rewritten, and
     // neither its source hash nor its issue identity includes timing.
-    const timing = await timingOf({
+    const { hours, eventNumbers } = await diaryOf({
       id: config.id,
       spaceId: config.spaceId,
       venueId: config.venueId,
     });
     return {
       authPivot: { venueId: config.venueId, configUserId: config.userId },
-      payload: { ...frozen, timing, generatedAt: nowIso, webViewUrl },
+      payload: { ...frozen, ...hours, generatedAt: nowIso, webViewUrl },
+      eventNumbers,
       issue: snapshot === null
         ? null
         : { snapshotId: snapshot.id, version: snapshot.version, sourceHash: snapshot.sourceHash },
@@ -244,7 +284,7 @@ export async function assembleSheetDataV2(
 
   // Both branches take the times from the Diary; an approved sheet keeps its
   // frozen instructions, so only the live sheet reads them here.
-  const timing = await timingOf({
+  const { hours, eventNumbers } = await diaryOf({
     id: config.id,
     spaceId: config.spaceId,
     venueId: config.venueId,
@@ -271,7 +311,7 @@ export async function assembleSheetDataV2(
       lengthM: Number(space.lengthM),
       heightM: Number(space.heightM),
     },
-    timing,
+    ...hours,
     instructions,
     gangwayReview,
     phases: manifest.phases,
@@ -286,6 +326,7 @@ export async function assembleSheetDataV2(
   return {
     authPivot: { venueId: venue.id, configUserId: config.userId },
     payload: livePayload,
+    eventNumbers,
     issue: null,
   };
 }
@@ -671,6 +712,66 @@ export async function resolveTiming(
   requestedEventId: string | null = null,
   now: Date = new Date(),
 ): Promise<Timing | null> {
+  const chosen = await chosenBooking(db, config, requestedEventId, now);
+  return chosen === null ? null : timingFor(db, config, chosen.eventIds, chosen.held, chosen.booking);
+}
+
+/** What the Diary says of a sheet: its hours, and how many the event that has them is for. */
+interface SheetDiary {
+  readonly hours: Pick<HallkeeperSheetV2, "timing" | "hoursWithVenue">;
+  readonly eventNumbers: SheetEventNumbers | null;
+}
+
+const NOTHING_IN_THE_DIARY: SheetDiary = { hours: { timing: null }, eventNumbers: null };
+
+/** A sheet's hours (resolveTiming) and the numbers of the event whose booking gives them: one choice for both. */
+async function resolveSheetDiary(
+  db: Database,
+  config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
+  requestedEventId: string | null,
+): Promise<SheetDiary> {
+  const chosen = await chosenBooking(db, config, requestedEventId, new Date());
+  if (chosen === null) return NOTHING_IN_THE_DIARY;
+  const [timing, eventNumbers] = await Promise.all([
+    timingFor(db, config, chosen.eventIds, chosen.held, chosen.booking),
+    chosen.booking.eventId === null ? null : eventNumbersNow(db, chosen.booking.eventId, config.venueId),
+  ]);
+  return { hours: { timing }, eventNumbers };
+}
+
+/**
+ * How many an event of the venue is for, as it stands now. Null for an event
+ * of another venue, a deleted one, and one that is not going ahead: nobody
+ * sets a room for it.
+ */
+export async function eventNumbersNow(db: Database, eventId: string, venueId: string): Promise<SheetEventNumbers | null> {
+  const [row] = await db.select({
+    guestCount: events.guestCount,
+    headcountGuaranteed: events.headcountGuaranteed,
+    headcountExpected: events.headcountExpected,
+    headcountSetFor: events.headcountSetFor,
+  })
+    .from(events)
+    .where(and(
+      eq(events.id, eventId),
+      eq(events.venueId, venueId),
+      isNull(events.deletedAt),
+      notInArray(events.status, [...EVENT_ENDED_STATUSES]),
+    ))
+    .limit(1);
+  return row === undefined ? null : sheetEventNumbersOf(row);
+}
+
+/** The booking a sheet is for, with the events it was looked for among and every booking they hold in the room. */
+interface ChosenBooking { readonly eventIds: readonly string[]; readonly held: readonly HeldBooking[]; readonly booking: HeldBooking }
+
+/** Chosen among every event of the layout that is going ahead. */
+async function chosenBooking(
+  db: Database,
+  config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
+  requestedEventId: string | null,
+  now: Date,
+): Promise<ChosenBooking | null> {
   // A layout can be reused across events. When the caller knows which event
   // the hallkeeper arrived from — the corridor carries it as ?eventId= — that
   // event alone decides the hour, PROVIDED this configuration is linked to
@@ -685,7 +786,17 @@ export async function resolveTiming(
   // union: a cancelled or lost one gives the sheet neither its booking nor a
   // phase (eventsGoingAhead).
   const linkedIds = await linkedEventIds(db, config.id);
-  const servedIds = await eventsGoingAhead(db, linkedIds);
+  return chosenAmong(db, config, await eventsGoingAhead(db, linkedIds), requestedEventId, now);
+}
+
+/** The same booking, chosen among these events alone. */
+async function chosenAmong(
+  db: Database,
+  config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
+  servedIds: readonly string[],
+  requestedEventId: string | null,
+  now: Date,
+): Promise<ChosenBooking | null> {
   const eventIds = requestedEventId !== null && servedIds.includes(requestedEventId)
     ? [requestedEventId]
     : servedIds;
@@ -693,7 +804,7 @@ export async function resolveTiming(
 
   const held = await bookingsHolding(db, config, eventIds);
   const booking = bookingForSheet(held, now);
-  return booking === null ? null : timingFor(db, config, eventIds, held, booking);
+  return booking === null ? null : { eventIds, held, booking };
 }
 
 /**
