@@ -699,9 +699,13 @@ export function BuildingSection({
             <span className="dayboard-building-line">
               {line.map((part, index) => (
                 <Fragment key={`${String(index)}:${part.words}`}>
-                  {index > 0 && " · "}
-                  {part.working === true && <ActivityIndicator size={14} />}
-                  {part.words}
+                  {part.working === true ? (
+                    <span className="dayboard-building-reading">
+                      {index > 0 && <span className="dayboard-building-dot"> · </span>}
+                      <ActivityIndicator size={14} />
+                      {part.words}
+                    </span>
+                  ) : <>{index > 0 && " · "}{part.words}</>}
                 </Fragment>
               ))}
             </span>

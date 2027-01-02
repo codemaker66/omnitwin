@@ -15,7 +15,7 @@
 // checks it alongside these sets rather than finding it inside them.
 // ---------------------------------------------------------------------------
 
-import { VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
+import { CONTRACT_TERMS_EDIT_ROLES, VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
 import { VENUE_TEAM_INVITER_ROLES } from "@omnitwin/types/venue-team";
 
 /** Mirrors `canManageVenue` — the base "works this venue's floor" capability. */
@@ -55,6 +55,17 @@ export function administersVenue(
  * the whole set may open the tab. #24 does not narrow it.
  */
 export const COMMERCIAL_ROLES = ["admin", "manager", "staff", "sales"] as const;
+
+/** `canSetContractTerms` (`utils/query.ts`): who changes the terms every new
+ *  agreement is prepared from. The commercial team reads them. */
+export function setsContractTerms(
+  user: { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null,
+  venueId: string | null,
+): boolean {
+  if (user === null || venueId === null) return false;
+  if (user.platformRole === "admin") return true;
+  return user.venueId === venueId && hasRole(CONTRACT_TERMS_EDIT_ROLES, user.role);
+}
 
 /**
  * The Pricing tab: `GET /venues/:venueId/pricing-desk` reads

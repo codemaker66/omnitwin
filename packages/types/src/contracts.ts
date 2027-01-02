@@ -49,8 +49,11 @@ export const ContractDocumentSchema = z.object({
   /** When the venue prepared this version. */
   preparedAt: z.iso.datetime({ offset: true }),
   venue: z.object({ name: z.string().min(1).max(200), address: z.string().max(500) }).strict(),
-  /** Who the contract is with: the client the proposal was addressed to. */
-  client: z.object({ name: z.string().min(1).max(200), email: z.email().max(255) }).strict(),
+  /** Who the contract is with: the client the proposal was addressed to. The
+   *  email is null for a client the venue has none for: they cannot sign on the
+   *  link, whose signature records it, and the venue can record how else they
+   *  signed (agreements.ts). */
+  client: z.object({ name: z.string().min(1).max(200), email: z.email().max(255).nullable() }).strict(),
   /** The proposal version the client accepted, by number and content hash. */
   proposal: z.object({ title: z.string().min(1).max(200), version: z.number().int().positive(), versionHash: Sha256Hex }).strict(),
   event: ProposalFactsSchema,
@@ -148,7 +151,7 @@ export type StaffContractVersion = z.infer<typeof StaffContractVersionSchema>;
 export const StaffContractViewSchema = z.object({
   /** The accepted proposal version a new contract version would embody. */
   acceptedVersion: z.number().int().positive().nullable(),
-  /** The client's email of record; a contract cannot be prepared without one. */
+  /** The client's email of record; without one a contract cannot be signed on the link. */
   clientEmail: z.string().nullable(),
   versions: z.array(StaffContractVersionSchema),
 }).strict();

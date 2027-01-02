@@ -522,7 +522,7 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     try {
       const { letters } = await sweep(id, now);
       expect(letters).toHaveLength(1);
-      expect(letters[0]?.html).toContain("https://venue.example.test/hallkeeper/today");
+      expect(letters[0]?.html).toContain(`https://venue.example.test/hallkeeper/today?request=${id}`);
       expect(letters[0]?.html).not.toContain("elsewhere.example.test");
       expect(letters[0]?.html).not.toContain("venviewer.com/hallkeeper");
     } finally {

@@ -40,7 +40,9 @@
 // and PEOPLE_RETENTION_STARTS_ON (optional, YYYY-MM-DD) to start the 24-month
 // pass.
 //
-// Each pass runs even when an earlier one fails, and the job then exits 1.
+// Each pass runs even when an earlier one fails, and the job then exits 1. It
+// exits 1 as well when the 24-month pass runs out of time before its first
+// step; one that did part of its work leaves the rest for the next night.
 //
 // Exit codes: 0 = success, 1 = error
 // ---------------------------------------------------------------------------
@@ -53,7 +55,7 @@ import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
-import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
+import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence, peopleNotBegunSentence } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
 import { describeFailure } from "../observability/failure-name.js";
@@ -159,6 +161,11 @@ export async function runScheduledCleanup(
       // Counts and SQLSTATEs only; the people pass already rolled each one back.
       log(`[cleanup] ${failedSteps}`);
       failures.push(new Error(`${String(result.failed)} people step(s) failed`));
+    }
+    const notBegun = peopleNotBegunSentence(result);
+    if (notBegun !== null) {
+      log(`[cleanup] ${notBegun}`);
+      failures.push(new Error("The 24-month people pass ran out of time before its first step"));
     }
     return result;
   });
