@@ -80,3 +80,33 @@ afterEach(() => {
   const requests = unexpectedApiRequests.splice(0, unexpectedApiRequests.length);
   throw new Error(`Unit test attempted real API traffic:\n${requests.join("\n\n")}`);
 });
+
+// ---- LAB ONLY: every control that any test draws is asked whether its name holds the words it shows.
+import { appendFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { holdsWords, shownWords } from "./control-names.js";
+const fromHere = createRequire(import.meta.url);
+const fromDom = createRequire(createRequire(fromHere.resolve("@testing-library/react")).resolve("@testing-library/dom"));
+const { computeAccessibleName } = fromDom("dom-accessibility-api") as { computeAccessibleName: (element: Element) => string };
+const CONTROLS = "button, a[href], summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch]";
+const sweptBefore = new Set<string>();
+const note = (kind: string, file: string, test: string, shows: string, named: string, html: string): void => {
+  const key = `${kind}|${shows}|${named}`; if (sweptBefore.has(key)) return; sweptBefore.add(key);
+  appendFileSync("/tmp/names-swept.jsonl", `${JSON.stringify({ kind, file, test, shows, named, html: html.slice(0, 260) })}\n`);
+};
+afterEach((context) => {
+  if (typeof document === "undefined") return;
+  const file = (context.task.file.name ?? "").replace(/^.*packages\/web\//u, ""), test = context.task.name;
+  const unseen = (e: Element): boolean => e.closest("[hidden], [aria-hidden=true], [inert]") !== null;
+  for (const element of Array.from(document.querySelectorAll(CONTROLS))) {
+    if (unseen(element)) continue;
+    try {
+      const shown = shownWords(element), named = computeAccessibleName(element);
+      if (!holdsWords(named, shown)) note("name", file, test, shown.join(" "), named, element.outerHTML);
+      else if (named.trim() === "") note("nameless", file, test, "", "", element.outerHTML);
+    } catch (fault) { note("fault", file, test, String(fault), "", element.outerHTML); }
+  }
+  for (const element of Array.from(document.querySelectorAll("div[aria-label], span[aria-label], p[aria-label], div[aria-labelledby], span[aria-labelledby], p[aria-labelledby]"))) {
+    if (!unseen(element) && !element.hasAttribute("role") && element.getAttribute("contenteditable") === null) note("name-on-plain", file, test, element.getAttribute("aria-label") ?? "", "", element.outerHTML);
+  }
+});

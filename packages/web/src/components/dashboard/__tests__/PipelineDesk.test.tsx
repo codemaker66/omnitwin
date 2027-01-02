@@ -5,8 +5,12 @@ import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { PipelineDesk } from "../PipelineDesk.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
+import { forgetNoteRecords, noteKept, openRecord } from "../notes/note-records.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
+import { giveExpected, numbersReading, numbersWritten } from "../../../test/event-numbers.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
+import { nameOf, namesMissingTheirWords, namesMissingTheirWordsAmong } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The pipeline desk (roadmap X1): open deals by when their next step is due,
@@ -46,6 +50,14 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
 // competitor watch); its names come from here.
 const competitorNames = vi.hoisted(() => vi.fn());
 vi.mock("../../../api/competitor-watch.js", () => ({ getCompetitorNames: competitorNames }));
+
+// What a page does with an event's guest numbers, changed on it (T-1081).
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../../../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/events.js")>(),
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
+}));
 
 // The person signed in goes through the real auth store, which tells the
 // notices who they are.
@@ -130,14 +142,15 @@ function wideDesk(): void {
   }));
 }
 
+/** A deal's row, by the title it shows; its name is what the row shows. */
 function row(name: RegExp): HTMLElement {
   const match = [...document.querySelectorAll<HTMLElement>("button[data-deal-id]")]
-    .find((button) => name.test(button.getAttribute("aria-label") ?? ""));
+    .find((button) => name.test(button.querySelector(".enq-row__title")?.textContent ?? ""));
   if (match === undefined) throw new Error(`No deal row for ${String(name)}`);
   return match;
 }
 
-async function openDeal(name = /^Henderson wedding,/u): Promise<HTMLElement> {
+async function openDeal(name = /^Henderson wedding$/u): Promise<HTMLElement> {
   fireEvent.click(await waitFor(() => row(name)));
   const heading = await screen.findByRole("heading", { level: 2, name: "Henderson wedding" });
   const panel = heading.closest("section");
@@ -177,6 +190,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetUnsentWords();
+  forgetNoteRecords();
   useAuthStore.getState().logout();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -199,14 +214,21 @@ describe("the ledger", () => {
     await waitFor(() => row(/^Overdue ball/u));
     expect(mocks.getPipeline).toHaveBeenCalledWith({ order: "due", limit: 50 });
     expect(groupLabels()).toEqual(["Overdue", "Due today", "This week", "Later", "No date set", "Won and lost"]);
-    expect(row(/^Overdue ball/u).getAttribute("aria-label")).toBe(
-      "Overdue ball, New, event Saturday 5 June 2027, Ailsa Henderson, Wedding, 160 guests, £18,400, overdue by 3 days: Confirm the date and numbers",
+    // Each row is named by what a person would say to pick it out: the deal,
+    // its facts and worth, its stage and when its step is due, then the whole
+    // date; not the short date tile, nor the next step's own sentence. The
+    // whole date is said from words no one sees, which a browser sets in a box
+    // of their own and so joins to the drawn words before them with a space.
+    expect(nameOf(row(/^Overdue ball/u))).toBe(
+      "Overdue ball Ailsa Henderson · Wedding · 160 guests · £18,400 New Overdue by 3 days , Saturday 5 June 2027",
     );
-    expect(row(/^Thursday lunch/u).getAttribute("aria-label")).toContain("due Thursday: Confirm");
-    expect(row(/^Spring gala/u).getAttribute("aria-label")).toContain("due 20 Nov: Confirm");
+    expect(nameOf(row(/^Thursday lunch/u))).toContain(" Due Thursday , ");
+    expect(nameOf(row(/^Spring gala/u))).toContain(" Due 20 Nov , ");
+    // The next step's own sentence is drawn for the eye, not said in the name.
+    expect(nameOf(row(/^Thursday lunch/u))).not.toContain("Confirm");
     // A guest count still to come is left out rather than printed as "null guests".
-    expect(row(/^Undated party/u).getAttribute("aria-label")).not.toMatch(/guests/u);
-    expect(row(/^Won wedding/u).getAttribute("aria-label")).toMatch(/, Won 2 days ago$/u);
+    expect(nameOf(row(/^Undated party/u))).not.toMatch(/guests/u);
+    expect(nameOf(row(/^Won wedding/u))).toMatch(/Won 2 days ago/u);
   });
 
   it("says what is owed today and what is open, from the pipeline's own figures", async () => {
@@ -217,8 +239,8 @@ describe("the ledger", () => {
 
   it("shows each live stage's count and worth, and filters the ledger by it", async () => {
     render(<PipelineDesk />);
-    const qualified = await screen.findByRole("button", { name: "Qualified, 4, £12,000" });
-    expect(screen.getByRole("button", { name: "All open, 8, £43,400" }).getAttribute("aria-pressed")).toBe("true");
+    const qualified = await screen.findByRole("button", { name: "4 Qualified £12,000" });
+    expect(screen.getByRole("button", { name: "8 All open £43,400" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(qualified);
     await waitFor(() => { expect(mocks.getPipeline).toHaveBeenLastCalledWith({ order: "due", limit: 50, stage: "qualified" }); });
     expect(qualified.getAttribute("aria-pressed")).toBe("true");
@@ -271,7 +293,7 @@ describe("the ledger", () => {
     render(<PipelineDesk />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(groupLabels()).toEqual(["Due today", "This week"]);
-    expect(row(/^Lindsay lunch/u).getAttribute("aria-label")).toContain("due tomorrow");
+    expect(nameOf(row(/^Lindsay lunch/u))).toMatch(/Due tomorrow/u);
     expect(screen.getByTestId("pipeline-summary").textContent).toMatch(/^1 deal has a step due today\./u);
     expect(screen.getByText("Tuesday 14 July")).toBeDefined();
 
@@ -279,8 +301,8 @@ describe("the ledger", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
     expect(mocks.getPipeline).toHaveBeenCalledTimes(2);
     expect(groupLabels()).toEqual(["Overdue", "Due today"]);
-    expect(row(/^Kerr dinner/u).getAttribute("aria-label")).toContain("due yesterday");
-    expect(row(/^Lindsay lunch/u).getAttribute("aria-label")).toContain("due today");
+    expect(nameOf(row(/^Kerr dinner/u))).toMatch(/Due yesterday/u);
+    expect(nameOf(row(/^Lindsay lunch/u))).toMatch(/Due today/u);
     expect(screen.getByTestId("pipeline-summary").textContent).toMatch(/^1 deal has a step due today, and 1 is overdue\./u);
     expect(screen.getByText("Wednesday 15 July")).toBeDefined();
   });
@@ -393,6 +415,24 @@ describe("the open deal", () => {
     const panel = within(await openDeal());
     expect(panel.getByRole("link", { name: "0141 555 0100" }).getAttribute("href")).toBe("tel:01415550100");
     expect(panel.queryByRole("button", { name: "Open in Clients" })).toBeNull();
+  });
+
+  it("is what Write down is about while it is open, and is read again, quietly, once a note is kept", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    expect(openRecord()).toEqual({ kind: "deal", id: "opp1" });
+    mocks.getOpportunity.mockResolvedValue(detail({
+      activities: [{ id: "act2", opportunityId: "opp1", type: "call", direction: "in", body: "Wants 120 chairs.", createdBy: "u1", createdByName: "Catherine Tait", createdAt: "2026-09-30T09:00:00.000Z" }],
+    }));
+    act(() => {
+      noteKept("u1", STAFF.venueId ?? "", {
+        id: "act2", kind: "call", direction: "in", words: "Wants 120 chairs.", author: "Catherine Tait", at: "2026-09-30T09:00:00.000Z", links: [],
+      }, { kind: "deal", id: "opp1", name: "Henderson wedding", detail: null, occasion: null, day: null, others: 0, links: { deal: "opp1" }, inTouch: null }, "in");
+    });
+    expect(screen.queryByText("Opening the deal…")).toBeNull();
+    expect(await panel.findByText("They rang us, written down by Catherine Tait")).toBeDefined();
+    fireEvent.click(panel.getByRole("button", { name: "Close deal" }));
+    await waitFor(() => { expect(openRecord()).toBeNull(); });
   });
 
   it("offers only the moves the deal can make from where it stands", async () => {
@@ -2938,5 +2978,71 @@ describe("a change whose answer never came", () => {
     changes[5]?.press(panel);
     expect(await screen.findByText("The note did not save. Your words are still here.")).toBeDefined();
     expect(mocks.getOpportunity.mock.calls.length).toBe(reads);
+  });
+});
+
+describe("the guest numbers of a deal's event", () => {
+  const guests = (): string => screen.getByText("guests", { selector: "dt" }).nextElementSibling?.textContent ?? "";
+  beforeEach(() => {
+    eventNumbers.get.mockReset().mockResolvedValue(numbersReading(160));
+    eventNumbers.set.mockReset().mockResolvedValue(numbersWritten(175));
+  });
+
+  it("shows the number just given on the deal, though the deal cannot be read again, and asks for the list anew", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail({}, { eventId: "event1" })).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(guests()).toBe("160");
+    const lists = mocks.getPipeline.mock.calls.length;
+    await giveExpected("175");
+    await waitFor(() => { expect(guests()).toBe("175"); });
+    expect(eventNumbers.set).toHaveBeenCalledWith("event1", { given: { headcountExpected: 175 }, seen: { headcountExpected: 160 } }, expect.any(AbortSignal));
+    await waitFor(() => { expect(mocks.getPipeline.mock.calls.length).toBeGreaterThan(lists); });
+    expect(mocks.getOpportunity).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(guests()).toBe("175");
+  });
+
+  it("shows it in the deal's row at once, though neither the list nor the deal can be read again", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail({}, { eventId: "event1" })).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(row(/^Henderson wedding,/u).getAttribute("aria-label")).toContain("160 guests");
+    mocks.getPipeline.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    await giveExpected("175");
+    await waitFor(() => { expect(row(/^Henderson wedding,/u).getAttribute("aria-label")).toContain("175 guests"); });
+    await settle();
+    expect(row(/^Henderson wedding,/u).getAttribute("aria-label")).toContain("175 guests");
+    expect(guests()).toBe("175");
+  });
+
+  it("shows the deal as it was read again, not the number given before that", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail({}, { eventId: "event1" })).mockResolvedValue(detail({}, { eventId: "event1", guestCount: 180 }));
+    render(<PipelineDesk />);
+    await openDeal();
+    await giveExpected("175");
+    await waitFor(() => { expect(guests()).toBe("180"); });
+  });
+
+  it("is not offered on a deal that was lost, nor on one without an event", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { eventId: "event1", stage: "lost" }));
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+    cleanup();
+    mocks.getOpportunity.mockResolvedValue(detail());
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+  });
+});
+
+describe("PipelineDesk names each control by the words it shows", () => {
+  it("calls each stage by its count, stage and worth, and each deal by what its row shows, in their order", async () => {
+    render(<PipelineDesk />);
+    await screen.findByRole("button", { name: "4 Qualified £12,000" });
+    await waitFor(() => row(/^Henderson wedding$/u));
+    expect(namesMissingTheirWords(screen.getByRole("group", { name: "Show deals by stage" }))).toEqual([]);
+    expect(namesMissingTheirWordsAmong([...document.querySelectorAll<HTMLElement>("button[data-deal-id]")])).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { CANONICAL_ASSETS } from "@omnitwin/types";
+import { CANONICAL_ASSETS, defaultEventPhaseInputs } from "@omnitwin/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { seedCanonicalAssets } from "../db/seed-canonical-assets.js";
@@ -291,11 +291,16 @@ describe.skipIf(databaseUrl === undefined)("the whole demo seed", () => {
       (SELECT count(*)::int FROM event_phases) AS event_phases,
       (SELECT count(*)::int FROM events) AS events`);
     // An event for each hold and confirmed booking, the wedding's own among
-    // them. That one has the seed's three phases; the other eighteen have the
-    // eight that every new event is given (createEventFor).
+    // them. That one has the seed's three phases; the other eighteen start with
+    // the parts of their own occasion, as every new event does (createEventFor).
+    const started = await pool.query<{ event_type: string; phases: number }>(`SELECT e.event_type, (SELECT count(*)::int FROM event_phases p WHERE p.event_id = e.id) AS phases
+      FROM events e WHERE e.id NOT IN (SELECT event_id FROM event_phases WHERE template_key IS NULL)`);
+    expect(started.rows).toHaveLength(18);
+    expect(started.rows.map((event) => event.phases)).toEqual(started.rows.map((event) => defaultEventPhaseInputs(event.event_type).length));
+    expect(new Set(started.rows.map((event) => event.phases)).size).toBeGreaterThan(1);
     expect(counts.rows).toEqual([{
       venues: 1, spaces: 6, users: 7, pricing_rules: 25, turnaround_rules: 5,
-      bookings: 22, event_phases: 3 + 18 * 8, events: 19,
+      bookings: 22, event_phases: 3 + started.rows.reduce((sum, event) => sum + event.phases, 0), events: 19,
     }]);
 
     const seeded = await picture(pool);

@@ -15,6 +15,7 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     setupFiles: ["./src/test/vitest-setup.ts"],
     globals: false,
+    sequence: { hooks: "list" },
     environment: "happy-dom",
     // The web suite has 140+ heavy `await import(...)` smoke tests that pull in
     // the full R3F/three editor dependency graph and transform it on demand.

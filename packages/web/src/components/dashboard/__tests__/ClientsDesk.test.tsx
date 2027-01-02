@@ -7,6 +7,7 @@ import type { RecentEnquiry, SearchResults } from "../../../api/clients.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { ClientsDesk } from "../ClientsDesk.js";
 import type { ClientRef } from "../clients/clients-desk-format.js";
+import { nameOf, namesMissingTheirWordsAmong } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The Clients desk (roadmap X1): one search over people, organisations,
@@ -32,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   getClientFile: vi.fn(),
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../api/clients.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/clients.js")>(),
   searchClients: mocks.searchClients,
@@ -129,9 +132,18 @@ function renderDesk(options: { initialQuery?: string; initialClient?: ClientRef 
   return seen;
 }
 
+/** A result's facts in a fixed order (title, kind, date, details), read from
+ *  what the row shows and what its name adds after. */
+function facts(element: HTMLElement): string {
+  const title = element.querySelector(".enq-row__title")?.textContent ?? "";
+  const aside = element.querySelector(".vv-sr-only")?.textContent ?? "";
+  const detail = element.querySelector(".enq-row__meta")?.textContent ?? "";
+  return `${title}${aside}${detail === "" ? "" : `, ${detail}`}`;
+}
+
 function row(name: RegExp): HTMLElement {
   const match = [...document.querySelectorAll<HTMLElement>("[data-row-key]")]
-    .find((element) => name.test(element.getAttribute("aria-label") ?? ""));
+    .find((element) => name.test(facts(element)));
   if (match === undefined) throw new Error(`No row for ${String(name)}`);
   return match;
 }
@@ -260,6 +272,42 @@ describe("before anything is typed", () => {
     expect(row(/^Kirsty Fraser/u)).toBeDefined();
     expect(screen.queryByText("Who was last in touch could not be read. The search still works.")).toBeNull();
   });
+
+  const TODAY = enquiry({ id: "00000000-0000-4000-8000-000000008022", guestName: "Iain Robertson", name: "Iain Robertson", preferredDate: "2026-07-15" });
+  it.each([
+    { because: "the read fails", first: (): Promise<unknown> => Promise.reject(new Error("Unavailable")) },
+    // The server's clock is a moment behind this device's: to it, last night's event is still to come.
+    { because: "the server still lists last night's event", first: (): Promise<unknown> => Promise.resolve([enquiry({ preferredDate: "2026-07-14" }), TODAY]) },
+  ])("asks again a minute later when, at the turn of the day, $because", async ({ first }) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-14" })]);
+    mocks.getUpcomingClients.mockImplementationOnce(first);
+    mocks.getUpcomingClients.mockResolvedValue([TODAY]);
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    // 00:01:30: the new day's list has come, and nothing is asked for after it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(row(/^Iain Robertson/u)).toBeDefined();
+    expect(() => row(/^Kirsty Fraser/u)).toThrow();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits for a slow answer, however many minutes pass, and asks for nothing beside it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T10:00:30.000Z");
+    let answer: (rows: unknown) => void = () => undefined;
+    mocks.getUpcomingClients.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(1);
+    await act(async () => { answer([TODAY]); await vi.advanceTimersByTimeAsync(0); });
+    expect(row(/^Iain Robertson/u)).toBeDefined();
+  });
 });
 
 describe("the search", () => {
@@ -273,6 +321,10 @@ describe("the search", () => {
     expect(await screen.findByText("6 found for “henderson”.")).toBeDefined();
     expect(groupLabels()).toEqual(["People", "Organisations", "Deals", "Proposals", "Layouts"]);
     expect(row(/^Ailsa Henderson, contact, Henderson Family · ailsa@example\.test$/u)).toBeDefined();
+    // Named by the name, its facts, then what kind of thing it is and the whole
+    // date; never the tile's initials or short date.
+    expect(nameOf(row(/^Wedding reception, deal/u))).toBe("Wedding reception Proposal sent · Ailsa Henderson · 160 guests , deal, Saturday 5 September 2026");
+    expect(nameOf(row(/^Ailsa Henderson, contact/u)).startsWith("Ailsa Henderson Henderson Family · ")).toBe(true);
     expect(row(/^Wedding reception, deal, Saturday 5 September 2026, Proposal sent · Ailsa Henderson · 160 guests$/u)).toBeDefined();
     expect(row(/^Henderson wedding proposal, proposal, With the client · sent/u)).toBeDefined();
     expect(row(/^Henderson top table, layout, opens in a new tab/u).getAttribute("href")).toBe(`/plan/${LAYOUT}`);
@@ -521,5 +573,18 @@ describe("the keyboard", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(input.value).toBe("");
     expect(seen.queries).toEqual([""]);
+  });
+});
+
+describe("the desk names each result by the words it shows", () => {
+  it("calls each result by what its row shows, in its order, then the kind of thing it is", async () => {
+    renderDesk();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search clients" }), { target: { value: "henderson" } });
+    expect(await screen.findByText("6 found for “henderson”.")).toBeDefined();
+    const results = [...document.querySelectorAll<HTMLElement>("button[data-row-key]")];
+    expect(results.length).toBeGreaterThan(0);
+    expect(namesMissingTheirWordsAmong(results)).toEqual([]);
+    const layout = document.querySelector<HTMLElement>("a[data-row-key]");
+    expect(layout === null ? [] : namesMissingTheirWordsAmong([layout], "link")).toEqual([]);
   });
 });

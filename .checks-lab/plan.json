@@ -1,0 +1,23 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "names-swept",
+          "dir": ".",
+          "run": "wc -l /tmp/names-swept.jsonl; sort -u /tmp/names-swept.jsonl | head -c 900000"
+        }
+      ]
+    }
+  }
+}
