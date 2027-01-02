@@ -157,7 +157,8 @@ export interface VerifiedPhaseLayoutSnapshotSource {
   readonly guestCount: number;
 }
 
-function isRoomFlip(phase: PhaseIdentitySource): boolean {
+/** The time in which a room is turned round between two acts. No layout is kept for it. */
+export function isRoomFlip(phase: Pick<PhaseIdentitySource, "templateKey" | "name">): boolean {
   return phase.templateKey === "room-flip"
     || (phase.templateKey === null && phase.name.trim().toLowerCase() === "room flip");
 }

@@ -214,7 +214,9 @@ export async function phaseLayoutSnapshotRoutes(
           if (!canWriteEvents(request.user, configuration.venueId)) {
             return { state: "forbidden" };
           }
-          if (configuration.revision !== observedConfiguration.revision) {
+          // Nor is one kept that whoever pressed has not seen.
+          if (configuration.revision !== observedConfiguration.revision
+            || (body.data.revision !== undefined && configuration.revision !== body.data.revision)) {
             return { state: "configuration_changed" };
           }
 
@@ -359,6 +361,7 @@ export async function phaseLayoutSnapshotRoutes(
             proofDigest: verified.proofDigest,
             supersedesSnapshotId: current?.id ?? null,
             frozenBy: request.user.id,
+            planRevision: configuration.revision,
             snapshotHash: verified.snapshotHash,
             status: "frozen",
             objectCount: verified.objectCount,

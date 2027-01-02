@@ -2,7 +2,6 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   ENQUIRY_OCCASION_KEYS,
   GuestEnquirySchema,
-  TRADES_HALL_ENQUIRY_VENUE_SLUG,
   VENUE_ACCESS_ENQUIRY_TYPE,
   VENVIEWER_PRICING_ENQUIRY_TYPE,
   attributeEnquiry,
@@ -12,6 +11,7 @@ import {
   type EnquiryAttributionRecord,
   type EnquirySource,
 } from "@omnitwin/types";
+import type { PlanSendRequest } from "@omnitwin/types/plan-send";
 import { eq, and, isNull, inArray, like, notInArray, sql } from "drizzle-orm";
 import { enquiries, enquiryStatusHistory, configurations, configurationClaimSecrets, emailSends, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -29,6 +29,11 @@ import { networkAddressKey } from "../middleware/rate-limit-identity.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { claimSecretMatches, presentedClaimSecret } from "../services/configuration-claim-secrets.js";
 import { keptEnquiry, sendKeyOf } from "../services/enquiry-send-key.js";
+import { twinPublicVenueSlugs } from "../services/enquiry-venues.js";
+import type { Transaction } from "../services/plan-access.js";
+import { planForEnquiry } from "../services/plan-enquiry.js";
+import { asOneSend } from "../services/plan-send.js";
+import { SEND_KEY_REUSED } from "../services/plan-send-refusals.js";
 import { ENQUIRY_LIMITS, createEnquiryLimits, enquiryRefusalBody, type EnquirySender } from "../services/enquiry-limits.js";
 
 // ---------------------------------------------------------------------------
@@ -36,32 +41,6 @@ import { ENQUIRY_LIMITS, createEnquiryLimits, enquiryRefusalBody, type EnquirySe
 // ---------------------------------------------------------------------------
 
 const GuestEnquiryBody = GuestEnquirySchema;
-
-/**
- * Venues whose public twin is published and may therefore receive walkthrough
- * enquiries. This is the venue-path's OPT-IN GATE (2026-07 security review): a
- * venue slug is public and guessable, so without a gate any tenant would be
- * enumerable and spammable by slug. The config path reads it too (Blake, 12
- * November 2026, "Gate it like the form"; audit public-surface-7): anyone may
- * make a public plan in any live venue's room (POST /public/configurations, as
- * the planner at /v/:venueSlug/plan does), so a plan's id is no secret, and a
- * plan whose venue is not on this list answers the venue path's 404. A guest
- * may still plan in such a venue's room. The allowlist mirrors how the twin
- * bundle is actually deployed (manually, per venue, to R2); env-overridable so new
- * twins are enabled without a code change, defaulting to the flagship so the
- * live twin works with no extra deploy step. The default is the DATABASE slug
- * (TRADES_HALL_ENQUIRY_VENUE_SLUG), not the asset slug: this gate is checked
- * immediately before a `venues.slug` lookup, so an allowlist entry that is not
- * a real row passes the gate and then 404s on the lookup — which is exactly how
- * twin enquiries were being lost. Multi-venue should promote this to
- * a `venues.twinPublished` column.
- */
-function twinPublicVenueSlugs(): readonly string[] {
-  return (process.env["TWIN_PUBLIC_VENUE_SLUGS"] ?? TRADES_HALL_ENQUIRY_VENUE_SLUG)
-    .split(",")
-    .map((slug) => slug.trim())
-    .filter((slug) => slug.length > 0);
-}
 
 /** Who is emailed a new web enquiry: the people who sell, so a lead reaches
  *  them the moment it lands, and the venue's hallkeepers, as before (Blake,
@@ -127,7 +106,7 @@ function oneAcknowledgementADay(recipient: string): SendLimit {
 const TRAP_LEAST_OPEN_MS = 3000;
 
 /** What there is to say of an enquiry answered with the one it already made. */
-const NOTHING_NEW = { replay: true, link: null, linkFailure: null, engagementFailure: null } as const;
+const NOTHING_NEW = { replay: true, link: null, linkFailure: null, engagementFailure: null, plan: null } as const;
 
 /** Which of the public forms' hidden traps an enquiry hit. */
 type TrapHit = "field" | "time" | "field and time";
@@ -250,6 +229,12 @@ export async function publicEnquiryRoutes(
     const parsed = GuestEnquiryBody.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
+    }
+    const sendKey = sendKeyOf(request.headers);
+    // A version of the plan is only sent under a key: without one, a Send made again after a lost answer would give the
+    // venue the plan twice.
+    if (parsed.data.plan !== undefined && sendKey === null) {
+      return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: [{ path: ["idempotency-key"], message: "Idempotency-Key must be a uuid" }] });
     }
 
     // Resolve the enquiry's anchor — venueId + spaceId (+ configurationId) —
@@ -440,7 +425,6 @@ export async function publicEnquiryRoutes(
       spaceId: anchor.spaceId,
       roomChosen: anchor.roomName !== null,
     };
-    const sendKey = sendKeyOf(request.headers);
     const before = sendKey === null ? null : await keptEnquiry(db, anchor.venueId, sendKey, sent);
     // The sender's and the network's hourly limits, before anything is
     // stored. A refusal keeps nothing and counts nothing. It says which limit
@@ -448,7 +432,8 @@ export async function publicEnquiryRoutes(
     // details, from which a form can say it in its own words. Nothing is
     // awaited between taking an enquiry and writing it, and one that cannot
     // be written gives its counts back: only enquiries kept are counted.
-    const taken = limits === null || before?.same === true ? null : limits.take(sender, request.ip);
+    const answered = parsed.data.plan === undefined ? before?.same === true : before?.words === true;
+    const taken = limits === null || answered ? null : limits.take(sender, request.ip);
     if (taken !== null && !taken.allowed) {
       request.log.info({ event: "enquiry.limited", limit: taken.limit }, "enquiry refused: an hourly limit is full");
       return reply.status(429)
@@ -456,43 +441,31 @@ export async function publicEnquiryRoutes(
         .send(enquiryRefusalBody(taken.limit, taken.retryAfterSeconds));
     }
     const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };
-    const stored = before?.same === true ? { ...NOTHING_NEW, enquiry: before.enquiry } : await db.transaction(async (tx) => {
-      const insert = tx.insert(enquiries);
-      const row = {
-        ...sent,
-        venueId: anchor.venueId,
-        userId: null,
-        state: "submitted" as const,
-        // enquiries.name holds 200 characters and an email may be 255: a guest
-        // who gives no name is filed under their email cut to the column, as
-        // the person made from it is (people-link.ts), never refused for it.
-        name: cutToCharacters(displayName, ENQUIRY_NAME_MAX),
-        email: parsed.data.email,
-        source,
-        ...(attribution === null ? {} : {
-          referrerHost: attribution.referrerHost,
-          utmSource: attribution.utmSource,
-          utmMedium: attribution.utmMedium,
-          utmCampaign: attribution.utmCampaign,
-          acquisitionChannel: attribution.acquisitionChannel,
-        }),
-      };
-      let enquiry: typeof enquiries.$inferSelect | undefined;
-      if (sendKey !== null && before === null) {
-        [enquiry] = await insert.values({ ...row, idempotencyKey: sendKey })
-          .onConflictDoNothing({ target: [enquiries.venueId, enquiries.idempotencyKey] }).returning();
-        if (enquiry === undefined) {
-          // The same Send landed twice at once: this one waited for the other
-          // to be kept, and is answered with it.
-          const first = await keptEnquiry(tx, anchor.venueId, sendKey, sent);
-          if (first?.same === true) return { ...NOTHING_NEW, enquiry: first.enquiry };
-        }
-      }
-      // It came with no key; or with one that other words came with, which is
-      // no reason to lose it: it is kept as its own, without the key.
-      if (enquiry === undefined) [enquiry] = await insert.values(row).returning();
-      if (enquiry === undefined) return null;
-
+    const row = {
+      ...sent,
+      venueId: anchor.venueId,
+      userId: null,
+      state: "submitted" as const,
+      // enquiries.name holds 200 characters and an email may be 255: a guest
+      // who gives no name is filed under their email cut to the column, as
+      // the person made from it is (people-link.ts), never refused for it.
+      name: cutToCharacters(displayName, ENQUIRY_NAME_MAX),
+      email: parsed.data.email,
+      source,
+      ...(attribution === null ? {} : {
+        referrerHost: attribution.referrerHost,
+        utmSource: attribution.utmSource,
+        utmMedium: attribution.utmMedium,
+        utmCampaign: attribution.utmCampaign,
+        acquisitionChannel: attribution.acquisitionChannel,
+      }),
+    };
+    /** The enquiry's own row, or none when this venue keeps one under the key already. */
+    const insertUnder = async (tx: Transaction, key: string): Promise<typeof enquiries.$inferSelect | undefined> =>
+      (await tx.insert(enquiries).values({ ...row, idempotencyKey: key })
+        .onConflictDoNothing({ target: [enquiries.venueId, enquiries.idempotencyKey] }).returning())[0];
+    /** What is kept with every enquiry, in the transaction that wrote it. */
+    const keepWith = async (tx: Transaction, enquiry: typeof enquiries.$inferSelect) => {
       // A guest submission is attributed to nobody (changedBy is null).
       await tx.insert(enquiryStatusHistory).values({
         enquiryId: enquiry.id,
@@ -551,15 +524,62 @@ export async function publicEnquiryRoutes(
           engagementFailure = linkFailureOf(error);
         }
       }
-      return { enquiry, replay: false, link, linkFailure, engagementFailure };
-    }).catch((error: unknown) => {
-      giveBack();
-      throw error;
+      return { enquiry, replay: false, link, linkFailure, engagementFailure, plan: null };
+    };
+    const keep = async () => {
+      if (before?.same === true) return { ...NOTHING_NEW, enquiry: before.enquiry };
+      return db.transaction(async (tx) => {
+        let enquiry: typeof enquiries.$inferSelect | undefined;
+        if (sendKey !== null && before === null) {
+          enquiry = await insertUnder(tx, sendKey);
+          if (enquiry === undefined) {
+            // The same Send landed twice at once: this one waited for the other
+            // to be kept, and is answered with it.
+            const first = await keptEnquiry(tx, anchor.venueId, sendKey, sent);
+            if (first?.same === true) return { ...NOTHING_NEW, enquiry: first.enquiry };
+          }
+        }
+        // It came with no key; or with one that other words came with, which is
+        // no reason to lose it: it is kept as its own, without the key.
+        if (enquiry === undefined) [enquiry] = await tx.insert(enquiries).values(row).returning();
+        return enquiry === undefined ? null : keepWith(tx, enquiry);
+      });
+    };
+    // With the version of the plan the guest has on screen: the enquiry and the
+    // version are kept together, or neither is and the guest is told why. The
+    // plan is held and judged first, before a word of the enquiry is written.
+    const keepWithPlan = (planId: string, version: PlanSendRequest, key: string) => asOneSend(db, request.log, (pgCode) => {
+      // Never the plan's id, as above.
+      request.log.warn({ event: "enquiry.plan_retry", venueId: anchor.venueId, pgCode }, "an enquiry with its plan met a lock conflict");
+    }, async (tx, refuse, switches) => {
+      const plan = await planForEnquiry(tx, {
+        planId, key, request: version, claimSecret: presentedClaimSecret(request.headers),
+        baseUrl: process.env["FRONTEND_URL"] ?? `${request.protocol}://${request.hostname}`,
+      }, switches);
+      if (plan.kind === "refused") return plan;
+      const kept = await keptEnquiry(tx, anchor.venueId, key, sent);
+      // Went before: with these words, or the key is another send's.
+      if (plan.kind === "sent") return kept?.words === true ? { ...NOTHING_NEW, enquiry: kept.enquiry, plan: plan.answer } : SEND_KEY_REUSED;
+      if (kept !== null) return SEND_KEY_REUSED;
+      const enquiry = await insertUnder(tx, key);
+      // Another enquiry was kept under the key since it was asked for.
+      if (enquiry === undefined) return refuse(SEND_KEY_REUSED);
+      return { ...await keepWith(tx, enquiry), plan: await plan.freeze() };
     });
+    const { plan: version } = parsed.data;
+    const stored = await (version === undefined || sendKey === null || anchor.configurationId === null ? keep() : keepWithPlan(anchor.configurationId, version, sendKey))
+      .catch((error: unknown) => {
+        giveBack();
+        throw error;
+      });
 
     if (stored === null) {
       giveBack();
       return reply.status(500).send({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" });
+    }
+    if ("kind" in stored) {
+      giveBack();
+      return reply.status(stored.status).send(stored.body);
     }
     const { enquiry, replay, link, linkFailure, engagementFailure } = stored;
     if (replay) {
@@ -797,6 +817,7 @@ export async function publicEnquiryRoutes(
       data: {
         enquiryId: enquiry.id,
         message: "Your enquiry has been sent to the events team",
+        ...(stored.plan === null ? {} : { plan: stored.plan }),
       },
     });
   });

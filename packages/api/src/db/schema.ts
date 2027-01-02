@@ -1492,6 +1492,10 @@ export const configurationViewTokens = pgTable("configuration_view_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  /** Whether it goes on when the plan is saved to an account: as its maker was told when it was made. */
+  outlivesClaim: boolean("outlives_claim").notNull().default(false),
+  /** Who of the venue's team made it, for a link to a plan that is the venue's own: it stops when they leave. */
+  madeBy: uuid("made_by").references(() => users.id, { onDelete: "set null" }),
 }, (table) => [
   unique("configuration_view_tokens_token_hash_unique").on(table.tokenHash),
   check("configuration_view_tokens_token_hash_shape", sql`${table.tokenHash} ~ '^[a-f0-9]{64}$'`),
@@ -1956,6 +1960,8 @@ export const phaseLayoutSnapshots = pgTable("phase_layout_snapshots", {
   proofDigest: varchar("proof_digest", { length: 64 }),
   supersedesSnapshotId: uuid("supersedes_snapshot_id"),
   frozenBy: uuid("frozen_by").references(() => users.id, { onDelete: "restrict" }),
+  /** The saved version of the layout that this was made from. Null in what was kept before the column was there. */
+  planRevision: integer("plan_revision"),
   snapshotHash: varchar("snapshot_hash", { length: 64 }),
   status: varchar("status", { length: 30 }).notNull().default("draft"),
   objectCount: integer("object_count").notNull().default(0),
@@ -1973,6 +1979,7 @@ export const phaseLayoutSnapshots = pgTable("phase_layout_snapshots", {
   index("phase_layout_snapshots_config_idx").on(table.configurationId),
   index("phase_layout_snapshots_canonical_idx").on(table.canonicalSnapshotId),
   index("phase_layout_snapshots_supersedes_idx").on(table.supersedesSnapshotId),
+  check("phase_layout_snapshots_plan_revision_check", sql`${table.planRevision} >= 1`),
 ]);
 
 // ---------------------------------------------------------------------------

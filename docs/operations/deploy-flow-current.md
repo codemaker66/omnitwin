@@ -150,6 +150,27 @@ dashboards before a release.
     what the venue has already stays with it. Until the switch has been turned
     on once, a revert that goes forward is safe; it keeps the migration's file
     and its journal entry.
+  - Standing rule, from the day saving a plan as one document is first opened
+    (T-1052, the same script, `--save open`): never roll the API or
+    the web back past the release that keeps an event's details with its plan,
+    by the provider's own rollback or otherwise. An API from before it knows no
+    plan with an event in it: it answers every such plan with an error, to its
+    owner and to the venue, and an erasure there can leave an event that no
+    release reads afterwards. A planner from before it says "Reload to continue"
+    at every such plan, and the reload opens the same planner. Saving is taken
+    back by the script, `--save closed`, with nothing lost.
+  - Standing rule, from the day keeping guests' names with a plan is first opened
+    (the same script, `--guests open`): never roll the API back past the release
+    that brought migration `plan_guests`, by the provider's own rollback or
+    otherwise. An API from before it takes no guest away: not on their day, not
+    with a deleted plan, and not for somebody who asked, and nobody is told. If
+    it has to be done, go forward again the same day and run the clean-up.
+    Keeping guests is taken back by the script, `--guests closed`: no name is
+    shown or taken from then on, a page keeps what it has on its device, and what
+    is kept still goes on its day. Until the switch has been opened once, a
+    revert that goes forward is safe; it keeps the migration's file and its
+    journal entry. It is not opened before the privacy page says what is kept,
+    for whom and until when.
 - A data migration that changes pieces is a writer like any other. From migration
   `plan_format_two` on it changes the stored documents of the plans it
   touches in the same file, the digest beside each included, and declares itself

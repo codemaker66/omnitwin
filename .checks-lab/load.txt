@@ -1,0 +1,11 @@
+src/__tests__/protocol/guests.test.ts
+src/__tests__/protocol/guests-at-the-page.test.ts
+src/__tests__/protocol/words.test.ts
+src/__tests__/records/guest-cards.test.ts
+src/__tests__/records/guest-merge.test.ts
+src/__tests__/records/guests-record.test.ts
+src/__tests__/records/sign-out.test.ts
+src/__tests__/browser/network.test.ts
+src/__tests__/browser/guests.test.ts
+src/__tests__/browser/page.test.ts
+src/__tests__/kit/stand-in.test.ts
