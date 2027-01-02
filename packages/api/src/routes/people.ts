@@ -280,7 +280,7 @@ export async function peopleRoutes(
         if (!canErasePeople(actor, lock.row.venueId)) return { kind: "forbidden" } as const;
         const erased = await eraseLockedPerson(tx, lock.row, { actorUserId: actor.id, now: new Date() });
         if (!erased.ok) return { kind: erased.refusal } as const;
-        return { kind: "erased", personId: lock.row.id, counts: erased.counts } as const;
+        return { kind: "erased", personId: lock.row.id, counts: erased.counts, billTo: erased.billTo } as const;
       });
     } catch (error) {
       // A deadlock or serialisation failure (with a merge, a hold or a
@@ -303,12 +303,12 @@ export async function peopleRoutes(
         });
       case "has_contract":
         return reply.status(409).send({
-          error: "This person has a contract or a deposit the venue keeps with its booking records, so they cannot be erased here",
+          error: "This person has a contract, a deposit or a payment the venue keeps with its booking records, so they cannot be erased here",
           code: "PERSON_HAS_CONTRACT",
         });
       case "erased":
-        request.log.info({ event: "people.erased", personId: outcome.personId, ...outcome.counts }, "person erased");
-        return { data: { personId: outcome.personId, counts: outcome.counts } };
+        request.log.info({ event: "people.erased", personId: outcome.personId, ...outcome.counts, billTo: outcome.billTo }, "person erased");
+        return { data: { personId: outcome.personId, counts: outcome.counts, billTo: outcome.billTo } };
     }
   });
 

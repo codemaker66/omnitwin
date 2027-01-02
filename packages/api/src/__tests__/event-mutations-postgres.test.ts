@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { eventRoutes } from "../routes/events.js";
@@ -163,6 +163,27 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
     expect(await updateEventCore(db, f.actor, f.eventId, { guestCount: 180 }, { expectedStateDigest: eventStateDigest(initial) }))
       .toMatchObject({ ok: false, status: 404 });
     expect((await state(f)).changes).toHaveLength(0);
+  });
+
+  it("starts an event with its own occasion's parts, and leaves them as they are when the occasion is changed later", async () => {
+    const f = await fixture();
+    const parts = async (eventId: string) => (await db.select().from(schema.eventPhases).where(eq(schema.eventPhases.eventId, eventId))
+      .orderBy(asc(schema.eventPhases.sortOrder))).map((part) => `${String(part.sortOrder)} ${part.name}, ${String(part.guestCount)}`);
+    const make = async (eventType: string | null | undefined): Promise<typeof f.eventId> => {
+      const made = await server.inject({ method: "POST", url: "/events", headers: { authorization: `Bearer ${JSON.stringify(f.actor)}` },
+        payload: { venueId: f.actor.venueId, name: "Annual dinner", guestCount: 90, ...(eventType === undefined ? {} : { eventType }) } });
+      expect(made.statusCode, made.body).toBe(201);
+      return made.json<{ data: { event: { id: typeof f.eventId } } }>().data.event.id;
+    };
+    const dinner = await make("Dinner");
+    expect(await parts(dinner)).toEqual(["0 Arrival, 90", "1 Dinner, 90", "2 Speeches, 90", "3 Breakdown, 90"]);
+    expect(await parts(await make("wedding"))).toEqual(["0 Arrival, 90", "1 Ceremony, 90", "2 Room Flip, 90", "3 Dinner, 90",
+      "4 Speeches, 90", "5 Bar Queue, 90", "6 Dancing, 90", "7 Breakdown, 90"]);
+    for (const unknown of ["Burns supper", null, undefined]) expect(await parts(await make(unknown))).toEqual(["0 Arrival, 90", "1 Breakdown, 90"]);
+
+    const changed = await patch({ ...f, eventId: dinner }, { eventType: "wedding" });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(await parts(dinner)).toEqual(["0 Arrival, 90", "1 Dinner, 90", "2 Speeches, 90", "3 Breakdown, 90"]);
   });
 
   // Whole-repository audit, December 2026: a phase whose template the event
@@ -562,6 +583,26 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
       expect(await copies(b)).toEqual(UNTOUCHED);
     });
 
+    it("says how many a proposal was sent with as guaranteed, nothing of one that was sent without, and which one was accepted", async () => {
+      const b = await booked();
+      const facts = (more: Record<string, unknown>) => JSON.stringify({ facts: { eventDate: null, guestCount: 126, occasion: null, roomName: null, roomSlug: null, ...more } });
+      const wanted = new Map<string, unknown>();
+      for (const [more, guaranteed, status] of [
+        [{ guestsGuaranteed: 110 }, 110, "sent"], [{}, undefined, "changes_requested"], [{ guestsGuaranteed: 0 }, undefined, "sent"], [{ guestsGuaranteed: 100 }, 100, "accepted"],
+      ] as const) {
+        const id = randomUUID();
+        await pool.query("INSERT INTO proposals (id, venue_id, event_id, title, status, current_version, sent_version, sent_at) VALUES ($1, $2, $3, 'Sent proposal', $4, 1, 1, now())", [id, b.venueId, b.eventId, status]);
+        await pool.query("INSERT INTO proposal_versions (proposal_id, version, payload, source_hash) VALUES ($1, 1, $2, repeat('a', 64))", [id, facts(more)]);
+        wanted.set(id, {
+          id, name: "Sent proposal", version: 1, guests: 126, ...(guaranteed === undefined ? {} : { guestsGuaranteed: guaranteed }), ...(status === "accepted" ? { accepted: true } : {}),
+        });
+      }
+      expect((await patch(b, { headcountGuaranteed: 118 })).statusCode).toBe(200);
+      const response = await server.inject({ method: "GET", url: `/events/${b.eventId}/numbers`, headers: { authorization: `Bearer ${JSON.stringify(b.actor)}` } });
+      const { proposals } = response.json<{ data: { keeps: { proposals: { id: string }[] } } }>().data.keeps;
+      expect(new Map(proposals.map((sent) => [sent.id, sent]))).toEqual(wanted);
+    });
+
     it("says what will follow a new number and what keeps the number it was sent or approved with, to the office alone", async () => {
       const b = await booked();
       const sent = randomUUID(), draft = randomUUID(), withdrawn = randomUUID(), approved = randomUUID(), reopened = randomUUID();
@@ -604,6 +645,8 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
           proposals: [{ id: sent, name: "Sent proposal", version: 1, guests: 118 }],
           layouts: [{ id: approved, name: "Dinner layout", version: 2, guests: 116 }],
         },
+        // The venue has named no department that is told its numbers (numbers-seen-postgres).
+        departments: [],
       } });
 
       // And a new number leaves every one of them as it was.

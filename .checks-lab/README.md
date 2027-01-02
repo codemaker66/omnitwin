@@ -1,0 +1,1 @@
+What this change's own cases, types and lint say while it is being written: the next invoice after its second reading: an event that is off leads on, a paper stays current in sight, what is on its way is said.
