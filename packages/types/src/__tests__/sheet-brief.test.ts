@@ -22,6 +22,7 @@ import {
   sheetStoreList,
   setupFromWords,
   sheetClock,
+  sheetInAll,
   sheetIntervals,
   sheetTimes,
   venueZoneLabel,
@@ -486,7 +487,8 @@ describe("sheetSetupSteps", () => {
 
   it("merges one item across zones, busiest zone first", () => {
     expect(steps[0]?.items).toEqual([{
-      name: "Parquet Dance Floor Panel", qty: 30, chairs: null, seats: null, accessory: false, notes: [],
+      name: "Parquet Dance Floor Panel", qty: 30, onPlan: null, chairs: null, chairsAsApproved: false, seats: null, accessory: false, notes: [], notesOnPlan: [], notePlaces: new Map(),
+      rowKeys: Array.from({ length: 3 }, () => "Parquet Dance Floor Panel|0"),
       where: [{ zone: "Perimeter", qty: 16 }, { zone: "East wall", qty: 10 }, { zone: "Centre", qty: 4 }],
       labels: [], dressing: [],
     }]);
@@ -613,6 +615,51 @@ describe("sheetSetupSteps: the chairs set at the tables, on a line of their own"
     const [furniture] = setUp(chairs("Chiavari Wedding Chair", 100, 120, notes));
     expect(furniture?.items[2]?.notes).toEqual(["Seat 4 at table 5: peanut allergy", "Seat 1 at table 9: coeliac"]);
     expect(furniture?.items.flatMap((item) => item.notes)).toEqual(["Seat 4 at table 5: peanut allergy", "Seat 1 at table 9: coeliac"]);
+  });
+});
+
+describe("sheetInAll: what somebody would have to add up from the lines", () => {
+  const phases = (rows: { readonly [zone: string]: readonly ManifestRowV2[] }, phase: "furniture" | "dress" = "furniture"): HallkeeperSheetV2 =>
+    sheet({ phases: [{ phase, zones: Object.entries(rows).map(([zone, list]) => ({ zone, rows: [...list] })) }] });
+  const round = (zone: string, qty: number, chairs = 10): ManifestRowV2 => row({ key: `round|${zone}|${String(chairs)}`, name: `6ft Round Table with ${String(chairs)} chairs`, qty });
+
+  it("adds a piece up over the parts of the room, and the chairs at all its tables", () => {
+    expect(sheetInAll(phases({ Centre: [round("Centre", 6)], Perimeter: [round("Perimeter", 5)] }), "furniture"))
+      .toEqual(["11\u00A0× 6ft Round Table", "110 chairs at the tables"]);
+  });
+
+  it("adds tables of one kind up that seat different numbers", () => {
+    expect(sheetInAll(phases({ Centre: [round("Centre", 10), round("Centre", 2, 9)] }), "furniture")).toEqual(["12\u00A0× 6ft Round Table", "118 chairs at the tables"]);
+  });
+
+  it("says nothing of what stands on one line, which is its own sum", () => {
+    expect(sheetInAll(phases({ Centre: [row({ name: "Poseur Table", qty: 6 }), row({ name: "Cake Cutting Table", qty: 1 })] }), "furniture")).toEqual([]);
+    // One table: its own line says how many chairs it has.
+    expect(sheetInAll(phases({ Centre: [round("Centre", 1)] }), "furniture")).toEqual([]);
+    // One line of many tables: the tables are said on it, their chairs are not.
+    expect(sheetInAll(phases({ Centre: [round("Centre", 11)] }), "furniture")).toEqual(["110 chairs at the tables"]);
+  });
+
+  it("keeps to the part of the set-up asked for, and has nothing for one the sheet has not", () => {
+    const both = sheet({ phases: [
+      { phase: "furniture", zones: [{ zone: "Centre", rows: [round("Centre", 6)] }, { zone: "Perimeter", rows: [round("Perimeter", 5)] }] },
+      { phase: "dress", zones: [{ zone: "Centre", rows: [row({ name: "Ivory Table Cloth", category: "decor", qty: 6 })] }, { zone: "Perimeter", rows: [row({ name: "Ivory Table Cloth", category: "decor", qty: 5 })] }] },
+    ] });
+    expect(sheetInAll(both, "dress")).toEqual(["11\u00A0× Ivory Table Cloth"]);
+    expect(sheetInAll(both, "technical")).toEqual([]);
+  });
+
+  it("says that the chairs are the plan's where the venue has changed how many tables are set", () => {
+    const day: HallkeeperSheetV2 = { ...phases({ Centre: [round("Centre", 7)], Perimeter: [round("Perimeter", 5)] }), lineChanges: {
+      version: 3, eventId: "7f0f8c52-3c1b-4f6e-9b1a-0a4c2b7e9d11", mayChange: true, otherPlans: [], made: [],
+      lines: [{ rowKey: "round|Centre|10", onPlan: 6, noteChanged: false, last: 1 }],
+    } };
+    expect(sheetInAll(day, "furniture")).toEqual(["12\u00A0× 6ft Round Table", "110 chairs at the tables, as approved"]);
+  });
+
+  it("is what the printed sheet adds up to", () => {
+    const day = phases({ Centre: [round("Centre", 6)], Perimeter: [round("Perimeter", 5)] });
+    expect(sheetSetupSteps(day)[0]?.items.map((item) => `${String(item.qty)} ${item.name}`)).toEqual(["11 6ft Round Table", "110 Chairs for the tables"]);
   });
 });
 

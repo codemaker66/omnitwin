@@ -125,6 +125,19 @@ describe("the sheet opened for an event since cancelled", () => {
     expect(screen.getByText("No room running order is linked to this sheet.")).toBeTruthy();
   });
 
+  // The layout serves a second event, which this reader is not let in to: its hours stay with the venue.
+  it("says to a reader from outside that the event is no longer going ahead, not to ask for the hours of another", async () => {
+    vi.mocked(getEventPhaseGraph).mockResolvedValue(graph("cancelled"));
+    function FromOutside(): ReactElement {
+      const eventContext = useHallkeeperContext(sheet.config.id, EVENT_ID);
+      return <HallkeeperWorkspace data={{ ...sheet, hoursWithVenue: true }} eventContext={eventContext} checks={{}} onToggle={vi.fn()} highlightedRowKey={null} onHighlight={vi.fn()}
+        disabled={false} notices={null} details={null} downloadBusy={false} onDownload={vi.fn()} onPrint={vi.fn()} />;
+    }
+    render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_ID}?eventId=${EVENT_ID}`]}><FromOutside /></MemoryRouter>);
+    expect(await screen.findByText("No longer going ahead")).toBeTruthy();
+    expect(screen.queryByText("Ask the venue for the hours")).toBeNull();
+  });
+
   // The layout's only event, cancelled: no booking holds the room, so no
   // hours. The time card says why, not that the event is still to come.
   it("says where its time would be that the event is no longer going ahead, never that it is not in the Diary yet", async () => {

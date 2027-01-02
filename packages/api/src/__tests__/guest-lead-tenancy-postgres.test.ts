@@ -110,11 +110,14 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a guest lead and the venue it wa
     await f?.close();
   });
 
+  // Upcoming shows what lies between today and a year ahead: the wedding is always some months away.
+  const weddingDay = new Date(Date.now() + 150 * 86_400_000).toISOString().slice(0, 10);
+
   /** What the website's enquiry form posts, at one of the fixture's venues. */
   async function enquire(venueId: string, guest: Guest): Promise<string> {
     const response = await f.server.inject({
       method: "POST", url: "/public/enquiries",
-      payload: { venueSlug: venueId, source: "website", eventType: "wedding", eventDate: "2027-06-12", guestCount: 90, ...guest },
+      payload: { venueSlug: venueId, source: "website", eventType: "wedding", eventDate: weddingDay, guestCount: 90, ...guest },
     });
     expect(response.statusCode, response.body).toBe(201);
     return response.json<{ data: { enquiryId: string } }>().data.enquiryId;

@@ -250,6 +250,14 @@
   margin-top: 13px;
   font-size: 12px;
 }
+.hkf-app .hkf-drawn-for {
+  max-width: 62ch;
+  margin: 10px 0 0;
+  color: var(--house-brick-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
 .hkf-facts span {
   display: inline-flex;
   align-items: center;
@@ -303,6 +311,11 @@
 .hkf-time-unset {
   font: 500 16px/1.5 Inter, system-ui, sans-serif;
   color: var(--muted);
+}
+/* Words where the hour would stand: on two lines, no wider than an hour's card. */
+.hkf-time-card strong > .hkf-time-unset {
+  display: block;
+  max-width: 15ch;
 }
 .hkf-time-note {
   max-width: 28ch;
@@ -637,6 +650,26 @@
   text-transform: none;
   letter-spacing: 0;
 }
+/* What nobody should have to add up from the lines under it. */
+.hkf-in-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0 19px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.hkf-in-all ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hkf-in-all li {
+  overflow-wrap: anywhere;
+}
 .hkf-remaining {
   display: flex;
   gap: 5px;
@@ -702,6 +735,14 @@
    contrast (a disabled row fades to half), and only the pointer says so. */
 .hkf-check-task[aria-readonly="true"] {
   cursor: default;
+}
+/* Its checks are not read yet: the row reads at full contrast, and its box is
+   only the place where a check will show. */
+.hkf-app .hkf-check-unread:disabled {
+  opacity: 1;
+}
+.hkf-check-unread .hkf-checkbox {
+  opacity: 0.35;
 }
 .hkf-check-task[aria-checked="true"] .hkf-checkbox {
   background: #68825e;

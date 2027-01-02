@@ -1,9 +1,13 @@
-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, colleagueName, occasionLabel, statesVat, type AcceptedDue, type DepositDue, type DeskAgreement, type DeskDeposit, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
+import { signedByHandWords } from "../../../lib/agreement-words.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
-import { documentFacts } from "../../proposal/proposal-document-format.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { documentFacts, type StandingAcceptance } from "../../proposal/proposal-document-format.js";
+import { acceptedAsOf, awaitsYes, type PaymentsAsOf } from "../../proposal/schedule-words.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
-import { relativeAge, venueMoment, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
+import { relativeAge, venueCalendarDate, venueMoment, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
+import { acceptedByVenueWords } from "./acceptance-format.js";
 import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js";
 
 // ---------------------------------------------------------------------------
@@ -13,7 +17,36 @@ import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js
 // as what happened rather than as status codes.
 // ---------------------------------------------------------------------------
 
-export type ProposalFilter = ProposalDeskGroup | "all";
+/** What the list shows: a group, every proposal, the accepted ones with no
+ *  whole deposit on record (one asked for and still to come, or none asked for
+ *  here and no payment written down), or the accepted ones whose agreement
+ *  nobody has signed. */
+export type ProposalFilter = ProposalDeskGroup | "all" | MissingFilter;
+/** The two that list what an accepted proposal still lacks, beside its group. */
+export type MissingFilter = "agreement_unsigned" | "deposit_to_come";
+
+export function isMissingFilter(filter: ProposalFilter): filter is MissingFilter {
+  return filter === "agreement_unsigned" || filter === "deposit_to_come";
+}
+
+/** What a filter asks the API for. */
+export function filterQuery(filter: ProposalFilter): { readonly group?: ProposalDeskGroup; readonly deposit?: "to_come"; readonly agreement?: "unsigned" } {
+  if (filter === "all") return {};
+  if (filter === "agreement_unsigned") return { agreement: "unsigned" };
+  return filter === "deposit_to_come" ? { deposit: "to_come" } : { group: filter };
+}
+
+/** What the list says when a filter finds none. */
+export function emptyFilterWords(filter: ProposalFilter): { readonly title: string; readonly hint: string } {
+  if (filter === "all") return { title: "No proposals yet", hint: "A proposal is drafted from a deal in the pipeline, or with New proposal." };
+  if (filter === "agreement_unsigned") {
+    return { title: "No agreement is waiting to be signed", hint: "Each agreement prepared for an accepted proposal is signed. Choose All to see every proposal." };
+  }
+  if (filter === "deposit_to_come") {
+    return { title: "No deposit is missing", hint: "Each accepted proposal has had its deposit, or a payment, on record. Choose All to see every proposal." };
+  }
+  return { title: `Nothing under ${groupWords(filter)}`, hint: "Choose All to see every proposal." };
+}
 
 /** Each group's statuses, as the API groups them (GET /proposals/desk). */
 export const GROUP_STATUSES: Readonly<Record<ProposalDeskGroup, readonly string[]>> = {
@@ -84,14 +117,87 @@ function money(minor: number, currency: string): string {
   return formatMinorAsCurrency(minor, currency).replace(/\.00$/u, "");
 }
 
+/** Who a proposal is for, to be found by: their name, or the number somebody who gave none is filed under. Null for nobody. */
+export function filedUnder(row: Pick<DeskProposal, "clientFiledUnder" | "clientName">): string | null {
+  return row.clientFiledUnder ?? row.clientName;
+}
+
+/** "160 guests", and "160 guests, 140 guaranteed" once the client guarantees a number. */
+function rowGuests(row: DeskProposal): string | null {
+  const guaranteed = row.guestsGuaranteed ?? null;
+  const expected = statedGuestCount(row.guestCount);
+  const guests = (count: number): string => `${count.toLocaleString("en-GB")} ${count === 1 ? "guest" : "guests"}`;
+  if (guaranteed === null) return expected === null ? null : guests(expected);
+  return expected === null || expected === guaranteed
+    ? `${guests(guaranteed)} guaranteed`
+    : `${guests(expected)}, ${guaranteed.toLocaleString("en-GB")} guaranteed`;
+}
+
 /** "Ailsa Henderson · Wedding · 160 guests · £18,400" as its parts. */
 export function rowDetails(row: DeskProposal): string[] {
   return [
-    row.clientName,
+    filedUnder(row),
     occasionLabel(row.eventType),
-    row.guestCount === null ? null : `${row.guestCount.toLocaleString("en-GB")} ${row.guestCount === 1 ? "guest" : "guests"}`,
+    rowGuests(row),
     row.latestTotalMinor === null ? null : money(row.latestTotalMinor, row.latestCurrency ?? "GBP"),
+    rowAgreement(row.agreement ?? null),
+    rowDeposit(row.deposit ?? null),
   ].filter((part): part is string => part !== null);
+}
+
+/** Where an accepted proposal's agreement stands, in a few words, and why
+ *  there is none; null where the list does not say, or says it in a way this
+ *  page does not know. */
+export function rowAgreement(agreement: DeskAgreement | null): string | null {
+  if (agreement === null) return null;
+  switch (agreement.state) {
+    case "not_prepared":
+      switch (agreement.why) {
+        // Nothing was priced, so there is no agreement to miss.
+        case "no_price": return null;
+        case "no_terms": return "no agreement prepared, the venue keeps no terms";
+        case "older_version": return "agreement prepared for an earlier version only";
+        default: return "no agreement prepared yet";
+      }
+    case "to_sign": return agreement.onLink ? "agreement waiting for the client" : "agreement not signed, no email for a link";
+    case "signed": return "agreement signed on their link";
+    case "recorded": {
+      const how = signedByHandWords(agreement.how);
+      return how === null ? "agreement signed, recorded here" : `agreement signed ${how}, recorded here`;
+    }
+    default: return null;
+  }
+}
+
+/** Whether a signature can be written down on it now: an agreement is there, and nobody has signed. */
+export function awaitsSignature(row: Pick<DeskProposal, "agreement">): boolean {
+  return row.agreement?.state === "to_sign";
+}
+
+/** Where an accepted proposal's deposit stands, in a few words; null where the
+ *  list does not say, or says it in a way this page does not know. */
+export function rowDeposit(deposit: DeskDeposit | null): string | null {
+  if (deposit === null) return null;
+  const held = money(deposit.heldMinor, deposit.currency);
+  if (deposit.state === "not_asked") return deposit.heldMinor > 0 ? `${held} received` : "no deposit held";
+  if (deposit.amountMinor === null) return null;
+  const amount = money(deposit.amountMinor, deposit.currency);
+  switch (deposit.state) {
+    case "requested": return deposit.heldMinor > 0 ? `${held} of ${amount} deposit received` : `${amount} deposit due`;
+    case "processing": return `${amount} deposit on its way`;
+    case "mismatch": return "deposit paid does not match";
+    case "paid": return `${amount} deposit paid`;
+    case "partially_refunded": return "deposit paid, part given back";
+    case "refunded": return "deposit given back";
+    default: return null;
+  }
+}
+
+/** Whether a payment can be written down against it now: asked for or never
+ *  asked for, and none on its way that the page would have to wait for. */
+export function awaitsRecord(row: Pick<DeskProposal, "deposit">): boolean {
+  const deposit = row.deposit ?? null;
+  return deposit !== null && deposit.toCome && (deposit.state === "requested" || deposit.state === "not_asked");
 }
 
 /** Whether the client's link has been opened since the proposal was last
@@ -410,6 +516,8 @@ export function elsewhereWords(title: string, where: "step" | "version" | "reply
 
 /** The client's answer as the desk can record it for them. */
 export type ClientAnswer = "accepted" | "declined" | "changes_requested";
+/** An answer that is not an acceptance: a yes is written down with who, how and when (acceptance-format.ts). */
+export type OtherAnswer = Exclude<ClientAnswer, "accepted">;
 
 export const CLIENT_ANSWERS: readonly { readonly to: ClientAnswer; readonly label: string }[] = [
   { to: "accepted", label: "They accept it" },
@@ -425,7 +533,7 @@ export function answerConsequence(answer: ClientAnswer, version: number, hasDeal
   const it = `Version ${String(version)}`;
   switch (answer) {
     case "accepted":
-      return `${it} is marked accepted, with no name against it, and their link shows it as accepted.${hasDeal ? " Its deal, if still open, is marked won." : ""} You can then prepare the contract and ask for the deposit here.`;
+      return `${it} is marked accepted, and their link says that the venue recorded it, with this name, way and day.${hasDeal ? " Its deal, if still open, is marked won." : ""} The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.`;
     case "declined":
       return `${it} is marked declined, and their link says so.${hasDeal ? " Its deal, if still open, is marked lost." : ""} It cannot be sent again.`;
     case "changes_requested":
@@ -571,9 +679,11 @@ const FACT_NOUNS: readonly (readonly [string, string])[] = [
 /** What a version saved now would take that the latest does not show its
  *  client, in the words and the order of the client's page: the event's
  *  facts, then the drawing. What the page does not show (no guests against
- *  none, an occasion of "other") is not said. */
+ *  none, an occasion of "other") is not said. A version from before facts were
+ *  kept shows its client today's, but never a number guaranteed. */
 export function takenChanges(next: ProposalNextVersion): readonly string[] {
-  const changes = [...eventChanges(next.facts.saved ?? next.facts.now, next.facts.now)];
+  const { saved, now } = next.facts;
+  const changes = [...eventChanges(saved ?? { ...now, guestsGuaranteed: undefined }, now)];
   if (next.layout === "changed") changes.push("the layout drawing");
   else if (next.layout === "added") changes.push("the layout drawing (now included)");
   else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
@@ -602,6 +712,47 @@ function eventChanges(from: ProposalFacts, to: ProposalFacts): readonly string[]
   return changes;
 }
 
+/** Said beside the price of a version the client holds, when the number they
+ *  guarantee is not the one it was saved with. The version keeps its lines and
+ *  its sum: a new price is a new version, which somebody writes and sends.
+ *  `now` is undefined from an API that does not say. */
+export function guaranteedSinceWords(saved: ProposalFacts | null, now: number | null | undefined): string | null {
+  const was = saved?.guestsGuaranteed ?? null;
+  if (now === undefined || now === was) return null;
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const guests = (count: number): string => `${said(count)} ${count === 1 ? "guest is" : "guests are"} guaranteed now`;
+  if (now === null) return `No number is guaranteed now. This version was saved with ${said(was ?? 0)} guaranteed, and stays as it was sent.`;
+  return was === null
+    ? `${guests(now)}. This version was saved before that, and stays as it was sent.`
+    : `${guests(now)}. This version was saved with ${said(was)}, and stays as it was sent.`;
+}
+
+/** The acceptance an accepted proposal stands on, from its history: the
+ *  version sent, the day the move was written, and whether the venue wrote it
+ *  down, as its client's page has it. Null while the history cannot say. */
+export function acceptanceOnRecord({ sentVersion }: Pick<DeskProposal, "sentVersion">, history: readonly ProposalHistoryEntry[] | null): StandingAcceptance | null {
+  const last = (history ?? []).filter(({ toStatus }) => toStatus === "accepted").sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
+  if (sentVersion === null || last === undefined) return null;
+  return { version: sentVersion, byVenue: (last.acceptedHow ?? null) !== null, on: venueCalendarDate(last.createdAt) };
+}
+
+/** Said of one that is with its client, so that nobody has to infer it: nothing
+ *  is due and nothing signed before the yes. Null while the history cannot say,
+ *  and where it has been accepted before: both can be on record from then. */
+export function beforeTheYesWords({ status }: Pick<DeskProposal, "status">, history: readonly ProposalHistoryEntry[] | null): string | null {
+  if (status !== "sent" || history === null || history.some(({ toStatus }) => toStatus === "accepted")) return null;
+  return "Not accepted yet, so no deposit has been asked for here and no agreement signed. Both come once it is accepted.";
+}
+
+/** What the days of a version's payments are held against on the desk: the day
+ *  that version was accepted, or today while its client may still say yes. Null
+ *  where neither is known. */
+export function paymentsAsOf(proposal: Pick<DeskProposal, "status" | "sentVersion">, version: number, history: readonly ProposalHistoryEntry[] | null, nowMs: number): PaymentsAsOf {
+  if (proposal.status === "accepted") return acceptedAsOf(acceptanceOnRecord(proposal, history), version);
+  const today = venueCalendarDate(new Date(nowMs).toISOString());
+  return today !== null && awaitsYes({ ...proposal, version }) ? { accepted: false, day: today } : null;
+}
+
 /** Where a first version starts: from nothing, so what is said is how the
  *  event has moved since these words were begun (`begun`), which nothing
  *  saved could show. A quote for 100 guests is not saved for 120 unseen. */
@@ -613,9 +764,23 @@ export function firstVersionWords(begun: ProposalFacts | null, check: TakenCheck
   return changes.length === 0 ? start : `${start} The event has changed since you began: ${listWords(changes)}. Check what you have written against it.`;
 }
 
+/** What a version says of its VAT and a new one does not. Where it is on top of
+ *  the lines, a new version starts from the lines alone, so its total is then
+ *  so much less. A version that says there is none in it says something too. */
+function vatNotCarried(from: ProposalVersionPayload): { readonly dropped: string; readonly sentence: string } | null {
+  if (from.quote === null || from.quote.vat === undefined || !statesVat(from.quote)) return null;
+  const { basis, vatMinor } = from.quote.vat;
+  if (vatMinor === 0) return { dropped: "that there is no VAT in the total (now not said)", sentence: "That there is no VAT in its total is not carried over." };
+  const said = money(vatMinor, from.quote.currency);
+  return basis === "added"
+    ? { dropped: `the VAT of ${said} on top of the lines (now left out)`, sentence: `The VAT of ${said} on top of its lines is not carried over, so the total is so much less.` }
+    : { dropped: `the VAT of ${said} in the total (now not said)`, sentence: `That ${said} of its total is VAT is not carried over.` };
+}
+
 /** What the version started from shows its client that a new one leaves
  *  out, in the start line's words: the Share lens's descriptions and list,
- *  which the composer has no place for. */
+ *  which the composer has no place for, and what of the quote is VAT, which a
+ *  version saved here cannot say yet. */
 export function droppedChanges(from: ProposalVersionPayload | null): readonly string[] {
   if (from === null) return [];
   const room = (from.roomSummary ?? null) !== null;
@@ -625,6 +790,9 @@ export function droppedChanges(from: ProposalVersionPayload | null): readonly st
   else if (room) dropped.push("the room description (now left out)");
   else if (layout) dropped.push("the layout description (now left out)");
   if ((from.packageSummary ?? []).length > 0) dropped.push("the list of what is included (now left out)");
+  const vat = vatNotCarried(from);
+  if (vat !== null) dropped.push(vat.dropped);
+  if (from.schedule !== undefined) dropped.push("when payments are due (now left out)");
   return dropped;
 }
 
@@ -663,6 +831,9 @@ export function notCarriedWords(from: ProposalVersionPayload | null): string | n
   else if (room) sentences.push("Its description of the room is not carried over.");
   else if (layout) sentences.push("Its description of the layout is not carried over.");
   if (included) sentences.push("Its list of what is included is not carried over.");
+  const vat = vatNotCarried(from);
+  if (vat !== null) sentences.push(vat.sentence);
+  if (from.schedule !== undefined) sentences.push("When its payments are due is not carried over.");
   return sentences.length === 0 ? null : sentences.join(" ");
 }
 
@@ -754,7 +925,8 @@ function historySentence(entry: ProposalHistoryEntry): string {
   switch (entry.toStatus) {
     case "sent": return "Sent to the client.";
     case "changes_requested": return byClient ? "The client asked for changes." : "Marked as changes asked for.";
-    case "accepted": return byClient ? "The client accepted it." : "Marked accepted.";
+    // One the venue wrote down never reads as the client's own press, whoever is still named beside it.
+    case "accepted": return byClient && (entry.acceptedHow ?? null) === null ? "The client accepted it." : acceptedByVenueWords(entry.acceptedHow, entry.acceptedOn, entry.changedByName);
     case "declined": return byClient ? "The client declined it." : "Marked declined.";
     case "withdrawn": return "Withdrawn.";
     case "expired": return "It ran out.";
@@ -772,8 +944,8 @@ function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
   if (entry.fromStatus !== "accepted" || entry.toStatus !== "archived" || entry.changedBy === null || entry.note === null) return null;
   const version = archivedUnsignedVersionIn(entry.note);
   if (version === null) return null;
-  const who = entry.changedByName?.trim() ?? "";
-  return who === "" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
+  const who = colleagueName(entry.changedByName);
+  return who === null ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
 }
 
 /** Every move, newest first, with what was said about it, and when the

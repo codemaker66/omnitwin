@@ -31,6 +31,8 @@
   gap: 12px;
   justify-content: space-between;
   padding: 14px;
+  /* Come to by a link, it stands clear of the bar at the top of the page. */
+  scroll-margin-top: 176px;
 }
 
 .event-day-issue-list li[data-severity="urgent"] { border-left-color: var(--hk-alert); }
@@ -197,6 +199,7 @@
   border-radius: 50%;
   color: #fffdf8;
   height: 42px;
+  position: relative;
   width: 42px;
 }
 
@@ -231,6 +234,11 @@
 
 .event-day-empty {
   color: #454d43;
+}
+
+/* The way to the planner, clear of the sentence that sends there. */
+.event-day-empty .event-day-button {
+  margin-top: 12px;
 }
 
 /* What became of a press, under what was pressed. Always in the page, so that
@@ -307,6 +315,18 @@
 .event-day-muted {
   color: #5c6659;
   margin: 4px 0 0;
+}
+
+/* What was made from the plan, where a line of its sheet was changed since. */
+.event-day-since {
+  color: #3a453b;
+  font-weight: 600;
+  margin: 4px 0 12px;
+  max-width: 66ch;
+}
+
+a.event-day-button {
+  text-decoration: none;
 }
 
 /* Work a colleague left on this device, beside what it is about. */
@@ -475,6 +495,23 @@
   cursor: pointer;
   font-weight: 700;
   min-height: 42px;
+  position: relative;
+}
+
+/* How the task stands is one of the three. Nothing is left to press there, and nothing moves. */
+.event-day-task-actions button[aria-pressed="true"] {
+  background: var(--hk-forest);
+  border-color: var(--hk-forest);
+  color: #fffdf8;
+  cursor: default;
+}
+
+/* A finger has 44 px, and what is seen stays as it was. */
+.event-day-task-actions button::after,
+.event-day-icon-button::after {
+  content: "";
+  inset: -2px;
+  position: absolute;
 }
 
 .event-day-task-actions button:focus-visible,

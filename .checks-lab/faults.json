@@ -1,0 +1,77 @@
+{
+ "sheet-sums-not-shown": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "stage === \"setup\" && inAll.length > 0 &&",
+  "to": "stage === \"setup\" && inAll.length > 99 &&"
+ },
+ "sheet-sums-shown-empty": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "stage === \"setup\" && inAll.length > 0 &&",
+  "to": "stage === \"setup\" &&"
+ },
+ "yes-said-of-any-status": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (status !== \"sent\" || history === null ||",
+  "to": "if (history === null ||"
+ },
+ "yes-said-before-the-history-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (status !== \"sent\" || history === null || history.some(",
+  "to": "if (status !== \"sent\" || (history ?? []).some("
+ },
+ "yes-said-after-an-earlier-yes": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": " || history.some(({ toStatus }) => toStatus === \"accepted\")) return null;\n  return \"Not accepted",
+  "to": ") return null;\n  return \"Not accepted"
+ },
+ "yes-sentence-not-drawn": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{beforeTheYes !== null && <p",
+  "to": "{beforeTheYes === \"\" && <p"
+ },
+ "start-not-marked": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "aria-pressed={task.status === \"in_progress\"}",
+  "to": "aria-pressed={false}"
+ },
+ "done-not-marked": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "aria-pressed={task.status === \"done\"}",
+  "to": "aria-pressed={false}"
+ },
+ "block-not-marked": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "aria-pressed={task.status === \"blocked\"}",
+  "to": "aria-pressed={false}"
+ },
+ "sums-one-line-is-a-sum": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "filter(([, { lines }]) => lines > 1)",
+  "to": "filter(([, { lines }]) => lines > 0)"
+ },
+ "sums-chairs-of-one-table": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const chairs = tables > 1 ? items.filter",
+  "to": "const chairs = tables > 0 ? items.filter"
+ },
+ "sums-kinds-not-merged": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "sums.set(name, { qty: before.qty + qty,",
+  "to": "sums.set(name, { qty,"
+ },
+ "sums-chairs-line-counted-as-a-piece": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "    if (seats !== null) continue;\n    const before",
+  "to": "    const before"
+ },
+ "sums-approved-chairs-not-said": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "at the tables`}${chairsAsApproved ? \", as approved\" : \"\"}`) : [];",
+  "to": "at the tables`}`) : [];"
+ },
+ "sums-of-the-first-part-only": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": ".find((step) => step.phase === phase)?.items ?? [];\n  const tables = items.reduce",
+  "to": ".find(() => true)?.items ?? [];\n  const tables = items.reduce"
+ }
+}
