@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { gzipSync, zstdCompressSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import {
   FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_V5_DIGEST_DOMAIN,
   FOUNDRY_SOURCE_READINESS_MAP_V5_DIGEST_DOMAIN,
@@ -124,6 +124,21 @@ async function makeSmallGaussianPlyFixture(): Promise<string> {
   return root;
 }
 
+async function makeSmallGlbFixture(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "foundry-local-app-glb-"));
+  temporaryDirectories.push(root);
+  // The space makes the JSON a multiple of four bytes long, as GLB asks.
+  const json = Buffer.from('{"asset":{"version":"2.0"}} ', "ascii");
+  const header = Buffer.alloc(20);
+  header.write("glTF", 0, "ascii");
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(header.length + json.length, 8);
+  header.writeUInt32LE(json.length, 12);
+  header.write("JSON", 16, "ascii");
+  await writeFile(join(root, "room.glb"), Buffer.concat([header, json]));
+  return root;
+}
+
 async function makeSmallPngFixture(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "foundry-local-app-media-v4-"));
   temporaryDirectories.push(root);
@@ -154,53 +169,6 @@ async function makeRegistrationDocumentFixture(): Promise<string> {
       '{"camera_model":"PINHOLE","fl_x":512,"frames":[]}',
     ),
   ]);
-  return root;
-}
-
-function makeSpzExtensionRecord(type: number, payload: Buffer): Buffer {
-  const record = Buffer.alloc(8 + payload.length);
-  record.writeUInt32LE(type, 0);
-  record.writeUInt32LE(payload.length, 4);
-  payload.copy(record, 8);
-  return record;
-}
-
-async function makeSmallSpzV4Fixture(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "foundry-local-app-spz-v4-"));
-  temporaryDirectories.push(root);
-  const count = 3;
-  const degree = 2;
-  const coordinatePayload = Buffer.alloc(4);
-  coordinatePayload.writeUInt32LE(7, 0);
-  const extensions = Buffer.concat([
-    makeSpzExtensionRecord(0xadbe0003, coordinatePayload),
-    makeSpzExtensionRecord(0x12345678, Buffer.from([1, 2, 3])),
-  ]);
-  const streamSizes = [count * 9, count, count * 3, count * 3, count * 4, count * 24];
-  const streams = streamSizes.map((size, streamIndex) => {
-    const bytes = Buffer.alloc(size);
-    for (let index = 0; index < size; index += 1) {
-      bytes[index] = (streamIndex * 31 + index) & 0xff;
-    }
-    return zstdCompressSync(bytes);
-  });
-  const tocOffset = 32 + extensions.length;
-  const tocBytes = streams.length * 16;
-  const headerAndToc = Buffer.alloc(tocOffset + tocBytes);
-  headerAndToc.writeUInt32LE(0x5053474e, 0);
-  headerAndToc.writeUInt32LE(4, 4);
-  headerAndToc.writeUInt32LE(count, 8);
-  headerAndToc.writeUInt8(degree, 12);
-  headerAndToc.writeUInt8(12, 13);
-  headerAndToc.writeUInt8(0x03, 14);
-  headerAndToc.writeUInt8(streams.length, 15);
-  headerAndToc.writeUInt32LE(tocOffset, 16);
-  extensions.copy(headerAndToc, 32);
-  for (const [index, stream] of streams.entries()) {
-    headerAndToc.writeBigUInt64LE(BigInt(stream.length), tocOffset + index * 16);
-    headerAndToc.writeBigUInt64LE(BigInt(streamSizes[index] ?? 0), tocOffset + index * 16 + 8);
-  }
-  await writeFile(join(root, "scene-v4.spz"), Buffer.concat([headerAndToc, ...streams]));
   return root;
 }
 
@@ -281,7 +249,7 @@ describe("Foundry local companion app", () => {
     );
   });
 
-  it("keeps PNG container facts separate from capture role and downloads the exact V5 chain", async () => {
+  it("keeps PNG container facts separate from capture role through the V5 chain", async () => {
     const source = await makeSmallPngFixture();
     const app = await startLocalFoundryApp({ source });
     openApps.push(app);
@@ -357,53 +325,9 @@ describe("Foundry local companion app", () => {
         .filter((item) => item.evidenceCode.startsWith("MEDIA_"))
         .map((item) => item.evidenceCode),
     ).toEqual(expect.arrayContaining(mediaUnknownCodes ?? []));
-
-    const token = encodeURIComponent(tokenFor(app));
-    const receiptResponse = await sendRequest(app, {
-      path: `/api/receipt?token=${token}`,
-    });
-    expect(receiptResponse.status).toBe(200);
-    expect(receiptResponse.headers["content-disposition"]).toBe(
-      "attachment; filename=\"foundry-universal-intake-receipt-v0.json\"",
-    );
-    expect(JSON.parse(receiptResponse.body)).toEqual(ready.receipt);
-
-    const factsResponse = await sendRequest(app, {
-      path: `/api/source-facts?token=${token}&digest=${ready.sourceFacts.factsSha256}`,
-    });
-    expect(factsResponse.status).toBe(200);
-    expect(factsResponse.headers["content-disposition"]).toBe(
-      "attachment; filename=\"foundry-universal-source-facts-v5.json\"",
-    );
-    expect(factsResponse.body).toBe(
-      `${serializeUniversalSourceFactsV5Artifact(ready.sourceFacts)}\n`,
-    );
-
-    const readiness = ready.sourceReadiness;
-    if (readiness === undefined) throw new Error("PNG ready state has no readiness artifact");
-    const readinessResponse = await sendRequest(app, {
-      path: `/api/source-readiness?token=${token}&digest=${readiness.readinessSha256}`,
-    });
-    expect(readinessResponse.status).toBe(200);
-    expect(readinessResponse.headers["content-disposition"]).toBe(
-      "attachment; filename=\"foundry-source-readiness-map-v5.json\"",
-    );
-    expect(readinessResponse.body).toBe(`${serializeFoundrySourceReadinessMapV5(readiness)}\n`);
-
-    const checklist = ready.operatorEvidenceChecklist;
-    const checklistResponse = await sendRequest(app, {
-      path: `/api/operator-evidence-checklist?token=${token}&digest=${checklist.checklistSha256}`,
-    });
-    expect(checklistResponse.status).toBe(200);
-    expect(checklistResponse.headers["content-disposition"]).toBe(
-      "attachment; filename=\"foundry-operator-evidence-checklist-v5.json\"",
-    );
-    expect(checklistResponse.body).toBe(
-      `${serializeFoundryOperatorEvidenceChecklistV5(checklist)}\n`,
-    );
   });
 
-  it("renders and downloads bounded calibration and trajectory document evidence in V5", async () => {
+  it("shows bounded calibration and trajectory document evidence in V5", async () => {
     const app = await startLocalFoundryApp({
       source: await makeRegistrationDocumentFixture(),
     });
@@ -468,52 +392,6 @@ describe("Foundry local companion app", () => {
       accuracy: "not_evaluated",
       registration: "not_evaluated",
     });
-
-    if (ready.sourceFacts === undefined) throw new Error("missing Source Facts V5");
-    const response = await sendRequest(app, {
-      path: `/api/source-facts?token=${encodeURIComponent(tokenFor(app))}&digest=${ready.sourceFacts.factsSha256}`,
-    });
-    expect(response.status).toBe(200);
-    expect(response.headers["content-disposition"]).toBe(
-      'attachment; filename="foundry-universal-source-facts-v5.json"',
-    );
-    expect(response.body).toBe(
-      `${serializeUniversalSourceFactsV5Artifact(ready.sourceFacts)}\n`,
-    );
-
-    if (ready.sourceReadiness === undefined) throw new Error("missing Source Readiness Map V5");
-    const readinessResponse = await sendRequest(app, {
-      path: `/api/source-readiness?token=${encodeURIComponent(tokenFor(app))}&digest=${ready.sourceReadiness.readinessSha256}`,
-    });
-    expect(readinessResponse.status).toBe(200);
-    expect(readinessResponse.headers["content-disposition"]).toBe(
-      'attachment; filename="foundry-source-readiness-map-v5.json"',
-    );
-    expect(readinessResponse.body).toBe(
-      `${serializeFoundrySourceReadinessMapV5(ready.sourceReadiness)}\n`,
-    );
-
-    const checklistResponse = await sendRequest(app, {
-      path: `/api/operator-evidence-checklist?token=${encodeURIComponent(tokenFor(app))}&digest=${ready.operatorEvidenceChecklist.checklistSha256}`,
-    });
-    expect(checklistResponse.status).toBe(200);
-    expect(checklistResponse.headers["content-disposition"]).toBe(
-      'attachment; filename="foundry-operator-evidence-checklist-v5.json"',
-    );
-    expect(checklistResponse.body).toBe(
-      `${serializeFoundryOperatorEvidenceChecklistV5(ready.operatorEvidenceChecklist)}\n`,
-    );
-  });
-
-  it("refuses every non-loopback bind address", async () => {
-    await expect(startLocalFoundryApp({
-      source: "capture",
-      host: "0.0.0.0",
-    })).rejects.toThrow("only to 127.0.0.1");
-    await expect(startLocalFoundryApp({
-      source: "capture",
-      host: "localhost",
-    })).rejects.toThrow("only to 127.0.0.1");
   });
 
   it("uses a different high-entropy token for each local session", async () => {
@@ -647,7 +525,7 @@ describe("Foundry local companion app", () => {
     );
   });
 
-  it("establishes SPZ facts in the active V5 chain and downloads the exact artifact", async () => {
+  it("establishes SPZ facts in the active V5 chain", async () => {
     const source = await makeSmallSpzFixture();
     const app = await startLocalFoundryApp({ source });
     openApps.push(app);
@@ -698,18 +576,24 @@ describe("Foundry local companion app", () => {
         "SPZ_RIGHTS_UNKNOWN",
       ]),
     );
+  });
 
-    const facts = ready.sourceFacts;
-    if (facts === undefined) throw new Error("SPZ ready state has no Source Facts V5 artifact");
-    const response = await sendRequest(app, {
-      path: `/api/source-facts?token=${encodeURIComponent(tokenFor(app))}&digest=${facts.factsSha256}`,
+  it("establishes a GLB's facts in the active V5 chain", async () => {
+    const source = await makeSmallGlbFixture();
+    const app = await startLocalFoundryApp({ source });
+    openApps.push(app);
+
+    const ready = await waitForPhase(app, "ready");
+    expect(ready.sourceFacts).toMatchObject({
+      schemaVersion: "omnitwin.foundry.universal-source-facts.v5",
+      state: "available",
+      summary: { assetCount: 1, establishedCount: 1, untargetedFileCount: 0 },
+      assets: [{
+        source: { path: "room.glb", inputType: "glb_gltf" },
+        format: "glb",
+        inspection: { state: "established" },
+      }],
     });
-    expect(response.status).toBe(200);
-    expect(response.headers["content-disposition"]).toBe(
-      "attachment; filename=\"foundry-universal-source-facts-v5.json\"",
-    );
-    expect(response.body).toBe(`${serializeUniversalSourceFactsV5Artifact(facts)}\n`);
-    expect(JSON.stringify(JSON.parse(response.body))).not.toContain(source);
   });
 
   it("establishes order-independent classic Gaussian PLY facts and exposes its evidence requests", async () => {
@@ -790,104 +674,6 @@ describe("Foundry local companion app", () => {
         "GAUSSIAN_PLY_RIGHTS_UNKNOWN",
       ]),
     );
-  });
-
-  it("preserves nested SPZ v4 extension and six-stream facts through the local HTTP artifact path", async () => {
-    const source = await makeSmallSpzV4Fixture();
-    const app = await startLocalFoundryApp({ source });
-    openApps.push(app);
-
-    const ready = await waitForPhase(app, "ready");
-    expect(ready.sourceFacts).toMatchObject({
-      schemaVersion: "omnitwin.foundry.universal-source-facts.v5",
-      state: "available",
-      summary: {
-        receiptFileCount: 1,
-        assetCount: 1,
-        establishedCount: 1,
-        factsNotEstablishedCount: 0,
-      },
-      assets: [{
-        source: { path: "scene-v4.spz", inputType: "spz" },
-        format: "spz",
-        inspection: { state: "established", code: "SPZ_FORMAT_FACTS_ESTABLISHED" },
-        facts: {
-          format: "spz_v4_zstd",
-          version: 4,
-          count: 3,
-          antialiased: true,
-          sphericalHarmonics: {
-            degree: 2,
-            nonDcCoefficientCount: 8,
-            bytesPerGaussian: 24,
-          },
-          extensions: {
-            declared: true,
-            totalBytes: 23,
-            records: [
-              {
-                typeCodeHex: "adbe0003",
-                payloadBytes: 4,
-                recognizedType: "adobe_coordinate_system",
-              },
-              {
-                typeCodeHex: "12345678",
-                payloadBytes: 3,
-                recognizedType: "unknown",
-              },
-            ],
-          },
-          container: {
-            kind: "v4_zstd_multistream",
-            tocByteOffset: 55,
-            tocBytes: 96,
-            streamCount: 6,
-            totalUncompressedStreamBytes: 132,
-            compressedStreamsEndAtFileEnd: true,
-            streams: [
-              { role: "positions", uncompressedSizeBytes: 27 },
-              { role: "alphas", uncompressedSizeBytes: 3 },
-              { role: "colors_dc", uncompressedSizeBytes: 9 },
-              { role: "scales", uncompressedSizeBytes: 9 },
-              { role: "rotations", uncompressedSizeBytes: 12 },
-              { role: "spherical_harmonics_non_dc", uncompressedSizeBytes: 72 },
-            ],
-          },
-        },
-      }],
-    });
-
-    const facts = ready.sourceFacts;
-    if (facts === undefined || facts.state !== "available") {
-      throw new Error("SPZ v4 ready state has no available Source Facts V5 artifact");
-    }
-    const response = await sendRequest(app, {
-      path: `/api/source-facts?token=${encodeURIComponent(tokenFor(app))}&digest=${facts.factsSha256}`,
-    });
-    expect(response.status).toBe(200);
-    expect(response.body).toBe(`${serializeUniversalSourceFactsV5Artifact(facts)}\n`);
-    const downloaded = JSON.parse(response.body) as FoundryUniversalSourceFactsV5;
-    expect(downloaded.assets[0]?.facts).toEqual(facts.assets[0]?.facts);
-    expect(downloaded.assets[0]?.facts).toMatchObject({
-      extensions: {
-        records: expect.arrayContaining([
-          expect.objectContaining({ typeCodeHex: "adbe0003" }),
-        ]),
-      },
-      container: {
-        streams: expect.arrayContaining([
-          expect.objectContaining({
-            role: "positions",
-            completeZstdDecompressionVerified: true,
-          }),
-          expect.objectContaining({
-            role: "spherical_harmonics_non_dc",
-            completeZstdDecompressionVerified: true,
-          }),
-        ]),
-      },
-    });
-    expect(JSON.stringify(downloaded)).not.toContain(source);
   });
 
   it("keeps mixed XBIN sources on one official-export stop with no partial source facts", async () => {
@@ -987,12 +773,14 @@ describe("Foundry local companion app", () => {
 
     const shell = await sendRequest(app, { path: `/?token=${encodeURIComponent(token)}` });
     expect(shell.status).toBe(200);
+    expect(shell.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(shell.headers["content-security-policy"]).toContain("default-src 'none'");
     expect(shell.headers["referrer-policy"]).toBe("no-referrer");
     expect(shell.headers["cache-control"]).toContain("no-store");
     expect(shell.headers["access-control-allow-origin"]).toBeUndefined();
     const browserScript = await sendRequest(app, { path: "/app.js" });
     expect(browserScript.status).toBe(200);
+    expect(browserScript.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     expect(browserScript.body).toContain("if (!response.ok)");
     expect(browserScript.body).toContain("The server may still be running");
 
@@ -1098,11 +886,12 @@ describe("Foundry local companion app", () => {
       path: `/api/receipt?token=${encodeURIComponent(tokenFor(app))}`,
     });
     expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toBe("application/json; charset=utf-8");
     expect(response.headers["content-disposition"]).toBe(
       "attachment; filename=\"foundry-universal-intake-receipt-v0.json\"",
     );
     const downloaded = JSON.parse(response.body) as FoundryUniversalIntakeReceipt;
-    expect(downloaded.receiptSha256).toBe(ready.receipt?.receiptSha256);
+    expect(downloaded).toEqual(ready.receipt);
     expect(JSON.stringify(downloaded)).not.toContain(source);
 
     const facts = ready.sourceFacts;

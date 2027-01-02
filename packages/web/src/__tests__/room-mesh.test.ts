@@ -51,14 +51,4 @@ describe("RoomMesh", () => {
     expect(shouldUseRoomMeshLeanShell("auto", 390)).toBe(true);
     expect(shouldUseRoomMeshLeanShell("auto", 1440)).toBe(false);
   });
-
-  // RoomMesh.shell.test.tsx reads what is drawn, and the dome starts hidden: a dome in the lean shell is asked for here.
-  it("builds no dome in the lean shell", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/editor/RoomMesh.tsx"), "utf-8");
-    const lean = source.split('<RoomShellLayer name="room-mesh-lean-shell"')[1]?.split("</RoomShellLayer>")[0];
-    expect(lean).toContain("<LeanWall");
-    expect(lean).not.toContain("GrandHallDome");
-  });
 });

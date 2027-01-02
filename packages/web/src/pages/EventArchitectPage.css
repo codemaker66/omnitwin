@@ -1,7 +1,6 @@
 .event-architect-page {
   --ea-bg: #07100f;
   --ea-panel: rgba(12, 24, 22, 0.94);
-  --ea-panel-soft: rgba(17, 33, 30, 0.78);
   --ea-ink: #f6f1e7;
   --ea-muted: rgba(246, 241, 231, 0.68);
   --ea-faint: rgba(246, 241, 231, 0.48);
@@ -161,8 +160,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.event-architect-form label,
-.event-architect-prompt {
+.event-architect-form label {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -855,15 +853,6 @@
   justify-content: space-between;
 }
 
-.event-architect-ops-review > header p {
-  color: var(--ea-mint);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  margin: 0 0 8px;
-  text-transform: uppercase;
-}
-
 .event-architect-ops-review h2 {
   font-family: var(--house-serif);
   font-size: clamp(1.8rem, 4vw, 3rem);
@@ -919,7 +908,6 @@
 }
 
 .event-architect-ops-error { color: var(--ea-rose); }
-.event-architect-ops-loading svg,
 .event-architect-ops-error svg,
 .event-architect-ops-readonly svg,
 .event-architect-ops-immutability svg { height: 16px; width: 16px; }

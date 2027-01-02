@@ -10,8 +10,6 @@ import { prefersReducedMotion } from "./reduced-motion.js";
 // hop — this is a descent, not a step. The consumer reads `progress` for
 // crossfades and the DiveCamera path; `onArrive` fires exactly once at
 // settle. Reduced motion resolves instantly (a cut, not a flight).
-//
-// Plan: docs/superpowers/plans/2026-07-02-twin-phase2-dollhouse.md (Task 6).
 // -----------------------------------------------------------------------------
 
 /**

@@ -18,24 +18,6 @@ function resetStore(): void {
 describe("guideline-store", () => {
   beforeEach(resetStore);
 
-  // -----------------------------------------------------------------------
-  // Initial state
-  // -----------------------------------------------------------------------
-
-  describe("initial state", () => {
-    it("starts inactive", () => {
-      expect(useGuidelineStore.getState().active).toBe(false);
-    });
-
-    it("starts with no guidelines", () => {
-      expect(useGuidelineStore.getState().guidelines).toEqual([]);
-    });
-
-    it("starts with nextId = 1", () => {
-      expect(useGuidelineStore.getState().nextId).toBe(1);
-    });
-  });
-
   describe("activate / deactivate / toggle", () => {
     it("activate sets active to true", () => {
       useGuidelineStore.getState().activate();

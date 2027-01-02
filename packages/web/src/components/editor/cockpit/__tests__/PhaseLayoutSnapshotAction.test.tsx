@@ -59,7 +59,6 @@ beforeEach(() => {
     status: "idle",
     result: null,
     error: null,
-    errorCode: null,
     freeze: mocks.freeze,
     refusalRef: mocks.refusalRef,
   });
@@ -270,7 +269,6 @@ describe("PhaseLayoutSnapshotAction", () => {
       status: "error",
       result: null,
       error: "This layout did not pass the checks a frozen layout needs, so nothing was frozen.",
-      errorCode: "CONFIGURATION_CANONICAL_SNAPSHOT_MISSING",
       freeze: mocks.freeze,
       refusalRef: mocks.refusalRef,
     });

@@ -553,8 +553,8 @@ function devFixtureRoutes(): readonly RouteObject[] {
       element: withSuspense(<SurveyedRoomLabPage />),
     },
     {
-      // The crafted furniture beside the supplied models it replaces, in the
-      // hall's light, posed by a window bridge for headless visual review.
+      // The crafted furniture in the hall's light, posed by a window bridge
+      // for headless visual review.
       path: "/dev/furniture",
       element: withSuspense(<FurnitureLabPage />),
     },

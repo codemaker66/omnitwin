@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RecentEnquiry, SearchResults } from "../../../../api/clients.js";
 import {
-  clientRefFromSearchValue, clientRefToSearchValue, dealStageWords, groupResults, groupStartingPoints, initials, proposalStatusWords, rowLabel,
+  clientRefFromSearchValue, clientRefToSearchValue, groupResults, groupStartingPoints, initials, proposalStatusWords, rowLabel,
   sameClient, standsFor,
 } from "../clients-desk-format.js";
 
@@ -128,9 +128,7 @@ describe("initials", () => {
 });
 
 describe("words", () => {
-  it("names stages and statuses in the venue's words, never the schema's", () => {
-    expect(dealStageWords("proposal_sent")).toBe("Proposal sent");
-    expect(dealStageWords("something_new")).toBe("In the pipeline");
+  it("names statuses in the venue's words, never the schema's", () => {
     expect(proposalStatusWords("changes_requested")).toBe("Changes asked for");
     expect(proposalStatusWords("something_new")).toBe("Proposal");
   });
