@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { DeskProposal } from "../../../api/proposals.js";
 import { eventDateLong, eventDateParts, eventLead } from "../enquiries/enquiry-desk-format.js";
+import { outOfDateWords } from "../moved-date-words.js";
+import { OutOfDateMark } from "../OutOfDateMark.js";
 import { groupRows, proposalStatusWords, rowDetails, rowWhen } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 
@@ -91,6 +93,7 @@ function ProposalRow({ proposal, selected, tabbable, nowMs, year, onOpen, onFocu
     proposal.title,
     proposalStatusWords(proposal.status),
     date === null ? "no event date" : `event ${eventDateLong(proposal.eventDate) ?? date.full}${passed ? ", date has passed" : ""}`,
+    ...proposal.outOfDate === null || proposal.outOfDate === undefined ? [] : [outOfDateWords(proposal.outOfDate).replace(/\.$/u, "")],
     ...details,
     `${when.charAt(0).toLowerCase()}${when.slice(1)}`,
   ].join(", ");
@@ -123,6 +126,7 @@ function ProposalRow({ proposal, selected, tabbable, nowMs, year, onOpen, onFocu
       <span className="enq-row__main" aria-hidden="true">
         <span className="enq-row__title">{proposal.title}</span>
         {details.length > 0 && <span className="enq-row__meta">{details.join(" · ")}</span>}
+        <OutOfDateMark mark={proposal.outOfDate} />
       </span>
       <span className="enq-row__side" aria-hidden="true">
         <ProposalChip status={proposal.status} />

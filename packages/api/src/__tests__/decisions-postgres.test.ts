@@ -116,7 +116,7 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
   }
 
   async function phase(eventId: string, spaceId: string, startsAt: Date, durationMinutes: number): Promise<string> {
-    const [template] = defaultEventPhaseRows(eventId);
+    const [template] = defaultEventPhaseRows(eventId, "wedding");
     if (template === undefined) throw new Error("No phase template");
     const [row] = await db.insert(schema.eventPhases).values({
       ...template, templateKey: null, name: "Set-up", spaceId, startsAt, durationMinutes, sortOrder: 100,
@@ -516,7 +516,7 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     const v = await venue();
     const wedding = await entry(v, "ink", "Crawford wedding", at(14), at(18));
     if (wedding.eventId === null) throw new Error("the wedding has no event");
-    const [template] = defaultEventPhaseRows(wedding.eventId);
+    const [template] = defaultEventPhaseRows(wedding.eventId, "wedding");
     if (template === undefined) throw new Error("No phase template");
     const [setup, speeches] = await db.insert(schema.eventPhases).values([
       { ...template, templateKey: null, name: "Setup", spaceId: v.spaceId, startsAt: at(14), durationMinutes: 120, sortOrder: 100 },
