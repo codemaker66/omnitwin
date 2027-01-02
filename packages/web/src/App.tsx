@@ -1,4 +1,3 @@
-import { SectionSlider } from "./components/SectionSlider.js";
 import { MeasurementOverlay } from "./components/MeasurementOverlay.js";
 import { PlacementHint } from "./components/PlacementHint.js";
 import { PlacementNotice } from "./components/editor/PlacementNotice.js";
@@ -58,12 +57,6 @@ export function App({ compactDesktop = false }: { readonly compactDesktop?: bool
         />
       )}
       {!timelinePreviewActive && !mobileChrome && <PlannerCommandDeck compact={compactDesktop} />}
-
-      {!timelinePreviewActive && !mobileChrome && !compactDesktop && (
-        <div className="planner-section-slider-dock">
-          <SectionSlider />
-        </div>
-      )}
 
       {!timelinePreviewActive && <MeasurementOverlay />}
       {!timelinePreviewActive && <PlacementHint />}

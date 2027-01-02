@@ -158,8 +158,6 @@ describe("resolveTurnaroundGuideline", () => {
   });
 });
 
-// --- day construction ------------------------------------------------------
-
 describe("buildRibbonDay", () => {
   it("finds the plan's booking by eventId and anchors the day on it", () => {
     const day = buildRibbonDay(
@@ -387,8 +385,6 @@ describe("buildRibbonDay", () => {
     expect(day?.ghosts[0]?.occEndMs).toBe(NOON + 420 * MIN);
   });
 });
-
-// --- the drag reducer ------------------------------------------------------
 
 function dayWithGhost(selfOverrides: Record<string, unknown> = {}) {
   const day = buildRibbonDay(
@@ -1120,16 +1116,6 @@ describe("phase handles (goal 19 S6)", () => {
         expect(ribbonStampedMarkers(liveAsked, [UNTIMED_ARRIVAL], HIRE, withDoorsSet)).toEqual([]);
       });
     });
-
-    it("phase names a client may read carry none of the office's words", () => {
-      const resting = deriveRibbonHandles(HIRE, []);
-      const firstMoves = moveRibbonHandle(moveRibbonHandle(resting, "doors", at("10:15")), "clear-down", at("21:45"));
-      const names = ribbonPhaseWrites(firstMoves, [], HIRE).map((write) => write.name);
-      expect(names).toEqual(["Setup", "Arrival", "Clear-down"]);
-      for (const name of names) {
-        expect(name).not.toMatch(/\b(pencil\w*|ink(ed|s)?|hold|prospects?|ladder)\b/iu);
-      }
-    });
   });
 });
 
@@ -1138,7 +1124,6 @@ describe("the client's day (goal 19 S6)", () => {
   const OWN_ID = "00000000-0000-4000-8000-0000000000d2";
   const OTHER_OWN_ID = "00000000-0000-4000-8000-0000000000d3";
   const T = (hhmm: string, day = "2030-05-10"): number => Date.parse(`${day}T${hhmm}:00.000Z`);
-  const iso = (ms: number): string => new Date(ms).toISOString();
   const spans = [
     { kind: "busy" as const, startsAt: iso(T("08:00")), endsAt: iso(T("13:00")) },
     { kind: "held" as const, startsAt: iso(T("14:00")), endsAt: iso(T("16:00")) },

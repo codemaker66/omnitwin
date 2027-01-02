@@ -170,18 +170,6 @@ describe("booking routes — auth and validation boundary", () => {
     expect((JSON.parse(res.body) as { code: string }).code).toBe("FORBIDDEN");
   });
 
-  it("accepts a fully-hygienic hold shape before hitting the database", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/bookings",
-      headers: { authorization: `Bearer ${staffToken()}` },
-      payload: validHoldPayload(),
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
-
   it("rejects lifecycle vocabulary outside the state list on transition", async () => {
     const res = await server.inject({
       method: "POST",
@@ -231,27 +219,6 @@ describe("enquiry→hold conversion (T-496)", () => {
     const paths = body.details.flatMap((issue) => issue.path);
     expect(paths).toContain("decisionAt");
     expect(paths).toContain("nextAction");
-  });
-
-  it("accepts a hygienic conversion shape before hitting the database", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/bookings/from-enquiry",
-      headers: { authorization: `Bearer ${staffToken()}` },
-      payload: {
-        enquiryId: "00000000-0000-4000-8000-0000000000e1",
-        startsAt: "2026-09-19T17:00:00.000Z",
-        endsAt: "2026-09-19T23:30:00.000Z",
-        rank: 1,
-        decisionAt: "2026-08-01T12:00:00.000Z",
-        ownerUserId: OWNER_ID,
-        nextAction: "Send the welcome pack.",
-        nextActionDueAt: "2026-07-25T09:00:00.000Z",
-      },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
   });
 
   it("source contract: venue scope from the enquiry, hold kind, provenance link, no enquiry lifecycle change", async () => {

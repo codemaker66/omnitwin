@@ -52,7 +52,6 @@
 /* Words carry every state; the tint only echoes them. */
 .pdk-chip[data-state="paused"], .pdk-chip[data-state="retired"],
 .pdk-chip[data-kind="lower"], .pdk-chip[data-kind="too_little_history"] { background: var(--house-slate-wash); color: var(--house-slate-text); }
-.pdk-chip[data-state="in_use"] { background: var(--house-sage-wash); color: var(--house-sage-chip); }
 .pdk-chip[data-kind="raise"] { background: var(--house-copper-wash); color: var(--house-copper-chip); }
 .pdk-panel .pdk-chip[data-state] { border: 1px solid var(--enq-forest-rule); background: transparent; color: var(--enq-forest-ink); }
 
@@ -135,7 +134,6 @@
 
 @media (max-width: 760px) {
   .pdk-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pdk-stages:has(> .enq-stage:nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pdk-price { font-size: 18px; text-align: left; }
   .pdk-row__change { white-space: normal; }
   .pdk-facts { grid-template-columns: 1fr 1fr; }

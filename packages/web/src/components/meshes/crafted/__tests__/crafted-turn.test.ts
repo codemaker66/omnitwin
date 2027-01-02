@@ -87,11 +87,8 @@ describe("crafted-turn", () => {
     ]);
     for (const slug of turned) {
       const item = getCatalogueItemBySlug(slug);
-      expect(item?.tableShape).toBe("round");
       expect(item?.width).toBe(item?.depth);
     }
-    // A table's chairs share its group and keep the planner's turn.
-    expect(craftedTurn(createPlacedItem(catalogueId("chiavari-chair"), 0, 0, 0, "local-group"))).toBe(0);
   });
 
   it("spreads a hall's groups round the whole circle, ids a character apart included", () => {

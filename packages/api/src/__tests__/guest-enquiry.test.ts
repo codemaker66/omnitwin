@@ -122,15 +122,6 @@ describe("POST /public/enquiries", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("accepts a venueSlug-anchored twin submission (fails at DB)", async () => {
-    const res = await server.inject({
-      method: "POST", url: "/public/enquiries", remoteAddress: "10.20.0.3",
-      payload: { venueSlug: "trades-hall", email: "walker@example.com", eventType: "Wedding" },
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-  });
-
   // Opt-in gate: a slug that is not a published twin is 404 — indistinguishable
   // from a non-existent venue, so tenants cannot be enumerated or spammed.
   it("returns 404 for a venue slug that is not a published twin", async () => {

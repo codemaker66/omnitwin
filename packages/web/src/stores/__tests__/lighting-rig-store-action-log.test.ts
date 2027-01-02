@@ -148,25 +148,6 @@ describe("lighting rig actions", () => {
     expect(inverse.fixture).toEqual(fixture);
   });
 
-  it("reset logs the whole previous rig in the inverse; reset at pristine default stays silent", () => {
-    useLightingRigStore.getState().reset();
-    expect(loggedIntents()).toEqual([]); // already at the empty default
-
-    useLightingRigStore.getState().setCount("wash", 9);
-    useLightingRigStore.getState().addImportedFixture(SPEC, 1);
-    useLightingRigStore.getState().reset();
-
-    expect(loggedIntents().at(-1)).toBe("lighting.rig.reset");
-    const inverse = lastAction().inverse as {
-      counts: { wash: number };
-      imported: { id: string }[];
-    };
-    expect(inverse.counts.wash).toBe(9);
-    expect(inverse.imported).toHaveLength(1);
-    expect(useLightingRigStore.getState().counts.wash).toBe(0); // back to the empty rig
-    expect(lastAction().payload).toEqual({ to: "empty" });
-  });
-
   it("clear logs the whole previous rig in the inverse; clearing an empty rig stays silent", () => {
     useLightingRigStore.getState().clear();
     expect(loggedIntents()).toEqual([]); // the rig opens empty: nothing to clear

@@ -238,6 +238,16 @@ describe("flushAutoSave reports only what is true", () => {
     expect(saveToServer).toHaveBeenCalledTimes(1);
   });
 
+  it("answers no when another layout was opened while its own save was out", async () => {
+    let land: (saved: boolean) => void = () => undefined;
+    setStore({ isDirty: true, saveToServer: () => new Promise<boolean>((resolve) => { land = resolve; }) });
+    const flushing = flushAutoSave();
+    await vi.advanceTimersByTimeAsync(0);
+    useEditorStore.getState().reset();
+    land(true);
+    await expect(flushing).resolves.toBe(false);
+  });
+
   it("returns true immediately when the server already holds the latest state", async () => {
     const saveToServer = vi.fn(() => Promise.resolve(true));
     setStore({ isDirty: false, isSaving: false, saveToServer });

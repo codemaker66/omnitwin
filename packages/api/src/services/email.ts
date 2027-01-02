@@ -199,10 +199,6 @@ export function __resetResendClientForTests(): void {
   resendInitialized = false;
 }
 
-// ---------------------------------------------------------------------------
-// Error classification
-// ---------------------------------------------------------------------------
-
 function statusCodeOf(err: unknown): number | undefined {
   if (err === null || typeof err !== "object") return undefined;
   const candidate = (err as { statusCode?: unknown }).statusCode;
@@ -260,10 +256,6 @@ function isUniqueViolation(err: unknown): boolean {
   const msg = errorMessage(err);
   return msg.includes("duplicate key value") || msg.includes("unique constraint");
 }
-
-// ---------------------------------------------------------------------------
-// Main send routine
-// ---------------------------------------------------------------------------
 
 /** How a test venue's email says what it is, before its own subject. */
 const TEST_VENUE_SUBJECT = "[Test venue]";
