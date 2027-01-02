@@ -888,8 +888,7 @@ export function pruneShellIslands(
   //    direction, because a hole in the floor is a worse defect than a speck.
   const spared = new Set<number>();
   const clearance = thresholds.islandClearanceM;
-  const islandOfVertex = (v: number): number => findRoot(parent, v);
-  const sizeOfVertex = (v: number): number => islandSize.get(islandOfVertex(v)) ?? 0;
+  const sizeOfVertex = (v: number): number => islandSize.get(findRoot(parent, v)) ?? 0;
   if (clearance > 0) {
     const occupied = new Set<number>();
     for (let v = 0; v < lattice.size; v += 1) {
@@ -909,7 +908,7 @@ export function pruneShellIslands(
       if (size === 0 || size >= thresholds.minIslandTriangles) {
         continue;
       }
-      const root = islandOfVertex(v);
+      const root = findRoot(parent, v);
       if (spared.has(root)) {
         continue;
       }

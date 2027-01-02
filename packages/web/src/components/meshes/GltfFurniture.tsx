@@ -1,8 +1,7 @@
-import { useContext, useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { useGLTF } from "@react-three/drei";
 import type { CatalogueItem } from "../../lib/catalogue.js";
 import { createGltfFurnitureInstance } from "../../lib/gltf-furniture-instance.js";
-import { GltfFurnitureTemplateContext } from "./GltfFurnitureTemplateContext.js";
 
 interface GltfFurnitureProps {
   readonly meshUrl: string;
@@ -18,7 +17,6 @@ export function GltfFurniture({
   colorOverride,
 }: GltfFurnitureProps): React.ReactElement {
   const { scene } = useGLTF(meshUrl);
-  const onTemplateReady = useContext(GltfFurnitureTemplateContext);
   const instance = useMemo(
     () => createGltfFurnitureInstance(scene, item),
     [scene, item.slug, item.width, item.height, item.depth],
@@ -29,9 +27,8 @@ export function GltfFurniture({
   }, [instance, opacity, colorOverride]);
 
   useLayoutEffect(() => {
-    onTemplateReady?.();
     return () => { instance.dispose(); };
-  }, [instance, onTemplateReady]);
+  }, [instance]);
 
   // Materials belong to this instance; cached geometry/textures remain shared.
   return <primitive object={instance.object} dispose={null} />;

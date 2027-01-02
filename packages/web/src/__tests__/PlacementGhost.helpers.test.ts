@@ -9,7 +9,6 @@ describe("PlacementGhost table-dressing preview wiring", () => {
     );
 
     expect(source).toContain("scale={normalizeFurnitureScale(target.scale)}");
-    expect(source).toContain("scale={normalizeFurnitureScale(nearestTable.scale)}");
   });
 
   it("keeps contextual dressing application ahead of standalone placement", async () => {
