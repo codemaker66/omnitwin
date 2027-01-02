@@ -11,6 +11,7 @@ import { evictClerkEmailCacheEntry } from "../middleware/clerk-email.js";
 import { emit } from "../observability/event-bus.js";
 import { endRememberedNotesWithAccount } from "../services/dietary-memory.js";
 import { emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations } from "../services/offboarding.js";
+import { endWithAccount } from "../services/event-participation.js";
 import { isClientSideRole } from "../utils/query.js";
 
 const ClerkEmailAddressSchema = z.object({
@@ -209,9 +210,11 @@ interface TakenAway {
   readonly enquiryIds: readonly string[];
   readonly membershipIds: readonly string[];
   readonly invitationIds: readonly string[];
+  /** What let the account, or its address, in to an event's own page. */
+  readonly participantIds: readonly string[];
 }
 
-const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] };
+const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [], participantIds: [] };
 
 /**
  * Takes away everything the row held beyond a customer's access. The row
@@ -223,6 +226,8 @@ const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds:
  * invitations are revoked and the row's active and invited memberships, and
  * the email's invited ones that never connected, removed, so no invitation
  * sent before the deletion is accepted by a new account with the same email.
+ * What let the account or its email in to an event's page ends the same way:
+ * whoever signs in with that address next is let in again only by the venue.
  * Removing someone from a venue's team (services/venue-team-removal.ts)
  * takes the same steps, kept to that venue's invitations and workspaces.
  */
@@ -234,14 +239,16 @@ async function takeAccessAway(tx: WebhookTransaction, row: DeletedAccountRow, up
   const invitationIds = await revokePendingInvitations(tx, email, updatedAt);
   const membershipIds = await removeMemberships(tx, row.id, email, updatedAt);
   await endRememberedNotesWithAccount(tx, row.id, updatedAt);
-  return { layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds };
+  const participantIds = await endWithAccount(tx, row.id, email, updatedAt);
+  return { layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds, participantIds };
 }
 
 /** The record's summary, worded by what the deletion actually took. */
 function deletionSummary(row: DeletedAccountRow | undefined, taken: TakenAway): string {
   if (row === undefined) return "Clerk deleted this account; no user was linked to it, and none can be.";
   const tookAccess = row.role !== OFFBOARDED_ACCESS.role || row.venueId !== null || row.platformRole !== OFFBOARDED_ACCESS.platformRole
-    || taken.layoutIds.length > 0 || taken.enquiryIds.length > 0 || taken.membershipIds.length > 0 || taken.invitationIds.length > 0;
+    || taken.layoutIds.length > 0 || taken.enquiryIds.length > 0 || taken.membershipIds.length > 0 || taken.invitationIds.length > 0
+    || taken.participantIds.length > 0;
   return tookAccess
     ? "Clerk deleted this account; its user was unlinked, lost the access this record lists, and cannot be linked to it again."
     : "Clerk deleted this account; its user was unlinked and cannot be linked to it again.";
@@ -274,7 +281,7 @@ async function offboardDeletedAccount(
     // Every id taken, so whoever brings the person back can give them their work back deliberately.
     metadata: linked === undefined ? null : { userId: linked.id, role: linked.role, venueId: linked.venueId,
       platformRole: linked.platformRole, layoutIds: [...taken.layoutIds], enquiryIds: [...taken.enquiryIds], membershipIds: [...taken.membershipIds],
-      invitationIds: [...taken.invitationIds] } });
+      invitationIds: [...taken.invitationIds], participantIds: [...taken.participantIds] } });
   return true;
 }
 

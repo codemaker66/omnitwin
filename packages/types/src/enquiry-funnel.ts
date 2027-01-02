@@ -29,11 +29,11 @@ const IsoInstantSchema = z.iso.datetime({ offset: true });
 //
 // enquiries.first_response_* holds the earliest reply Venviewer knows of: when
 // it was made, who made it, how, and when Venviewer learned of it. Two kinds of
-// reply reach it. Venviewer sees its own: a proposal marked sent, and the
-// enquiry's approval or decline emailed to the guest. A person reports the
-// rest, sent or said outside Venviewer (an email from the venue's own mailbox,
-// a call). The automatic acknowledgement a guest receives on sending is never
-// a reply. An earlier reply reported later replaces a later one, so the stamp
+// reply reach it. Venviewer sees its own: a proposal marked sent; and a letter
+// sent from the desk (as "email") and the enquiry's approval or decline, each
+// once its email has gone. A person reports the rest, sent or said outside
+// Venviewer (an email from the venue's own mailbox, a call). The automatic
+// acknowledgement a guest receives on sending is never a reply. An earlier reply reported later replaces a later one, so the stamp
 // only ever moves earlier and concurrent writers agree on the earliest.
 // ---------------------------------------------------------------------------
 
@@ -128,14 +128,19 @@ export const ENQUIRY_REPLY_ALARM_FROM = "2026-11-16T00:00:00.000Z";
 /** How many flagged enquiries the alarm names, the most recently flagged
  *  first, as the desk lists them; the count covers them all. */
 export const ENQUIRY_REPLY_ALARM_LIST_LIMIT = 200;
-/** The stages in which an enquiry still waits on the venue: a decision is
- *  itself a reply, and a withdrawn or archived one waits on nobody. */
+/** The stages in which an enquiry with no reply still waits on the venue. A
+ *  withdrawn or archived one waits on nobody; one that was decided waits only
+ *  while its client has not been told of it, whatever was said to them before
+ *  (`untold` below). */
 export const ENQUIRY_REPLY_AWAITING_STATES = ["submitted", "under_review"] as const;
 
 export const ReplyAlarmEnquirySchema = z.object({
   id: z.uuid(),
   /** When it was sent: its first move to submitted, or when it was made. */
   arrivedAt: IsoInstantSchema,
+  /** True for one that was decided and whose client has not been told; absent
+   *  for one that waits for its first reply. */
+  untold: z.boolean().optional(),
 });
 export type ReplyAlarmEnquiry = z.infer<typeof ReplyAlarmEnquirySchema>;
 
@@ -144,9 +149,14 @@ export const ReplyAlarmSchema = z.object({
   /** The server's clock when the alarm was read: a reader times its next
    *  read from this, never from its own clock. */
   asOf: IsoInstantSchema,
-  /** Every booking enquiry of the venue past the threshold with no reply. */
+  /** Every booking enquiry of the venue past the threshold that has no reply,
+   *  or was decided without its client being told. */
   overdue: z.number().int().nonnegative(),
-  /** The one that has waited longest; null when none is past the threshold. */
+  /** How many of them were decided without their client being told; absent from
+   *  an answer older than this field. */
+  untold: z.number().int().nonnegative().optional(),
+  /** The one that has waited longest for a reply, or, when every one was
+   *  answered, the oldest whose client was not told; null when there is none. */
   longest: ReplyAlarmEnquirySchema.nullable(),
   /** The most recently flagged first, at most ENQUIRY_REPLY_ALARM_LIST_LIMIT. */
   enquiries: z.array(ReplyAlarmEnquirySchema),
