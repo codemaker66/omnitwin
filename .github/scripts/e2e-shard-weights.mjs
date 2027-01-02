@@ -8,7 +8,8 @@ import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 //
 // Playwright puts the cases in one order and cuts that order into shards by count, so shards
 // of equal size can differ fourfold in running time. PWTEST_SHARD_WEIGHTS, which Playwright
-// 1.59's runner reads, sets each shard's share of the count instead. Every shard of the E2E job
+// 1.59's runner reads, sets each shard's share of the count instead
+// (lib/runner/testGroups.js, filterForShard). Every shard of the E2E job
 // in .github/workflows/ci.yml works all the shares out for itself, from the same cases and the
 // same times, before it lists or runs one.
 //

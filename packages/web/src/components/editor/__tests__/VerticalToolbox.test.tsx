@@ -9,6 +9,7 @@ import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { useToolStore } from "../../../stores/tool-store.js";
 import { useMarkupStore } from "../../../stores/markup-store.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import { usePlannerToolKeys } from "../../../lib/planner-keymap.js";
 import { setPlannerFeaturesForTesting } from "../../../lib/planner-features.js";
 import { registerEscapeLayer } from "../../../lib/planner-keys.js";
@@ -107,6 +108,27 @@ describe("VerticalToolbox undo buttons", () => {
     // Any other failed save reads as it did.
     act(() => { useEditorStore.setState({ saveError: "Network failed", saveErrorCode: "NETWORK_ERROR" }); });
     expect(screen.getByRole("button", { name: "Save failed - retry" })).toBeTruthy();
+  });
+
+  // Punch list #10: it once saved as if everybody were signed in, and a guest's save was refused without a word.
+  it("saves as whoever is signed in when it is pressed, not when the toolbox was drawn", () => {
+    const { saveToServer } = useEditorStore.getState();
+    const save = vi.fn(() => Promise.resolve(true));
+    useEditorStore.setState({ configId: "saved", configRevision: 1, isPublicPreview: true, isDirty: true, saveToServer: save });
+    try {
+      renderToolbox();
+      const press = (): void => { fireEvent.click(screen.getByRole("button", { name: "Unsaved changes" })); };
+      press();
+      expect(save.mock.calls).toEqual([[false]]);
+      act(() => {
+        useAuthStore.getState().setUser({ id: "staff-1", email: "staff@example.test", name: "Ailsa", role: "staff", platformRole: "none", venueId: "venue-1" });
+      });
+      press();
+      expect(save.mock.calls).toEqual([[false], [true]]);
+    } finally {
+      act(() => { useAuthStore.getState().setUser(null); });
+      useEditorStore.setState({ saveToServer });
+    }
   });
 
   it("renders the first-visit planner coach as a movable widget with a real catalogue action", async () => {

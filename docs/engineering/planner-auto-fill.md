@@ -81,5 +81,3 @@ at 1280 px in the dock and 375 px in the lens sheet (`AutoFillFlow.test.tsx`, `P
 - The spacing is one fixed figure. A venue may want its own (its published layouts are tighter); that would be
   a venue setting with who set it and when, not a planner default.
 - No inline Undo beside "Added 16 chairs at 8 tables."; the planner's Undo takes it back.
-- When honest-numbers round 2 (PR #105) lands, its Share summary states the shortfall itself; set the Share
-  lens's `SeatShortfallFix` to `statement={false}` then, so it is not said twice.

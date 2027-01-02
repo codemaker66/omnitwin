@@ -1,4 +1,3 @@
-import { deflateSync } from "node:zlib";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
 
@@ -24,18 +23,18 @@ const PLAN_READ = `/public/configurations/${PLAN_ID}`;
 const LIST_ADDRESS = `/plan/${PLAN_ID}/guests?kit=on`;
 
 const GUESTS = [
-  { name: "Daniel Lindsay", party: "Groom's family", file: "Daniel_Lindsay.png", bg: [46, 74, 62] as const, accent: [204, 152, 114] as const },
-  { name: "Sarah Taylor", party: "Bride's family", file: "Sarah_Taylor.png", bg: [184, 146, 116] as const, accent: [74, 48, 38] as const },
-  { name: "Mark Khan", party: "Top table", file: "Mark_Khan.png", bg: [70, 90, 108] as const, accent: [212, 174, 142] as const },
-  { name: "Jane Reid", party: "Bride's family", file: "Jane_Reid.png", bg: [112, 96, 128] as const, accent: [224, 186, 158] as const },
-  { name: "Alice Wallace", party: "Edinburgh", file: "Alice_Wallace.png", bg: [86, 110, 92] as const, accent: [216, 172, 140] as const },
-  { name: "Ben Nisbet", party: "Edinburgh", file: "Ben_Nisbet.png", bg: [64, 72, 86] as const, accent: [198, 150, 118] as const },
-  { name: "Eilidh Fraser", party: "Groom's family", file: "Eilidh_Fraser.png", bg: [132, 82, 72] as const, accent: [226, 188, 160] as const },
-  { name: "Hannah Paterson", party: "Top table", file: "Hannah_Paterson.png", bg: [62, 104, 122] as const, accent: [218, 178, 148] as const },
-  { name: "Callum Stewart", party: "Glasgow", file: "Callum_Stewart.png", bg: [78, 88, 66] as const, accent: [210, 164, 132] as const },
-  { name: "Fiona Campbell", party: "Glasgow", file: "Fiona_Campbell.png", bg: [148, 108, 92] as const, accent: [232, 194, 168] as const },
-  { name: "Gavin Ross", party: "Groom's family", file: "Gavin_Ross.png", bg: [54, 68, 92] as const, accent: [192, 146, 116] as const },
-  { name: "Kirsty MacLeod", party: "Bride's family", file: "Kirsty_MacLeod.png", bg: [120, 88, 106] as const, accent: [222, 182, 154] as const },
+  { name: "Daniel Lindsay", party: "Groom's family", file: "Daniel_Lindsay.png" },
+  { name: "Sarah Taylor", party: "Bride's family", file: "Sarah_Taylor.png" },
+  { name: "Mark Khan", party: "Top table", file: "Mark_Khan.png" },
+  { name: "Jane Reid", party: "Bride's family", file: "Jane_Reid.png" },
+  { name: "Alice Wallace", party: "Edinburgh", file: "Alice_Wallace.png" },
+  { name: "Ben Nisbet", party: "Edinburgh", file: "Ben_Nisbet.png" },
+  { name: "Eilidh Fraser", party: "Groom's family", file: "Eilidh_Fraser.png" },
+  { name: "Hannah Paterson", party: "Top table", file: "Hannah_Paterson.png" },
+  { name: "Callum Stewart", party: "Glasgow", file: "Callum_Stewart.png" },
+  { name: "Fiona Campbell", party: "Glasgow", file: "Fiona_Campbell.png" },
+  { name: "Gavin Ross", party: "Groom's family", file: "Gavin_Ross.png" },
+  { name: "Kirsty MacLeod", party: "Bride's family", file: "Kirsty_MacLeod.png" },
 ] as const;
 
 function assetId(slug: string): string {
@@ -90,88 +89,11 @@ const PLAN = {
   ],
 };
 
-// Minimal valid RGB PNG encoder for synthetic portrait test images (head + shoulders silhouette).
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc & 1) !== 0 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Uint8Array): Uint8Array {
-  const out = new Uint8Array(12 + data.length);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, data.length, false);
-  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
-  out.set(data, 8);
-  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)), false);
-  return out;
-}
-
-function makePortraitPng(
-  bg: readonly [number, number, number],
-  skin: readonly [number, number, number],
-): Buffer {
-  const width = 96;
-  const height = 128;
-  const stride = 1 + width * 3;
-  const raw = new Uint8Array(height * stride);
-  const cx = width / 2;
-  const headCy = height * 0.34;
-  const headR = width * 0.22;
-  const shoulderCy = height * 0.88;
-  const shoulderRx = width * 0.42;
-  const shoulderRy = height * 0.34;
-
-  for (let y = 0; y < height; y += 1) {
-    const row = y * stride;
-    raw[row] = 0;
-    for (let x = 0; x < width; x += 1) {
-      const dx = x - cx;
-      const inHead = dx * dx + (y - headCy) * (y - headCy) <= headR * headR;
-      const inShoulders =
-        (dx * dx) / (shoulderRx * shoulderRx) + ((y - shoulderCy) * (y - shoulderCy)) / (shoulderRy * shoulderRy) <= 1;
-      const isHair = inHead && y < headCy - headR * 0.22;
-      const px = row + 1 + x * 3;
-      if (isHair) {
-        raw[px] = 44;
-        raw[px + 1] = 36;
-        raw[px + 2] = 32;
-      } else if (inHead) {
-        raw[px] = skin[0];
-        raw[px + 1] = skin[1];
-        raw[px + 2] = skin[2];
-      } else if (inShoulders) {
-        raw[px] = Math.max(20, Math.round(bg[0] * 0.52));
-        raw[px + 1] = Math.max(20, Math.round(bg[1] * 0.52));
-        raw[px + 2] = Math.max(20, Math.round(bg[2] * 0.52));
-      } else {
-        raw[px] = bg[0];
-        raw[px + 1] = bg[1];
-        raw[px + 2] = bg[2];
-      }
-    }
-  }
-
-  const ihdr = new Uint8Array(13);
-  const ihdrView = new DataView(ihdr.buffer);
-  ihdrView.setUint32(0, width, false);
-  ihdrView.setUint32(4, height, false);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // RGB
-  const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const chunks = [
-    signature,
-    pngChunk("IHDR", ihdr),
-    pngChunk("IDAT", deflateSync(raw)),
-    pngChunk("IEND", new Uint8Array(0)),
-  ];
-  return Buffer.concat(chunks);
-}
+/** A portrait of 96 by 128 points in one colour: the files are told apart by their names. */
+const PORTRAIT_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAGAAAACACAIAAAB7vvvtAAAAtElEQVR42u3QMQ0AAAgDsKlDBBrwf+OAh7dJFTTVwyEKBAkSJEiQIEGCECRIkCBBggQJQpAgQYIECRIkCEGCBAkSJEiQIEEIEiRIkCBBggQhSJAgQYIECRKEIEGCBAkSJEiQIAQJEiRIkCBBghAkSJAgQYIECUKQIEGCBAkSJEgQggQJEiRIkCBBCBIkSJAgQYIEIUiQIEGCBAkSJAhBggQJEiRIkCAECRIkSJAgQYIQJOhvATcCQu/pRDaTAAAAAElFTkSuQmCC",
+  "base64",
+);
 
 async function keepToTheDevice(context: BrowserContext, app: string): Promise<string[]> {
   const offOrigin: string[] = [];
@@ -306,12 +228,12 @@ test.describe("named guest seating rings and local portraits", () => {
       ...GUESTS.map((g) => ({
         name: g.file,
         mimeType: "image/png",
-        buffer: makePortraitPng(g.bg, g.accent),
+        buffer: PORTRAIT_PNG,
       })),
       {
         name: "mystery-stranger.png",
         mimeType: "image/png",
-        buffer: makePortraitPng([90, 90, 90], [200, 170, 150]),
+        buffer: PORTRAIT_PNG,
       },
     ];
     await page.getByLabel("Choose guest portrait files").setInputFiles(bulkFiles);

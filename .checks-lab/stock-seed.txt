@@ -1,0 +1,32 @@
+// A database with the whole set of migrations, one made-up hall, three made-up people and the catalogue's items that a stock list can name.
+import { resolve } from "node:path";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { getCanonicalAssetBySlug } from "@omnitwin/types";
+import { assetDefinitions, users, venues } from "../db/schema.js";
+import { SOURCE_TO_CATALOGUE_SLUG } from "./import-venue-stock.js";
+
+const [url = "", hall = "", otherHall = "", manager = "", helper = "", stranger = ""] = process.argv.slice(2);
+const pool = new Pool({ connectionString: url, max: 1 });
+const db = drizzle(pool);
+await migrate(db, { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
+await db.insert(venues).values([
+  { id: hall, name: "A made-up hall", slug: "a-made-up-hall", address: "1 Example Street" },
+  { id: otherHall, name: "Another made-up hall", slug: "another-made-up-hall", address: "2 Example Street" },
+]);
+await db.insert(users).values([
+  { id: manager, name: "Made-up manager", email: "manager@stock.local.test", role: "manager", venueId: hall },
+  { id: helper, name: "Made-up helper", email: "helper@stock.local.test", role: "staff", venueId: hall },
+  { id: stranger, name: "Made-up stranger", email: "stranger@stock.local.test", role: "admin", venueId: otherHall },
+]);
+const items = Object.values(SOURCE_TO_CATALOGUE_SLUG).map((slug) => getCanonicalAssetBySlug(slug));
+for (const item of items) {
+  if (item === undefined) throw new Error("the catalogue does not hold an item that the script names");
+  await db.insert(assetDefinitions).values({
+    id: item.id, name: item.name, category: item.category, widthM: String(item.widthM), depthM: String(item.depthM), heightM: String(item.heightM),
+    seatCount: item.seatCount, collisionType: item.collisionType,
+  }).onConflictDoNothing();
+}
+await pool.end();
+process.stdout.write(`${String(items.length)} items\n`);

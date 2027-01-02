@@ -99,16 +99,6 @@ import {
 // but its last, so that none can be told from a near miss. The first sessions with a removal given
 // up to a change since are told whole, and the tag says what the change was.
 //
-// The wide family (LAB_WIDE_SESSIONS, none unless asked for) plays the same two
-// people with the moves those orders are made of added, each on dice of its own so
-// that the families above stay what they were: a step back or forward pressed
-// while a save is out; a table a save took away put back with Undo, worked on,
-// taken away again or reloaded over; a save that takes a table away stored with its
-// answer lost more often than the dice give; a page whose link drops after a save
-// whose answer was lost, while the other goes on; a page that reads a copy, or keeps
-// its version, and then steps back and forward; and now and then a page of the
-// previous release saving every row without the mark of a put-back.
-//
 // No save may name a row twice, by its id and by its identity: the API would
 // take the last entry, and the planner reads every copy before it sends again.
 // And every session ends settled: on both pages nothing waits to be saved,
@@ -143,13 +133,8 @@ const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
 const OUTSIDE_SESSIONS = Number(process.env["LAB_OUTSIDE_SESSIONS"] ?? "10");
 /** How many odd sessions are told whole in the notes, in order. */
 const STORIES = Number(process.env["LAB_STORIES"] ?? "40");
-/**
- * How many sessions with a removal given up to a change since are told whole, beside those, and how many of the wide
- * family's sessions that meet an order. The wide family is the moves of the later orders added, on dice of their own, in
- * a family of its own, so that the counts of the families above stay what they were: none unless asked for.
- */
+/** How many sessions with a removal given up to a change since are told whole, beside those. */
 const SINCE_STORIES = Number(process.env["LAB_SINCE_STORIES"] ?? "6");
-const WIDE_SESSIONS = Number(process.env["LAB_WIDE_SESSIONS"] ?? "0");
 /** Write the script of every odd session, so that it can be played again on another planner. */
 const RECORD = process.env["LAB_RECORD"] === "1";
 /** Play again the sessions whose scripts this file holds (one JSON line each), in place of rolling new ones. */
@@ -203,8 +188,6 @@ const CHANGE_SINCE = {
   none: "by no act of the other's",
   unrecorded: "by a save not on record",
 } as const;
-/** The writer that stands for a page of the previous release in the wide family: it is neither of the two people. */
-const OLD_TAB = "planner-old-tab";
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
 const PEOPLE = [{ userId: "planner-a", name: "A" }, { userId: "planner-b", name: "B" }];
@@ -358,7 +341,7 @@ type Pressed = "undo" | "redo";
 /**
  * What happened in a session, in the order it happened, as the judge saw it: the story the orders below are recognised
  * by (never what became of the tables). `held` is the revision the person's page held then, and `person` -1 a writer
- * that is neither of the two (a page of the previous release).
+ * that is neither of the two.
  */
 type Moment =
   | { readonly kind: "removed" | "put back" | "worked"; readonly person: number; readonly at: number; readonly held: number; readonly table: string }
@@ -559,13 +542,6 @@ function reachedSummary(reached: readonly Readonly<Record<string, number>>[]): R
   }));
 }
 
-/** A row as a page of the previous release saves it: the mark of a put-back is not among its details. */
-function unmarked(row: PlacedObject): PlacedObject {
-  if (row.metadata === null) return row;
-  const { putBackAs, ...rest } = row.metadata;
-  return putBackAs === undefined ? row : { ...row, metadata: rest };
-}
-
 /**
  * The judge's record: each person's latest act on each table that no save has stored yet, and when; what each save
  * carried as it was sent (by person and the revision it was sent against: the latest so far); every table as last
@@ -678,14 +654,6 @@ class ActsJudge {
   readonly #why = new Map<string, "act" | "kept" | "none">();
   /** Each table's mark in the layout as last stored. */
   #marks: Map<string, string | null>;
-  /**
-   * Called as a person's save is about to leave (`removes`: the tables it takes away), just after it has gone, and as a
-   * revision is stored: the moves of the wide family hang on these, and the other families leave them be.
-   */
-  beforeSend: ((person: number, removes: readonly string[]) => void) | null = null;
-  afterSend: ((person: number, removes: readonly string[]) => void) | null = null;
-  afterStored: ((commit: Commit) => void) | null = null;
-
   constructor(server: StandInServer, people: readonly { readonly userId: string; readonly name: string }[], say: (line: string) => void) {
     this.#server = server;
     this.#people = people;
@@ -718,10 +686,7 @@ class ActsJudge {
     const push = commits.push.bind(commits);
     commits.push = (...added: Commit[]): number => {
       const length = push(...added);
-      for (const commit of added) {
-        this.#judge(commit);
-        this.afterStored?.(commit);
-      }
+      for (const commit of added) this.#judge(commit);
       return length;
     };
   }
@@ -748,7 +713,6 @@ class ActsJudge {
     const tables = new Set((body.objects ?? []).map((piece) => nameOf(piece.positionY)));
     const removes = [...carried.unsent].filter(([, act]) => act.seen === null).map(([name]) => name);
     this.#story.push({ kind: "sent", person, at: Date.now(), held: revision, carries: [...tables], removes });
-    this.beforeSend?.(person, removes);
     const answering = this.#server.fetch(input, init);
     // Beside the answer, never in its way: whether the save was refused, or may have been stored for all its page can tell.
     const workedOn = this.#workOnPutBacks(person);
@@ -774,7 +738,6 @@ class ActsJudge {
       this.#out.delete(out);
       unanswered();
     });
-    this.afterSend?.(person, removes);
     return answering;
   };
 
@@ -863,11 +826,6 @@ class ActsJudge {
     if (!this.#server.commits.some(otherwise)) return null;
     const changing = this.#server.commits.find((commit) => otherwise(commit) && this.#why.has(`${String(commit.revision)}|${name}`));
     return changing === undefined ? "unrecorded" : this.#why.get(`${String(changing.revision)}|${name}`) ?? "none";
-  }
-
-  /** Whether this person's step just now put the table back (it may be taken away again, or worked on, from here). */
-  putBackJustNow(person: number, name: string): boolean {
-    return this.#lastPutBack[person]?.has(name) === true;
   }
 
   /**
@@ -1344,8 +1302,6 @@ interface Outcome {
   readonly unsettled: boolean;
   /** Moves made as a drag on the page makes them: every piece rebuilt through the scene bridge. */
   readonly sceneMoves: number;
-  /** Whether it is a session of the wide family. */
-  readonly wide: boolean;
   /**
    * The orders it met, told by the moments of its story ("table by person (order)"), and those of them whose table ends
    * losing it or work: gone, or elsewhere, though somebody left it standing there, stored twice, changed by a save no act
@@ -1391,7 +1347,7 @@ interface Script {
 
 /** `outside`: the second person is never admitted to the live room; the dice, and all else, are the same seed's. */
 async function session(
-  seed: number, ground: Ground, outside: boolean, replay?: Script, wide = false,
+  seed: number, ground: Ground, outside: boolean, replay?: Script,
 ): Promise<{ readonly outcome: Outcome; readonly story: readonly string[]; readonly script: Script }> {
   const script: Script = { seed, ground, ...(outside ? { outside } : {}), turns: [], fates: [], elsewhere: [], settles: [] };
   /** The person the room never admits, by their place among the two; -1: both are admitted. */
@@ -1404,10 +1360,6 @@ async function session(
   // Whether a move goes as the page's drags go, through the scene: dice of its own, so the session's choices stay as they were.
   const sceneDice = seeded(seed * 17 + (ground === "one grid" ? 9 : 4));
   let sceneMoves = 0;
-  // The wide family's moves each take dice of their own, drawn only when the move is made, and a fate it forces: the other
-  // families' sessions stay what they were.
-  const wideDice = seeded(seed * 29 + (ground === "one grid" ? 7 : 2) + (outside ? 100_003 : 0));
-  const forcedFate = new Map<string, SaveFate>();
   const server = new StandInServer({
     knowsIdentities: !OLD_API,
     rows: NAMED_ROWS,
@@ -1435,11 +1387,7 @@ async function session(
   };
   server.fate = (person): SaveFate => {
     let how: SaveFate;
-    const forced = forcedFate.get(person);
-    forcedFate.delete(person);
-    if (forced !== undefined && !settling) {
-      how = forced;
-    } else if (replay === undefined) {
+    if (replay === undefined) {
       const roll = random();
       how = settling ? "answered"
         : down.has(person) ? (roll < 0.5 ? "dropped-before-commit" : "dropped-after-commit")
@@ -1485,22 +1433,8 @@ async function session(
   const watching = desks.map((desk, person) => desk.page.store.useEditorStore.subscribe((state, previous) => {
     if (state.saveConflict !== null && previous.saveConflict === null) seenWhenAsked.set(person, state.objects);
     else if (state.saveConflict === null) seenWhenAsked.delete(person);
-    // Wide family: a page that has read a newer copy, now and then, is followed by a step back.
-    if (wide && !settling && state.configRevision !== null && state.configRevision !== previous.configRevision && wideDice() < 0.15) {
-      const after = 50 + wideDice() * 600;
-      soon(after, () => { press(person, "undo"); });
-    }
   }));
   const changedWhileAsked: string[] = [];
-  /** Wide family moves, given below: nothing else calls them. */
-  let afterKeeping: (person: number) => void = () => undefined;
-  let followPutBack: (person: number, name: string) => void = () => undefined;
-  let press: (person: number, what: Pressed) => void = () => undefined;
-  /** In `ms`, as the session's clock goes. */
-  const soon = (ms: number, run: () => void): void => { setTimeout(run, Math.max(1, Math.round(ms))); };
-  /** The turns a person's page can be made to do, by the person's place, and where they can put a table. */
-  const performers: ((step: Turn) => void)[] = [];
-  const spotsFor: ((dice?: () => number) => { readonly x: number; readonly z: number } | undefined)[] = [];
 
   // Every table by its name: what it is expected to be at the end, and who acted on it.
   const tables = new Map<string, Expected>();
@@ -1529,8 +1463,6 @@ async function session(
       expected.atMs = Date.now();
       expected.lefts.set(person, { state, atMs: Date.now() });
     }
-    // Wide family: a table a step back has just put back is, now and then, worked on, taken away again or the page reloaded over it.
-    if (wide && step === "undo") for (const [name, state] of changed) if (state !== null && judge.putBackJustNow(person, name)) followPutBack(person, name);
   };
   /** "Keep mine": the chooser's screen is their act on every table; "Show their version" gives up their unsaved acts. */
   const answer = (person: number, keep: boolean): void => {
@@ -1561,7 +1493,6 @@ async function session(
       say(`${PEOPLE[person]?.name ?? ""} keeps theirs`);
       judge.keepsAll(person, desk.state.saveConflict.expectedRevision);
       void desk.state.keepMine(true);
-      if (wide) afterKeeping(person);
     } else {
       const stored = storedByName(server.rows);
       for (const [name, expected] of tables) {
@@ -1594,10 +1525,10 @@ async function session(
   const schedule = (at: number, run: () => void): void => { steps.push({ at, order: steps.length, run }); };
   desks.forEach((desk, person) => {
     const spots = ground === "one grid" ? GRID : OWN_GROUND[person] ?? GRID;
-    const free = (dice: () => number = random): { readonly x: number; readonly z: number } | undefined => {
+    const free = (): { readonly x: number; readonly z: number } | undefined => {
       const taken = new Set(desk.shown().map((object) => `${object.positionX.toFixed(0)},${object.positionZ.toFixed(0)}`));
       const open = spots.filter((spot) => !taken.has(`${String(spot.x)},${String(spot.z)}`));
-      return open[Math.floor(dice() * open.length)];
+      return open[Math.floor(random() * open.length)];
     };
     /** What this person does now, from the session's dice. */
     const decide = (at: number): Turn => {
@@ -1689,8 +1620,6 @@ async function session(
         void desk.reopen().finally(() => { reopening.delete(person); });
       }
     };
-    performers[person] = perform;
-    spotsFor[person] = free;
     const turn = (at: number): void => {
       const scripted = replay?.turns.some((one) => one.person === person && one.at === at) === true;
       const who = PEOPLE[person]?.name ?? "";
@@ -1728,113 +1657,6 @@ async function session(
       dropAt = backAt + between(3_000, 12_000);
     }
   });
-  if (wide) {
-    // The moves the later orders are made of, each on `wideDice`: presses while a save is out, a table put back and worked
-    // on, taken away again or reloaded over, a page that read a copy or kept its version and then steps back, a page whose
-    // link drops after a save whose answer was lost while the other goes on, and now and then a page of the previous release.
-    const canAct = (person: number): boolean => {
-      const desk = desks[person];
-      return desk !== undefined && !settling && !reopening.has(person) && desk.state.configId !== null && desk.state.saveConflict === null;
-    };
-    press = (person, what) => { if (canAct(person)) performers[person]?.({ person, at: -1, what }); };
-    const roundTables = (person: number): readonly EditorObject[] =>
-      desks[person]?.state.objects.filter((object) => object.assetDefinitionId === ROUND_TABLE) ?? [];
-    const moveSomething = (person: number, only?: string): void => {
-      if (!canAct(person)) return;
-      const onScreen = roundTables(person).filter((object) => only === undefined || nameOf(object.positionY) === only);
-      const chosen = onScreen[Math.floor(wideDice() * onScreen.length)];
-      const spot = spotsFor[person]?.(wideDice);
-      if (chosen === undefined || spot === undefined) return;
-      performers[person]?.({ person, at: -1, what: "move", name: nameOf(chosen.positionY), id: chosen.id, x: spot.x, z: spot.z, viaScene: false });
-    };
-    const workOn = (person: number, name: string): void => {
-      if (!canAct(person)) return;
-      const chosen = roundTables(person).find((object) => nameOf(object.positionY) === name);
-      if (chosen === undefined) return;
-      if (wideDice() < 0.5) moveSomething(person, name);
-      else performers[person]?.({ person, at: -1, what: "dress", name, id: chosen.id });
-    };
-    const takeAwayAgain = (person: number, name: string): void => {
-      if (!canAct(person)) return;
-      const chosen = roundTables(person).find((object) => nameOf(object.positionY) === name);
-      if (chosen !== undefined) performers[person]?.({ person, at: -1, what: "take away", name, id: chosen.id });
-    };
-    const reloadNow = (person: number): void => {
-      if (canAct(person) && !reloaded) performers[person]?.({ person, at: -1, what: "reload" });
-    };
-    // A save that takes a table away is stored, its answer lost, more often than the dice give it.
-    judge.beforeSend = (person, removes) => {
-      const user = PEOPLE[person]?.userId;
-      if (user !== undefined && removes.length > 0 && !settling && wideDice() < 0.5) forcedFate.set(user, "dropped-after-commit");
-    };
-    // A table a save took away comes back with Undo, while that save is out or once its answer should have come; and now and
-    // then a step back or forward is pressed while any save is out.
-    judge.afterSend = (person, removes) => {
-      if (settling) return;
-      const whileOut = 1 + wideDice() * Math.max(1, server.timing.commitMs - 2);
-      const afterwards = 150 + wideDice() * 1_500;
-      const which: Pressed = wideDice() < 0.5 ? "undo" : "redo";
-      const takes = removes.length > 0 && wideDice() < 0.45;
-      const presses = wideDice() < 0.25;
-      if (takes) soon(wideDice() < 0.5 ? whileOut : afterwards, () => { press(person, "undo"); });
-      else if (presses) soon(whileOut, () => { press(person, which); });
-    };
-    judge.afterStored = (commit) => {
-      if (settling) return;
-      const person = PEOPLE.findIndex((one) => one.userId === commit.by);
-      const user = PEOPLE[person]?.userId;
-      const linkGoes = wideDice() < 0.4;
-      const linkBack = 1_500 + wideDice() * 2_500;
-      const others = [300 + wideDice() * 900, 1_500 + wideDice() * 1_200];
-      const olderPage = wideDice() < 0.1;
-      const olderPageAfter = 60 + wideDice() * 500;
-      // A save stored with its answer lost: its page's link drops for a while and the other moves a table or two meanwhile,
-      // so that the next copy the page reads is two or more revisions on from its own save.
-      if (user !== undefined && !commit.heard && linkGoes && !down.has(user)) {
-        soon(1, () => {
-          if (settling) return;
-          say(`${PEOPLE[person]?.name ?? ""}'s link goes down after a save whose answer was lost`);
-          down.add(user);
-          server.dropRoom(user);
-        });
-        soon(linkBack, () => { down.delete(user); server.restoreRoom(user); });
-        for (const ms of others) soon(ms, () => { moveSomething(1 - person); });
-      }
-      // A page of the previous release saves every row without the mark of a put-back, soon after one is stored.
-      if (olderPage && commit.by !== OLD_TAB && commit.rows.some((row) => markOf(row) !== null)) {
-        soon(olderPageAfter, () => {
-          if (settling) return;
-          say("a page of the previous release saves every row, without a mark");
-          server.commitAs(OLD_TAB, (rows) => rows.map(unmarked));
-        });
-      }
-    };
-    followPutBack = (person, name) => {
-      const first = 100 + wideDice() * 500;
-      const works = wideDice() < 0.55;
-      const another = wideDice() < 0.5;
-      const again = wideDice() < 0.35;
-      const againAt = first + 120 + wideDice() * 300;
-      const reloads = wideDice() < 0.25;
-      const reloadAt = first + 300 + wideDice() * 600;
-      if (works) soon(first, () => { workOn(person, name); });
-      if (works && another) soon(first + 80, () => { moveSomething(person); });
-      if (again) soon(againAt, () => { takeAwayAgain(person, name); });
-      if (reloads) soon(reloadAt, () => { reloadNow(person); });
-    };
-    afterKeeping = (person) => {
-      const presses = wideDice() < 0.6;
-      const first = 100 + wideDice() * 800;
-      const forward = wideDice() < 0.6;
-      const forwardAt = first + 150 + wideDice() * 900;
-      const again = wideDice() < 0.3;
-      const againAt = first + 1_200 + wideDice() * 1_500;
-      if (!presses) return;
-      soon(first, () => { press(person, "undo"); });
-      if (forward) soon(forwardAt, () => { press(person, "redo"); });
-      if (again) soon(againAt, () => { press(person, "undo"); });
-    };
-  }
   for (const step of [...steps].sort((a, b) => a.at - b.at || a.order - b.order)) {
     await until(startMs, step.at);
     othersTakeIds();
@@ -1935,7 +1757,7 @@ async function session(
     workGivenWay, workGoneLive,
     own, shared, nobodys, neverSaved, ownWorkGone, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
-    sceneMoves, wide, orders, ordersLosing, ordersReached: judge.ordersReached(held),
+    sceneMoves, orders, ordersLosing, ordersReached: judge.ordersReached(held),
     ...(replay === undefined ? {} : {
       diverged: [...diverged, ...(replay.fates.length > usedFates.size ? [`${String(replay.fates.length - usedFates.size)} scripted fates unused`] : [])],
     }),
@@ -1992,13 +1814,12 @@ function countUnplanned(): { readonly unplanned: Map<string, number>; readonly s
 }
 
 const FAMILIES = [
-  { name: `two people on one layout while answers are lost, on ${VARIANT}`, variant: VARIANT, outside: false, wide: false, seeds: SESSIONS },
-  { name: `two people on one layout, one of them never admitted to the live room, on ${VARIANT}`, variant: `${VARIANT}-outside-the-room`, outside: true, wide: false, seeds: OUTSIDE_SESSIONS },
-  { name: `two people on one layout, with the moves of the later orders added, on ${VARIANT}`, variant: `${VARIANT}-wide`, outside: false, wide: true, seeds: WIDE_SESSIONS },
+  { name: `two people on one layout while answers are lost, on ${VARIANT}`, variant: VARIANT, outside: false, seeds: SESSIONS },
+  { name: `two people on one layout, one of them never admitted to the live room, on ${VARIANT}`, variant: `${VARIANT}-outside-the-room`, outside: true, seeds: OUTSIDE_SESSIONS },
 ] as const;
 
 // Each name given as it stands: a run picks a family by words of its name, and a title filled in from "$name" is cut short.
-for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, () => {
+for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
   it("stores no change a person did not make, and leaves every table where the last person who touched it left it, once, or gone", async () => {
     vi.useFakeTimers();
     localStorage.clear();
@@ -2006,7 +1827,7 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    const replays: readonly Script[] = REPLAY === undefined || wide ? []
+    const replays: readonly Script[] = REPLAY === undefined ? []
       : readFileSync(REPLAY, "utf8").split("\n").filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as Script)
         .filter((script) => (script.outside === true) === outside);
     const runs: readonly { readonly seed: number; readonly ground: Ground; readonly script?: Script }[] = replays.length > 0
@@ -2014,29 +1835,27 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
       : ONLY.length > 0 ? ONLY : [
       ...Array.from({ length: seeds }, (_, index) => index + 1)
         .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
-      ...(outside || wide ? [] : ONCE_WRONG.filter(({ seed }) => seed > SESSIONS)),
+      ...(outside ? [] : ONCE_WRONG.filter(({ seed }) => seed > SESSIONS)),
     ];
     const scripts: string[] = [];
     const since: string[] = [];
-    const meeting: string[] = [];
     for (const { seed, ground, script: played } of runs) {
       localStorage.clear();
-      const { outcome, story, script } = await session(seed, ground, outside, played, wide);
+      const { outcome, story, script } = await session(seed, ground, outside, played);
       outcomes.push(outcome);
       const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
       const odd = outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0;
-      if (RECORD && odd && !wide) scripts.push(JSON.stringify(script));
+      if (RECORD && odd) scripts.push(JSON.stringify(script));
       if (ONLY.length > 0 || replays.length > 0 || odd) {
         if (stories.length < STORIES) stories.push(told);
       } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
-      // Told whole beside those: the first sessions with a removal given up to a change since, and the first of the wide family to meet an order.
+      // Told whole beside those: the first sessions with a removal given up to a change since.
       if (since.length < SINCE_STORIES && outcome.neverSaved.some((line) => line.includes("given up to a change since"))) since.push(told);
-      if (wide && meeting.length < STORIES && outcome.orders.length > 0) meeting.push(told);
     }
     /** Every line of an odd ending a known older session is allowed by, in one order. */
     const storyOf = (outcome: Outcome): string[] => [...outcome.unexplained, ...outcome.own, ...outcome.nobodys.map((line) => `nobody's ${line}`)].sort();
     const knownOlder = (outcome: Outcome): boolean => {
-      const known = outcome.wide ? undefined : KNOWN_OLDER.get(`${String(outcome.seed)}|${outcome.ground}${outcome.outside ? "|outside the room" : ""}`);
+      const known = KNOWN_OLDER.get(`${String(outcome.seed)}|${outcome.ground}${outcome.outside ? "|outside the room" : ""}`);
       const story = storyOf(outcome);
       return known !== undefined && outcome.strays + outcome.namedTwice === 0 && !outcome.unsettled
         && !outcome.own.some((line) => line.startsWith("twice"))
@@ -2113,7 +1932,7 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
     if (out !== undefined) {
       mkdirSync(`${out}/notes`, { recursive: true });
       appendFileSync(`${out}/notes/identity-sessions-${variant}.jsonl`, outcomes.map((outcome) => `${JSON.stringify(outcome)}\n`).join(""));
-      appendFileSync(`${out}/notes/identity-stories-${variant}.txt`, `${[...stories, ...besides, ...since, ...meeting].join("\n\n")}\n`);
+      appendFileSync(`${out}/notes/identity-stories-${variant}.txt`, `${[...stories, ...besides, ...since].join("\n\n")}\n`);
       if (scripts.length > 0) appendFileSync(`${out}/notes/identity-scripts-${variant}.jsonl`, scripts.map((line) => `${line}\n`).join(""));
     }
     process.stdout.write(`${JSON.stringify({ knownOlder: outcomes.filter(knownOlder).map((one) => `${String(one.seed)} ${one.ground}`) })}\n`);

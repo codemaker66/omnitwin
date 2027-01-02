@@ -285,7 +285,6 @@ try {
       commandDeck: snapshot("[data-testid='planner-command-deck']"),
       bottomGraph: snapshot("[data-testid='cockpit-bottom']"),
       leftToolbar: snapshot("[data-testid='planner-toolbar']"),
-      minimap: snapshot("[data-floating-widget-id='cockpit-minimap']"),
       layoutIntelligence: snapshot("[data-floating-widget-id='planner-spatial-hud']"),
       truthRail: snapshot("[data-testid='cockpit-truth-rail']"),
     };
@@ -307,7 +306,6 @@ try {
       ["command deck", report.cockpitChrome.commandDeck],
       ["event phase graph", report.cockpitChrome.bottomGraph],
       ["toolbar", report.cockpitChrome.leftToolbar],
-      ["plan view", report.cockpitChrome.minimap],
       ["layout intelligence", report.cockpitChrome.layoutIntelligence],
       ["truth rail", report.cockpitChrome.truthRail],
     ];
@@ -357,7 +355,6 @@ try {
         layerControls: snapshot("[data-floating-widget-id='planner-layer-controls']"),
         commandDeck: snapshot("[data-testid='planner-command-deck']"),
         toolbar: snapshot("[data-testid='planner-toolbar']"),
-        minimap: snapshot("[data-floating-widget-id='cockpit-minimap']"),
         layoutIntelligence: snapshot("[data-floating-widget-id='planner-spatial-hud']"),
         saveSend: snapshot("[data-floating-widget-id='save-send-panel']"),
         truthRail: snapshot("[data-testid='cockpit-truth-rail']"),
@@ -383,7 +380,6 @@ try {
         ["visual layer controls", report.markupChrome.layerControls],
         ["command deck", report.markupChrome.commandDeck],
         ["toolbar", report.markupChrome.toolbar],
-        ["plan view", report.markupChrome.minimap],
         ["layout intelligence", report.markupChrome.layoutIntelligence],
         ["save/send", report.markupChrome.saveSend],
         ["truth rail", report.markupChrome.truthRail],

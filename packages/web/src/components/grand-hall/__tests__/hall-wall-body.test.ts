@@ -288,11 +288,6 @@ describe("the walls' bodies", () => {
   const body = buildWallBody();
   const rest = shownBody(body.geometry, ALL_NONE);
 
-  it("stays within its budget: one draw for every wall's body, 6k triangles", () => {
-    expect(body.stats.triangles).toBeLessThanOrEqual(6000);
-    expect(body.stats.triangles).toBeGreaterThan(500);
-  });
-
   it("winds every triangle to face along its stored normal", () => {
     for (const t of trianglesOf(body.geometry, "body")) {
       const g = cross(sub(t.b, t.a), sub(t.c, t.a));

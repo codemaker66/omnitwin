@@ -32,7 +32,9 @@ import { Duplex } from "node:stream";
 // back the pool lends every client it may hold.
 //
 // Erasable TypeScript only, with nothing imported but node:stream, so the
-// model can also be read and run outside the test runner.
+// model can also be read and run outside the test runner. What is not about a
+// refused BEGIN (the protocol's messages, the sockets, a world of steps and the
+// search through their orders) serves connection-wait-model.ts too.
 // ---------------------------------------------------------------------------
 
 /** What becomes of a BEGIN that reaches the model's server. */
@@ -128,11 +130,11 @@ function int16(value: number): Buffer {
   return bytes;
 }
 
-function cstring(text: string): Buffer {
+export function cstring(text: string): Buffer {
   return Buffer.from(`${text}\0`, "utf8");
 }
 
-function frame(type: string, ...parts: readonly Buffer[]): Buffer {
+export function frame(type: string, ...parts: readonly Buffer[]): Buffer {
   const body = Buffer.concat(parts);
   return Buffer.concat([Buffer.from(type, "ascii"), int32(body.length + 4), body]);
 }
@@ -156,13 +158,13 @@ function done(tag: string): Buffer {
   return frame("C", cstring(tag));
 }
 
-const ONE_ROW = Buffer.concat([
+export const ONE_ROW = Buffer.concat([
   frame("T", int16(1), cstring("?column?"), int32(0), int16(0), int32(23), int16(4), int32(-1), int16(0)),
   frame("D", int16(1), int32(1), Buffer.from("1")),
   done("SELECT 1"),
 ]);
 
-function loggedIn(pid: number): Buffer {
+export function loggedIn(pid: number): Buffer {
   return Buffer.concat([
     frame("R", int32(0)),
     frame("S", cstring("server_version"), cstring("16.0")),
@@ -179,6 +181,49 @@ type Deliver = (bytes: Buffer | null, thenEnd: boolean) => void;
 interface Step {
   readonly label: string;
   readonly take: () => void;
+}
+
+/** What a driver's socket needs of the far end of its connection. */
+interface FarEnd {
+  fromClient(chunk: Buffer): void;
+  end(): void;
+}
+
+/** What one run keeps, whatever its server does with a statement. */
+export abstract class ModelWorld {
+  readonly violations: string[] = [];
+  readonly lent = new Set<number>();
+  progress = 0;
+  inFlight = 0;
+  protected readonly steps: Step[] = [];
+
+  /** A new connection's far end. `toClient` puts bytes in the driver's hands; `hangUp` ends the connection there. */
+  abstract accept(toClient: (bytes: Buffer) => void, hangUp: () => void): FarEnd;
+
+  touch(): void {
+    this.progress += 1;
+  }
+
+  violate(what: string): void {
+    this.violations.push(what);
+  }
+
+  released(pid: number): void {
+    this.touch();
+    this.lent.delete(pid);
+  }
+
+  /** The steps that can be taken now, in a fixed order so that a run can be repeated. */
+  enabled(): readonly Step[] {
+    return [...this.steps].sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+  }
+
+  take(step: Step): void {
+    const at = this.steps.indexOf(step);
+    if (at >= 0) this.steps.splice(at, 1);
+    this.touch();
+    step.take();
+  }
 }
 
 class Backend {
@@ -254,30 +299,17 @@ class Backend {
 }
 
 /** One run of the model. */
-class World {
-  readonly violations: string[] = [];
+class World extends ModelWorld {
   readonly backends: Backend[] = [];
   readonly begins: { readonly pid: number; readonly fate: BeginFate }[] = [];
-  readonly lent = new Set<number>();
-  progress = 0;
-  inFlight = 0;
   answerAtOnce = false;
   private readonly fates: readonly BeginFate[];
-  private readonly steps: Step[] = [];
 
   constructor(fates: readonly BeginFate[]) {
+    super();
     this.fates = fates;
   }
 
-  touch(): void {
-    this.progress += 1;
-  }
-
-  violate(what: string): void {
-    this.violations.push(what);
-  }
-
-  /** A new connection's far end. `toClient` puts bytes in the driver's hands; `hangUp` ends the connection there. */
   accept(toClient: (bytes: Buffer) => void, hangUp: () => void): Backend {
     const deliver: Deliver = (bytes, thenEnd) => {
       this.inFlight += 1;
@@ -308,11 +340,6 @@ class World {
     }
     if (this.lent.has(pid)) this.violate(`the pool lent connection ${String(pid)} while it was already lent`);
     this.lent.add(pid);
-  }
-
-  released(pid: number): void {
-    this.touch();
-    this.lent.delete(pid);
   }
 
   statement(backend: Backend, text: string): void {
@@ -406,28 +433,16 @@ class World {
         return;
     }
   }
-
-  /** The steps that can be taken now, in a fixed order so that a run can be repeated. */
-  enabled(): readonly Step[] {
-    return [...this.steps].sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
-  }
-
-  take(step: Step): void {
-    const at = this.steps.indexOf(step);
-    if (at >= 0) this.steps.splice(at, 1);
-    this.touch();
-    step.take();
-  }
 }
 
 // --- What the drivers are handed ------------------------------------------
 
 /** A socket for pg's client: what the client writes reaches the model's server; what the server sends, it reads. */
-class ModelSocket extends Duplex {
-  private readonly world: World;
-  private backend: Backend | null = null;
+export class ModelSocket extends Duplex {
+  private readonly world: ModelWorld;
+  private backend: FarEnd | null = null;
 
-  constructor(world: World) {
+  constructor(world: ModelWorld) {
     super({ allowHalfOpen: false });
     this.world = world;
   }
@@ -488,11 +503,11 @@ export type ModelWebSocketClass = new (url: string) => {
   close(): void;
 };
 
-function webSocketClass(world: World): ModelWebSocketClass {
+export function webSocketClass(world: ModelWorld): ModelWebSocketClass {
   return class ModelWebSocket {
     binaryType = "arraybuffer";
     private readonly listeners = new Map<string, SocketEventListener[]>();
-    private readonly backend: Backend;
+    private readonly backend: FarEnd;
     private closed = false;
 
     constructor(_url: string) {
@@ -589,7 +604,7 @@ function nextTurn(): Promise<void> {
 }
 
 /** Lets everything the last step set going happen. False when the model never came to rest. */
-async function settle(world: World): Promise<boolean> {
+export async function settle(world: ModelWorld): Promise<boolean> {
   let quiet = 0;
   for (let turn = 0; turn < 20_000; turn += 1) {
     const before = world.progress;
@@ -614,9 +629,38 @@ interface Decision {
   readonly of: number;
 }
 
-interface RunResult {
+export interface RunResult {
   readonly decisions: readonly Decision[];
   readonly violations: readonly string[];
+}
+
+/** Takes the steps one at a time, each the one `choices` names, until none is left. Says which of how many it took. */
+export async function takeSteps(world: ModelWorld, choices: readonly number[]): Promise<readonly Decision[]> {
+  const decisions: Decision[] = [];
+  let rested = await settle(world);
+  for (let turn = 0; rested && turn < 1_000; turn += 1) {
+    const enabled = world.enabled();
+    if (enabled.length === 0) break;
+    const chosen = Math.min(choices[decisions.length] ?? 0, enabled.length - 1);
+    if (enabled.length > 1) decisions.push({ chosen, of: enabled.length });
+    const step = enabled[chosen];
+    if (step === undefined) break;
+    await new Promise<void>((resolve) => { setImmediate(() => { world.take(step); resolve(); }); });
+    rested = await settle(world);
+  }
+  if (!rested) world.violate("the model never came to rest");
+  return decisions;
+}
+
+/** The order to try after this one; null when it was the last. */
+export function nextOrder(decisions: readonly Decision[]): number[] | null {
+  let at = decisions.length - 1;
+  while (at >= 0) {
+    const decision = decisions[at];
+    if (decision !== undefined && decision.chosen + 1 < decision.of) break;
+    at -= 1;
+  }
+  return at < 0 ? null : [...decisions.slice(0, at).map((decision) => decision.chosen), (decisions[at]?.chosen ?? 0) + 1];
 }
 
 export function sameShape(seen: ErrorShape, expected: ErrorShape): boolean {
@@ -631,20 +675,8 @@ async function runOnce(driver: ModelDriver, scenario: Scenario, choices: readonl
     acquired: (pid) => { world.acquired(pid); },
     released: (pid) => { world.released(pid); },
   });
-  const decisions: Decision[] = [];
   const callers = scenario.callers.map((kind) => ({ kind, tracked: track(world, kind === "transaction" ? run.transaction() : run.query()) }));
-  let rested = await settle(world);
-  for (let turn = 0; rested && turn < 1_000; turn += 1) {
-    const enabled = world.enabled();
-    if (enabled.length === 0) break;
-    const chosen = Math.min(choices[decisions.length] ?? 0, enabled.length - 1);
-    if (enabled.length > 1) decisions.push({ chosen, of: enabled.length });
-    const step = enabled[chosen];
-    if (step === undefined) break;
-    await new Promise<void>((resolve) => { setImmediate(() => { world.take(step); resolve(); }); });
-    rested = await settle(world);
-  }
-  if (!rested) world.violate("the model never came to rest");
+  const decisions = await takeSteps(world, choices);
 
   // Every caller is answered, each failed transaction with the error the driver gave its BEGIN.
   const unanswered = callers.filter((caller) => !caller.tracked.settled).length;
@@ -757,14 +789,9 @@ export async function explore(driver: ModelDriver, scenario: Scenario, limit = 5
           + `order ${result.decisions.map((decision) => String(decision.chosen)).join(".") || "the only one"}: ${violation}`);
       }
     }
-    let at = result.decisions.length - 1;
-    while (at >= 0) {
-      const decision = result.decisions[at];
-      if (decision !== undefined && decision.chosen + 1 < decision.of) break;
-      at -= 1;
-    }
-    if (at < 0) break;
-    choices = [...result.decisions.slice(0, at).map((decision) => decision.chosen), (result.decisions[at]?.chosen ?? 0) + 1];
+    const next = nextOrder(result.decisions);
+    if (next === null) break;
+    choices = next;
   }
   return { runs, violations: [...found.values()] };
 }

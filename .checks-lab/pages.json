@@ -1,0 +1,18 @@
+{
+ "before": "69eaef4ee1be637a3072431ce2084189f89ceb04",
+ "specs": [
+  "guest-list-portraits.spec.ts",
+  "accessibility-route-audit.spec.ts"
+ ],
+ "faults": [
+  {
+   "name": "no portrait can be read",
+   "file": "packages/web/src/lib/guest-list/photo-normalize.ts",
+   "from": "  if (!isSupportedRasterHeader(header)) return { ok: false, reason: \"not-an-image\" };\n",
+   "to": "  return { ok: false, reason: \"not-an-image\" };\n",
+   "specs": [
+    "guest-list-portraits.spec.ts"
+   ]
+  }
+ ]
+}

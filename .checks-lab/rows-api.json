@@ -1,0 +1,445 @@
+[
+ {
+  "name": "a stranger books at another venue",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (!canWriteBookings(actor, input.venueId)) {\n",
+  "to": "  if (!canWriteBookings(actor, actor.venueId ?? \"\")) {\n",
+  "tests": [
+   "src/__tests__/bookings-routes.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a connection that comes for a refused caller is never given back",
+  "file": "src/db/connection-wait.ts",
+  "from": "          client.release();\n          settle();\n",
+  "to": "          settle();\n",
+  "tests": [
+   "src/__tests__/db-client-connection-wait-model.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-db-client-connection-wait-model.test.ts",
+   "src/__tests__/zz-before-db-client-refused-begin-model.test.ts"
+  ]
+ },
+ {
+  "name": "a caller served in time is refused as well",
+  "file": "src/db/connection-wait.ts",
+  "from": "        call.state = \"answered\";\n        if (cancel !== null) cancel();\n        if (client !== undefined) served();\n        callback(error, client, done);\n        return;\n",
+  "to": "        callback(error, client, done);\n        return;\n",
+  "tests": [
+   "src/__tests__/db-client-connection-wait-model.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-db-client-connection-wait-model.test.ts",
+   "src/__tests__/zz-before-db-client-refused-begin-model.test.ts"
+  ]
+ },
+ {
+  "name": "the shared half tries one order of each scenario only (a fault of the test itself)",
+  "file": "src/__tests__/helpers/refused-begin-model.ts",
+  "from": "  let at = decisions.length - 1;\n",
+  "to": "  let at = -1;\n",
+  "tests": [
+   "src/__tests__/db-client-connection-wait-model.test.ts",
+   "src/__tests__/db-client-refused-begin-model.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "the shared half forgets that a client was given back (a fault of the test itself)",
+  "file": "src/__tests__/helpers/refused-begin-model.ts",
+  "from": "    this.touch();\n    this.lent.delete(pid);\n",
+  "to": "    this.touch();\n    void pid;\n",
+  "tests": [
+   "src/__tests__/db-client-connection-wait-model.test.ts",
+   "src/__tests__/db-client-refused-begin-model.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "private uploads may share the public bucket",
+  "file": "src/env.ts",
+  "from": "    [\n      env.R2_BUCKET_NAME,\n      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n",
+  "to": "    [\n      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "private uploads may reuse the Foundry's token",
+  "file": "src/env.ts",
+  "from": "      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n      env.FOUNDRY_R2_ACCESS_KEY_ID,\n    ].includes",
+  "to": "      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n    ].includes",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "private uploads may reuse the public bucket's token",
+  "file": "src/env.ts",
+  "from": "      env.R2_ACCESS_KEY_ID,\n      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n      env.FOUNDRY_R2_ACCESS_KEY_ID,\n    ].includes",
+  "to": "      env.RUNTIME_PROFILE_R2_ACCESS_KEY_ID,\n      env.FOUNDRY_R2_ACCESS_KEY_ID,\n    ].includes",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "runtime profiles may share the release bucket",
+  "file": "src/env.ts",
+  "from": "      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET)",
+  "to": "      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n    ].includes(env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET)",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "candidates may share the public bucket",
+  "file": "src/env.ts",
+  "from": "      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.FOUNDRY_R2_RELEASE_BUCKET ||\n      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.R2_BUCKET_NAME\n",
+  "to": "      env.FOUNDRY_R2_CANDIDATE_BUCKET === env.FOUNDRY_R2_RELEASE_BUCKET\n",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "releases may share the public bucket",
+  "file": "src/env.ts",
+  "from": "    env.FOUNDRY_R2_RELEASE_BUCKET !== undefined &&\n    env.FOUNDRY_R2_RELEASE_BUCKET === env.R2_BUCKET_NAME\n",
+  "to": "    env.FOUNDRY_R2_RELEASE_BUCKET === \"none\"\n",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "one account may not hold both",
+  "file": "src/env.ts",
+  "from": "    env.FOUNDRY_R2_RELEASE_BUCKET !== undefined &&\n    env.FOUNDRY_R2_RELEASE_BUCKET === env.R2_BUCKET_NAME\n",
+  "to": "    env.FOUNDRY_R2_ACCOUNT_ID !== undefined &&\n    (env.FOUNDRY_R2_ACCOUNT_ID === env.R2_ACCOUNT_ID || env.FOUNDRY_R2_RELEASE_BUCKET === env.R2_BUCKET_NAME)\n",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "private uploads may share the candidates bucket",
+  "file": "src/env.ts",
+  "from": "      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n      env.FOUNDRY_R2_CANDIDATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.PRIVATE_UPLOADS_R2_BUCKET)",
+  "to": "      env.RUNTIME_PROFILE_R2_PRIVATE_BUCKET,\n      env.FOUNDRY_R2_RELEASE_BUCKET,\n    ].includes(env.PRIVATE_UPLOADS_R2_BUCKET)",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "any words name a loadout",
+  "file": "src/routes/reference-photos.ts",
+  "from": "const LoadoutIdParam = z.object({ loadoutId: z.uuid() });",
+  "to": "const LoadoutIdParam = z.object({ loadoutId: z.string() });",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "any words name a photo",
+  "file": "src/routes/reference-photos.ts",
+  "from": "const PhotoIdParam = z.object({ loadoutId: z.uuid(), id: z.uuid() });",
+  "to": "const PhotoIdParam = z.object({ loadoutId: z.uuid(), id: z.string() });",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "any words name a photo's loadout",
+  "file": "src/routes/reference-photos.ts",
+  "from": "const PhotoIdParam = z.object({ loadoutId: z.uuid(), id: z.uuid() });",
+  "to": "const PhotoIdParam = z.object({ loadoutId: z.string(), id: z.uuid() });",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "a caption of any length is taken",
+  "file": "src/routes/reference-photos.ts",
+  "from": "  fileId: z.uuid(),\n  caption: z.string().max(500)",
+  "to": "  fileId: z.uuid(),\n  caption: z.string()",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "a file is named by any words, or by none",
+  "file": "src/routes/reference-photos.ts",
+  "from": "  fileId: z.uuid(),\n",
+  "to": "  fileId: z.string().optional().default(\"\"),\n",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "an order of no photos is taken",
+  "file": "src/routes/reference-photos.ts",
+  "from": "z.array(z.uuid()).min(1)",
+  "to": "z.array(z.uuid())",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "an order of any words is taken",
+  "file": "src/routes/reference-photos.ts",
+  "from": "z.array(z.uuid()).min(1)",
+  "to": "z.array(z.string()).min(1)",
+  "tests": [
+   "src/__tests__/reference-photos.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-reference-photos.test.ts"
+  ]
+ },
+ {
+  "name": "a poke pushes the retry out",
+  "file": "src/services/escalation-scheduler.ts",
+  "from": "    const retryAt = this.#failures.pass.failing ? this.#passRetryAt : null;\n",
+  "to": "    const retryAt = this.#failures.pass.failing ? now() + PASS_RETRY_FIRST_MS : null;\n",
+  "tests": [
+   "src/__tests__/escalation-scheduler.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-escalation-scheduler.test.ts"
+  ]
+ },
+ {
+  "name": "a request's tries never widen",
+  "file": "src/services/escalation-scheduler.ts",
+  "from": "state.retryAt = nowMs + requestRetryAfter(state.failures);",
+  "to": "state.retryAt = nowMs + requestRetryAfter(1);",
+  "tests": [
+   "src/__tests__/escalation-scheduler.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-escalation-scheduler.test.ts"
+  ]
+ },
+ {
+  "name": "a request's alarm never names it",
+  "file": "src/services/escalation-scheduler.ts",
+  "from": "(failure.error, failure.step, failure.requestId);",
+  "to": "(failure.error, failure.step);",
+  "tests": [
+   "src/__tests__/escalation-scheduler.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-escalation-scheduler.test.ts"
+  ]
+ },
+ {
+  "name": "a failed claim holds nothing back",
+  "file": "src/services/escalation-scheduler.ts",
+  "from": "        held.set(requestId, { dueAt: state.dueAt, until: state.retryAt });\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/escalation-scheduler.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-escalation-scheduler.test.ts"
+  ]
+ },
+ {
+  "name": "a link signs the checksum of an empty body",
+  "file": "src/routes/uploads.ts",
+  "from": "    requestChecksumCalculation: \"WHEN_REQUIRED\",\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/private-upload-signing.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-upload-presign-checksum.test.ts"
+  ]
+ },
+ {
+  "name": "a link to send a file lasts an hour",
+  "file": "src/routes/uploads.ts",
+  "from": "{ expiresIn: 600, signableHeaders",
+  "to": "{ expiresIn: 3600, signableHeaders",
+  "tests": [
+   "src/__tests__/private-upload-signing.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-upload-presign-checksum.test.ts"
+  ]
+ },
+ {
+  "name": "a public file is signed for the private bucket",
+  "file": "src/routes/uploads.ts",
+  "from": "    bucket: env.R2_BUCKET_NAME,\n",
+  "to": "    bucket: env.PRIVATE_UPLOADS_R2_BUCKET ?? env.R2_BUCKET_NAME,\n",
+  "tests": [
+   "src/__tests__/private-upload-signing.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-upload-presign-checksum.test.ts"
+  ]
+ },
+ {
+  "name": "the receipts are said only at the end",
+  "file": "src/scripts/import-venue-stock.ts",
+  "from": "  let begun = false;\n  try {\n",
+  "to": "  let begun = false;\n  const sayNow = say; const later: string[] = [];\n  say = (words) => { if (words.startsWith(\"  [\")) later.push(words); else { for (const one of later.splice(0)) sayNow(one); sayNow(words); } };\n  try {\n",
+  "tests": [
+   "src/scripts/__tests__/import-venue-stock.test.ts"
+  ],
+  "old": [
+   "src/scripts/__tests__/zz-before-import-venue-stock.test.ts"
+  ],
+  "also": [
+   {
+    "file": "src/scripts/zz-before-import-venue-stock.ts",
+    "from": "  const underWay = { begun: false };\n",
+    "to": "  const underWay = { begun: false };\n  const sayNow = say; const later: string[] = [];\n  say = (words) => { if (words.startsWith(\"  [\")) later.push(words); else { for (const one of later.splice(0)) sayNow(one); sayNow(words); } };\n"
+   }
+  ]
+ },
+ {
+  "name": "who imports is asked once, before the first item",
+  "file": "src/scripts/import-venue-stock.ts",
+  "from": "    for (const adjustment of plan.adjustments) {\n      const actor = await actorNow();\n",
+  "to": "    const actor = await actorNow();\n    for (const adjustment of plan.adjustments) {\n",
+  "tests": [
+   "src/scripts/__tests__/import-venue-stock.test.ts"
+  ],
+  "old": [
+   "src/scripts/__tests__/zz-before-import-venue-stock.test.ts"
+  ],
+  "also": [
+   {
+    "file": "src/scripts/zz-before-import-venue-stock.ts",
+    "from": "  for (const adjustment of plan.adjustments) {\n    const response = await writeVenueInventory(db, await actorNow(), writeCommand(plan.venueId, adjustment));\n",
+    "to": "  const actor = await actorNow();\n  for (const adjustment of plan.adjustments) {\n    const response = await writeVenueInventory(db, actor, writeCommand(plan.venueId, adjustment));\n"
+   }
+  ]
+ },
+ {
+  "name": "a write that was answered still counts as under way",
+  "file": "src/scripts/import-venue-stock.ts",
+  "from": "      begun = false;\n      recorded += 1;\n",
+  "to": "      recorded += 1;\n",
+  "tests": [
+   "src/scripts/__tests__/import-venue-stock.test.ts"
+  ],
+  "old": [
+   "src/scripts/__tests__/zz-before-import-venue-stock.test.ts"
+  ],
+  "also": [
+   {
+    "file": "src/scripts/zz-before-import-venue-stock.ts",
+    "from": "      underWay.begun = false;\n      recorded += 1;\n",
+    "to": "      recorded += 1;\n"
+   }
+  ]
+ },
+ {
+  "name": "a write under way is not told from one not begun",
+  "file": "src/scripts/import-venue-stock.ts",
+  "from": "      begun = true;\n",
+  "to": "",
+  "tests": [
+   "src/scripts/__tests__/import-venue-stock.test.ts"
+  ],
+  "old": [
+   "src/scripts/__tests__/zz-before-import-venue-stock.test.ts"
+  ],
+  "also": [
+   {
+    "file": "src/scripts/zz-before-import-venue-stock.ts",
+    "from": "    underWay.begun = true;\n",
+    "to": ""
+   }
+  ]
+ },
+ {
+  "name": "a replay is not told from a fresh count",
+  "file": "src/scripts/import-venue-stock.ts",
+  "from": "${replayed ? \" (replay)\" : \"\"}",
+  "to": "",
+  "tests": [
+   "src/scripts/__tests__/import-venue-stock.test.ts"
+  ],
+  "old": [
+   "src/scripts/__tests__/zz-before-import-venue-stock.test.ts"
+  ],
+  "also": [
+   {
+    "file": "src/scripts/zz-before-import-venue-stock.ts",
+    "from": "${outcome.replayed ? \" (replay)\" : \"\"}",
+    "to": ""
+   }
+  ]
+ },
+ {
+  "name": "a key of only spaces is taken",
+  "file": "src/env.ts",
+  "from": "MET_OFFICE_BPF_API_KEY: z.string().trim().min(1).optional(),",
+  "to": "MET_OFFICE_BPF_API_KEY: z.string().trim().optional(),",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ },
+ {
+  "name": "the settings are handed on unread",
+  "file": "src/env.ts",
+  "from": "  const result = EnvSchema.safeParse(raw);",
+  "to": "  const result = { ...EnvSchema.safeParse(raw), success: true as const, data: raw as never };",
+  "tests": [
+   "src/__tests__/env.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-env.test.ts"
+  ]
+ }
+]

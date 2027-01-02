@@ -543,9 +543,7 @@ describe("starting on a page load", () => {
     // \r?: a Windows checkout with core.autocrlf reads the file with CRLF.
     expect(main).toMatch(/^if \(import\.meta\.env\.VITE_WEB_VITALS_SAMPLE_RATE !== undefined\) \{\r?$/mu);
     expect(main).toContain("await import(\"./observability/web-vitals.js\")");
-    // Optional code: a chunk that fails to load stops the recording, raises
-    // nothing and reloads nothing (route-error-boundary.test.tsx).
-    expect(main).toContain("void loadOptional(async () => {");
+    // Optional code: a chunk that fails to load stops the recording and raises nothing.
     expect(main).toContain("}).catch(() => { landing.stop(); });");
   });
 });

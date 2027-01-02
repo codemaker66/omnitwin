@@ -1,0 +1,702 @@
+[
+ {
+  "name": "a new booking is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a changed booking is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a transition is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await transitionBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await transitionBookingCore(db, request.user, params.data.id, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await holdFromEnquiryCore(db, request.user, input);\n    if (!result.ok) return sendDeny(reply, result);\n    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n",
+  "to": "    const result = await holdFromEnquiryCore(db, request.user, input);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing is told to no open Diary",
+  "file": "src/routes/bookings.ts",
+  "from": "      publishDiaryChanged(request, created.venueId, \"booking.created\", created.id);\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a refused booking is told to the open Diaries",
+  "file": "src/routes/bookings.ts",
+  "from": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) return sendDeny(reply, result);\n",
+  "to": "    const result = await createBookingCore(db, request.user, parsed.data);\n    if (!result.ok) { publishDiaryChanged(request, parsed.data.venueId, \"booking.created\", parsed.data.venueId); return sendDeny(reply, result); }\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing's name for a blank name is not cut",
+  "file": "src/routes/bookings.ts",
+  "from": "enquiryTitleName(enquiry).slice(0, BOOKING_TITLE_LENGTH)",
+  "to": "enquiryTitleName(enquiry)",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a viewing for a blank name is named with the blank",
+  "file": "src/routes/bookings.ts",
+  "from": "enquiryTitleName(enquiry).slice(0, BOOKING_TITLE_LENGTH)",
+  "to": "enquiry.name.slice(0, BOOKING_TITLE_LENGTH)",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold moves the enquiry on",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "      await syncEventStatus(tx, bound.eventId);\n      return { ok: true, status: 201, booking: row, changeKind: \"enquiry.converted\" };\n",
+  "to": "      await syncEventStatus(tx, bound.eventId);\n      await tx.update(enquiries).set({ state: \"under_review\" }).where(eq(enquiries.id, enquiry.id));\n      return { ok: true, status: 201, booking: row, changeKind: \"enquiry.converted\" };\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold does not say whose it is",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "          createdBy: actor.id,\n          enquiryId: enquiry.id,\n        })",
+  "to": "          createdBy: actor.id,\n        })",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's event is kept when its hold is refused",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "      const bound = await bindBookingToEvent(tx, {",
+  "to": "      const bound = await bindBookingToEvent(conn, {",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "interest can never be taken off its event",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    eventId: patch.eventId === undefined ? row.eventId : patch.eventId,\n",
+  "to": "    eventId: patch.eventId ?? row.eventId,\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "any edit takes a booking off its event",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    eventId: patch.eventId === undefined ? row.eventId : patch.eventId,\n",
+  "to": "    eventId: patch.eventId ?? null,\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an edit leaves a live hold without its next step",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (hygieneMissing.length > 0) {\n",
+  "to": "  if (hygieneMissing.length > 3) {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a confirmation that came second is an unknown fault",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    // between our read and our write. The exclusion constraint arbitrated.\n    if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;\n",
+  "to": "    // between our read and our write. The exclusion constraint arbitrated.\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a manager may own no hold",
+  "file": "src/services/booking-mutations.ts",
+  "from": "new Set([...DIARY_WRITE_ROLES, \"manager\", \"sales\"])",
+  "to": "new Set([...DIARY_WRITE_ROLES, \"sales\"])",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "anybody reads any venue's booking",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (!canReadDiary(actor, row.venueId)) {\n    return { ok: false, status: 403, code: \"FORBIDDEN\", error: \"Forbidden\" };\n  }\n  return row;\n",
+  "to": "  return row;\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a room's holds are locked in any order",
+  "file": "src/services/hold-ladder.ts",
+  "from": "    .orderBy(asc(bookings.id))\n    .for(\"update\");\n  return { spaceIds: new Set(rooms), holds };",
+  "to": "    .orderBy(desc(bookings.id))\n    .for(\"update\");\n  return { spaceIds: new Set(rooms), holds };",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a stranger holds a date for another venue's enquiry",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "  if (!canWriteBookings(actor, enquiry.venueId)) {\n",
+  "to": "  if (!canWriteBookings(actor, actor.venueId ?? \"\")) {\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "sales and managers may confirm a time",
+  "file": "src/services/booking-mutations.ts",
+  "from": "export const DIARY_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\"]);",
+  "to": "export const DIARY_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\", \"sales\"]);",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a change of standing leaves no history",
+  "file": "src/services/booking-mutations.ts",
+  "from": "      await tx.insert(bookingStatusHistory).values({\n        bookingId: row.id,\n        fromState: currentState,\n        toState,\n        changedBy: actor.id,\n        note: body.note ?? null,\n      });\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts",
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a release whose notice fails is said to be done",
+  "file": "src/services/booking-mutations.ts",
+  "from": "promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing });",
+  "to": "promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing }).catch(() => []);",
+  "tests": [
+   "src/__tests__/hold-promotion-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a step is not judged again under its locks",
+  "file": "src/services/booking-mutations.ts",
+  "from": "      if (\"ok\" in current || current.kind !== row.kind || current.status !== row.status\n        || current.venueId !== row.venueId || current.spaceId !== row.spaceId || current.eventId !== row.eventId\n        || current.startsAt.getTime() !== row.startsAt.getTime() || current.endsAt.getTime() !== row.endsAt.getTime()) {\n",
+  "to": "      if (\"ok\" in current) {\n",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "the second of two who release one hold is told that it is done",
+  "file": "src/services/booking-mutations.ts",
+  "from": "        if (!ladderRows.some((candidate) => candidate.id === row.id)) return \"stale\" as const;\n",
+  "to": "        if (!ladderRows.some((candidate) => candidate.id === row.id)) return { updated: row, resequence: null, promotionNotices: [] };\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a booking that ended may still be edited",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  // booking_status_history has no field snapshots to audit such an edit.\n  if (row.status !== \"active\") {\n",
+  "to": "  // booking_status_history has no field snapshots to audit such an edit.\n  if (row.status === \"none\") {\n",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts",
+   "src/__tests__/decisions-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a booking moves into a room that is no longer there",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if ((moved || retimed) && !(await lockLiveRoom(conn, row.venueId, patch.spaceId ?? row.spaceId))) {\n",
+  "to": "  if (retimed && !moved && !(await lockLiveRoom(conn, row.venueId, patch.spaceId ?? row.spaceId))) {\n",
+  "tests": [
+   "src/__tests__/room-delete-writers-postgres.test.ts",
+   "src/__tests__/diary-move-reaches-event-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a room of another venue counts as this one's",
+  "file": "src/services/room-liveness.ts",
+  "from": "eq(spaces.id, spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt), isNull(venues.deletedAt)",
+  "to": "eq(spaces.id, spaceId), isNull(spaces.deletedAt), isNull(venues.deletedAt)",
+  "tests": [
+   "src/__tests__/diary-move-reaches-event-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted room still takes bookings",
+  "file": "src/services/room-liveness.ts",
+  "from": "eq(spaces.id, spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt), isNull(venues.deletedAt)",
+  "to": "eq(spaces.id, spaceId), eq(spaces.venueId, venueId), isNull(venues.deletedAt)",
+  "tests": [
+   "src/__tests__/room-delete-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a confirmed booking keeps its option",
+  "file": "src/services/booking-mutations.ts",
+  "from": "rank: columns.kind !== \"hold\" ? null : place?.rank ?? current.rank,",
+  "to": "rank: place?.rank ?? current.rank,",
+  "tests": [
+   "src/__tests__/booking-mutations-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a booking joins another venue's event",
+  "file": "src/services/event-binding.ts",
+  "from": "if (row === undefined || row.venueId !== seed.venueId) return",
+  "to": "if (row === undefined) return",
+  "tests": [
+   "src/__tests__/booking-event-bind-postgres.test.ts",
+   "src/__tests__/diary-move-reaches-event-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "a hold may be parted from its event",
+  "file": "src/services/booking-mutations.ts",
+  "from": "  if (patch.eventId === null && bookingKindNeedsEvent(row.kind)) return EVENT_REQUIRED;\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/booking-event-bind-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold makes an event of its own",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "{ join: \"enquiry\", enquiryId: enquiry.id });",
+  "to": "{ join: \"new\" });",
+  "tests": [
+   "src/__tests__/booking-event-bind-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "the answer leaves out which event a booking is for",
+  "file": "src/services/booking-mutations.ts",
+  "from": "    spaceId: row.spaceId,\n    eventId: row.eventId,\n    kind: row.kind,\n",
+  "to": "    spaceId: row.spaceId,\n    eventId: null,\n    kind: row.kind,\n",
+  "tests": [
+   "src/__tests__/hold-options-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "an enquiry's hold is not named by who asked",
+  "file": "src/services/enquiry-hold.ts",
+  "from": "  const title = input.title ?? naming.title;\n",
+  "to": "  const title = input.title ?? \"Hold\";\n",
+  "tests": [
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "the name of an enquiry's hold is not cut",
+  "file": "src/services/enquiry-event.ts",
+  "from": "`.slice(0, BOOKING_TITLE_LENGTH);\n",
+  "to": "`;\n",
+  "tests": [
+   "src/__tests__/event-spine-writers-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ },
+ {
+  "name": "Try again prepares nothing",
+  "file": "src/services/jobs/store.ts",
+  "from": "        await registry.get(row.kind)?.onManualRetry?.(tx, row.payload, asked);\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/admin-jobs-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-admin-jobs-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "Try again forgets what the person confirmed",
+  "file": "src/services/jobs/store.ts",
+  "from": "onManualRetry?.(tx, row.payload, asked);",
+  "to": "onManualRetry?.(tx, row.payload, NOTHING_CONFIRMED);",
+  "tests": [
+   "src/__tests__/admin-jobs-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-admin-jobs-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a kind's own refusal is said as a failure",
+  "file": "src/services/jobs/store.ts",
+  "from": "        if (cause instanceof ManualRetryRefused) throw cause;\n",
+  "to": "",
+  "tests": [
+   "src/__tests__/admin-jobs-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-admin-jobs-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "11n: src/routes/proposals.ts:112 CreateProposalBody drop .optional: z.uuid().nullable().optional() -> z.uuid().nullable()",
+  "file": "src/routes/proposals.ts",
+  "from": "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable().optional(),\n  enquiryId: z.uuid().nullable().optional(),\n",
+  "to": "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable(),\n  enquiryId: z.uuid().nullable().optional(),\n",
+  "tests": [
+   "src/__tests__/proposal-next-version-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/proposals.ts:113 CreateProposalBody drop .optional: z.uuid().nullable().optional() -> z.uuid().nullable()",
+  "file": "src/routes/proposals.ts",
+  "from": "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable().optional(),\n  enquiryId: z.uuid().nullable().optional(),\n  configurationId: z.uuid().nullable().optional(),\n  title: z.string().trim().min(1).max(200),\n",
+  "to": "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable().optional(),\n  enquiryId: z.uuid().nullable(),\n  configurationId: z.uuid().nullable().optional(),\n  title: z.string().trim().min(1).max(200),\n",
+  "tests": [
+   "src/__tests__/proposal-next-version-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/proposals.ts:114 CreateProposalBody drop .optional: z.uuid().nullable().optional() -> z.uuid().nullable()",
+  "file": "src/routes/proposals.ts",
+  "from": "  enquiryId: z.uuid().nullable().optional(),\n  configurationId: z.uuid().nullable().optional(),\n  title: z.string().trim().min(1).max(200),\n",
+  "to": "  enquiryId: z.uuid().nullable().optional(),\n  configurationId: z.uuid().nullable(),\n  title: z.string().trim().min(1).max(200),\n",
+  "tests": [
+   "src/__tests__/proposal-next-version-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/proposals.ts:160 VersionBasisQuery drop .optional: z.string().regex(/^\\d{1,9}$/u).transform(Number).optional() -> z.string().regex(/^\\d{1,9",
+  "file": "src/routes/proposals.ts",
+  "from": "  basedOn: z.string().regex(/^\\d{1,9}$/u).transform(Number).optional(),\n",
+  "to": "  basedOn: z.string().regex(/^\\d{1,9}$/u).transform(Number),\n",
+  "tests": [
+   "src/__tests__/proposal-next-version-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/proposals.ts:161 VersionBasisQuery drop .optional: z.string().regex(/^[0-9a-f]{64}$/u).optional() -> z.string().regex(/^[0-9a-f]{64}$/u)",
+  "file": "src/routes/proposals.ts",
+  "from": "  basis: z.string().regex(/^[0-9a-f]{64}$/u).optional(),\n",
+  "to": "  basis: z.string().regex(/^[0-9a-f]{64}$/u),\n",
+  "tests": [
+   "src/__tests__/proposal-next-version-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/placed-objects.ts:102 BatchBody number up: 1 -> 1 + 1",
+  "file": "src/routes/placed-objects.ts",
+  "from": "  expectedRevision: z.number().int().min(1),\n",
+  "to": "  expectedRevision: z.number().int().min(1 + 1),\n",
+  "tests": [
+   "src/__tests__/placed-object-batch-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/placed-objects.ts:113 BatchBody drop .optional: z.boolean().optional() -> z.boolean()",
+  "file": "src/routes/placed-objects.ts",
+  "from": "  // is taken as sent, said or not.\n  notesIncluded: z.boolean().optional(),\n});\n",
+  "to": "  // is taken as sent, said or not.\n  notesIncluded: z.boolean(),\n});\n",
+  "tests": [
+   "src/__tests__/placed-object-batch-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/venues.ts:26 CreateVenueBody drop .optional: z.url().nullable().optional() -> z.url().nullable()",
+  "file": "src/routes/venues.ts",
+  "from": "  address: z.string().trim().min(1).max(500),\n  logoUrl: z.url().nullable().optional(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),\n",
+  "to": "  address: z.string().trim().min(1).max(500),\n  logoUrl: z.url().nullable(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),\n",
+  "tests": [
+   "src/__tests__/rooms-and-venues-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/venues.ts:27 CreateVenueBody drop .optional: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional() -> z.string().regex(/^#[0-9a-fA-F]",
+  "file": "src/routes/venues.ts",
+  "from": "  logoUrl: z.url().nullable().optional(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),\n  // Given, this makes a test venue, and is the one address its email goes to\n",
+  "to": "  logoUrl: z.url().nullable().optional(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(),\n  // Given, this makes a test venue, and is the one address its email goes to\n",
+  "tests": [
+   "src/__tests__/rooms-and-venues-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/venues.ts:30 CreateVenueBody drop .optional: z.email().max(254).nullable().optional() -> z.email().max(254).nullable()",
+  "file": "src/routes/venues.ts",
+  "from": "  testMailTo: z.email().max(254).nullable().optional(),\n",
+  "to": "  testMailTo: z.email().max(254).nullable(),\n",
+  "tests": [
+   "src/__tests__/rooms-and-venues-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: types src/booking.ts:846 CalendarQuerySchema drop .optional: z.array(z.uuid()).min(1).max(200).optional() -> z.array(z.uuid()).min(1).max(200)",
+  "file": "../types/src/booking.ts",
+  "from": "    spaceIds: z.array(z.uuid()).min(1).max(200).optional(),\n",
+  "to": "    spaceIds: z.array(z.uuid()).min(1).max(200),\n",
+  "tests": [
+   "src/__tests__/calendar-untitled-booking-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:79 publicWebVitalsRoutes text: \"onClose\" -> \"onClose~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.addHook(\"onClose\", async () => {\n",
+  "to": "  server.addHook(\"onClose~\", async () => {\n",
+  "tests": [
+   "src/__tests__/web-vitals-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes drop-call: server.removeContentTypeParser(\"application/json\"); -> (removed)",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.removeContentTypeParser(\"application/json\");\n",
+  "to": "  \n",
+  "tests": [
+   "src/__tests__/web-vitals-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes text: \"application/json\" -> \"application/json~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.removeContentTypeParser(\"application/json\");\n",
+  "to": "  server.removeContentTypeParser(\"application/json~\");\n",
+  "tests": [
+   "src/__tests__/web-vitals-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:88 publicWebVitalsRoutes text: \"string\" -> \"string~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.addContentTypeParser(\"application/json\", { parseAs: \"string\" }, (_request, text, done) => {\n",
+  "to": "  server.addContentTypeParser(\"application/json\", { parseAs: \"string~\" }, (_request, text, done) => {\n",
+  "tests": [
+   "src/__tests__/web-vitals-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/services/jobs/kinds/selftest.ts:12 selfTestJob text: \"jobs.selftest\" -> \"jobs.selftest~\"",
+  "file": "src/services/jobs/kinds/selftest.ts",
+  "from": "  kind: \"jobs.selftest\",\n",
+  "to": "  kind: \"jobs.selftest~\",\n",
+  "tests": [
+   "src/__tests__/jobs-runtime-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/services/jobs/kinds/selftest.ts:13 selfTestJob number down: 1 -> 1 - 1",
+  "file": "src/services/jobs/kinds/selftest.ts",
+  "from": "  version: 1,\n",
+  "to": "  version: 1 - 1,\n",
+  "tests": [
+   "src/__tests__/jobs-runtime-postgres.test.ts",
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ],
+  "old": []
+ }
+]

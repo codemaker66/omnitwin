@@ -2,15 +2,6 @@ import { z } from "zod";
 import { ReferenceLoadoutRowSchema, type ReferenceLoadoutRow } from "@omnitwin/types";
 import { api } from "./client.js";
 
-// ---------------------------------------------------------------------------
-// Response schemas — Zod validation at the API boundary.
-//
-// Every loadout response parsed from server JSON is validated through a Zod
-// schema before reaching application code, so contract drift (a renamed
-// field, a missing column, a string where a number was expected) fails loudly
-// at the network boundary instead of crashing deep in dashboard components.
-// ---------------------------------------------------------------------------
-
 const LoadoutSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -50,10 +41,6 @@ const LoadoutDetailSchema = ReferenceLoadoutRowSchema.extend({
 });
 
 export type LoadoutDetail = z.infer<typeof LoadoutDetailSchema>;
-
-// ---------------------------------------------------------------------------
-// API functions
-// ---------------------------------------------------------------------------
 
 export async function listLoadouts(venueId: string, spaceId: string): Promise<Loadout[]> {
   return api.get(`/venues/${venueId}/spaces/${spaceId}/loadouts`, z.array(LoadoutSchema));

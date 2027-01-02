@@ -275,11 +275,6 @@ class FailureStreak {
     return this.#since !== null;
   }
 
-  /** How many failures in a row this streak holds; 0 when it is not failing. */
-  get failures(): number {
-    return this.#failures;
-  }
-
   /** Counts a failure, and says whether this one is reported. */
   failed(nowMs: number): { readonly report: boolean; readonly failures: number; readonly failingForMs: number } {
     this.#failures += 1;

@@ -1,0 +1,110 @@
+[
+ {
+  "name": "11n: src/routes/public-mcp.ts:427 publicMcpRoutes cond-true: opts.db === undefined -> true",
+  "file": "src/routes/public-mcp.ts",
+  "from": "  const store = opts.store ?? (opts.db === undefined ? undefined : drizzlePublicDiscoveryStore(opts.db));\n",
+  "to": "  const store = opts.store ?? (true ? undefined : drizzlePublicDiscoveryStore(opts.db));\n",
+  "tests": [
+   "src/__tests__/public-mcp.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-mcp.ts:427 publicMcpRoutes op !==: opts.db === undefined -> (opts.db) !== (undefined)",
+  "file": "src/routes/public-mcp.ts",
+  "from": "  const store = opts.store ?? (opts.db === undefined ? undefined : drizzlePublicDiscoveryStore(opts.db));\n",
+  "to": "  const store = opts.store ?? ((opts.db) !== (undefined) ? undefined : drizzlePublicDiscoveryStore(opts.db));\n",
+  "tests": [
+   "src/__tests__/public-mcp.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:79 publicWebVitalsRoutes text: \"onClose\" -> \"onClose~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.addHook(\"onClose\", async () => {\n",
+  "to": "  server.addHook(\"onClose~\", async () => {\n",
+  "tests": [
+   "src/__tests__/web-vitals-tracing.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes drop-call: server.removeContentTypeParser(\"application/json\"); -> (removed)",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.removeContentTypeParser(\"application/json\");\n",
+  "to": "  \n",
+  "tests": [
+   "src/__tests__/web-vitals-tracing.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes text: \"application/json\" -> \"application/json~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.removeContentTypeParser(\"application/json\");\n",
+  "to": "  server.removeContentTypeParser(\"application/json~\");\n",
+  "tests": [
+   "src/__tests__/web-vitals-tracing.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:88 publicWebVitalsRoutes text: \"string\" -> \"string~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.addContentTypeParser(\"application/json\", { parseAs: \"string\" }, (_request, text, done) => {\n",
+  "to": "  server.addContentTypeParser(\"application/json\", { parseAs: \"string~\" }, (_request, text, done) => {\n",
+  "tests": [
+   "src/__tests__/web-vitals-tracing.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/reconstruction-foundry.ts:177 adminReconstructionFoundryRoutes boolean: false -> true",
+  "file": "src/routes/reconstruction-foundry.ts",
+  "from": "  server.get(\"/releases/:releaseId/visual-evidence\", { ...platformAdmin, compress: false }, async (request, reply) => {\n",
+  "to": "  server.get(\"/releases/:releaseId/visual-evidence\", { ...platformAdmin, compress: true }, async (request, reply) => {\n",
+  "tests": [
+   "src/__tests__/reconstruction-foundry-routes.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/runtime-package-previews.ts:487 runtimePackagePreviewRoutes boolean: false -> true",
+  "file": "src/routes/runtime-package-previews.ts",
+  "from": "    { preHandler: [authenticate, authorizePlatformAdmin()], compress: false },\n",
+  "to": "    { preHandler: [authenticate, authorizePlatformAdmin()], compress: true },\n",
+  "tests": [
+   "src/__tests__/runtime-package-previews-route.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: services/ai-assistant.ts:67 why it is switched off is gone",
+  "file": "src/services/ai-assistant.ts",
+  "from": "      disabledReason: reason,\n",
+  "to": "      disabledReason: undefined as never,\n",
+  "tests": [
+   "src/__tests__/ai-assistant.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts"
+  ],
+  "old": []
+ }
+]

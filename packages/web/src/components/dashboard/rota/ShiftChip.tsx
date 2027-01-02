@@ -18,7 +18,7 @@ export function ShiftChip({
   /** The date of this cell, where the shift began on an earlier one; else null. */
   readonly endsOn: string | null;
   readonly selected: boolean;
-  readonly onOpen: ((shift: RotaShift, trigger: HTMLElement) => void) | null;
+  readonly onOpen: (shift: RotaShift, trigger: HTMLElement) => void;
 }): ReactElement {
   const times = shiftTimes(shift, timeZone);
   const open = openIssues(shift);
@@ -52,13 +52,6 @@ export function ShiftChip({
   );
 
   const className = `rota-shift${unfilled ? " ws-plane" : ""}`;
-  if (onOpen === null) {
-    return (
-      <div className={className} data-status={shift.status} role="group" aria-label={label}>
-        {body}
-      </div>
-    );
-  }
   return (
     <button type="button" className={className} data-status={shift.status}
       aria-label={label} aria-current={selected ? "true" : undefined}

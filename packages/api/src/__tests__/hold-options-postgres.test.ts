@@ -6,9 +6,11 @@ import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ConvertEnquiryInput, CreateBookingInput } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { subscribe } from "../observability/event-bus.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { createBookingCore, transitionBookingCore, updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
 import { holdFromEnquiryCore } from "../services/enquiry-hold.js";
+import { insertBoundBookings } from "../services/event-binding.js";
 
 // ---------------------------------------------------------------------------
 // What a new hold is told of its date (T-1031), on Goal 12's migrated
@@ -17,7 +19,9 @@ import { holdFromEnquiryCore } from "../services/enquiry-hold.js";
 //     made at once included;
 //   - an enquiry withdrawn or declined while the drawer was open holds none;
 //   - a hold made from an enquiry, asked for again after a lost answer, is the
-//     first one again and never a second.
+//     first one again and never a second;
+//   - and what any write to the Diary does beside that: who is told of it,
+//     what it leaves alone, and what it refuses.
 //
 // Never loads .env or falls back to DATABASE_URL.
 // ---------------------------------------------------------------------------
@@ -317,5 +321,182 @@ describe.skipIf(target === undefined)("the option a new hold takes, on migrated 
     expect(collided.statusCode).toBe(403);
     expect(collided.body).not.toContain("MacLeod");
     expect((await ask(v.bearer, { "idempotency-key": "not-a-key" })).statusCode).toBe(400);
+  });
+
+  describe("any write to the Diary", () => {
+    const send = (v: Venue, method: "POST" | "PATCH", path: string, payload: object) =>
+      server.inject({ method, url: `/bookings${path}`, headers: { authorization: v.bearer }, payload });
+    const made = async (v: Venue, input: CreateBookingInput): Promise<string> => {
+      const result = await createBookingCore(db, v.actor, input);
+      if (!result.ok) throw new Error(`${input.title} was refused: ${result.code}`);
+      return result.booking.id;
+    };
+    async function stored(id: string) {
+      const [row] = await db.select().from(schema.bookings).where(eq(schema.bookings.id, id));
+      if (row === undefined) throw new Error("No such booking is stored");
+      return row;
+    }
+
+    it("is told to every open Diary once it is stored (T-497), and one refused is told to none", async () => {
+      const v = await venue();
+      // Each word of a change, with the booking as another connection reads it at that moment.
+      const told: Promise<string>[] = [];
+      const stop = subscribe("diary.changed", { name: "hold-options-postgres", handle: ({ venueId, kind, bookingId }) => {
+        if (venueId === v.venueId) told.push(stored(bookingId).then((row) => `${kind}: ${row.kind} ${row.title}`));
+      } });
+      try {
+        const fraser = await send(v, "POST", "", v.hold("Fraser wedding"));
+        const { id } = fraser.json<{ data: { id: string } }>().data;
+        const enquiryId = await v.enquiry("Jane MacLeod");
+        const replies = [
+          fraser,
+          await send(v, "PATCH", `/${id}`, { title: "Fraser and Grant wedding" }),
+          await send(v, "POST", `/${id}/transition`, { toState: "ink" }),
+          await send(v, "POST", "/from-enquiry", v.asked(enquiryId, { spaceId: v.saloonId })),
+          await send(v, "POST", "/viewings", { enquiryId, startsAt: "2030-05-02T10:00:00.000Z", endsAt: "2030-05-02T10:30:00.000Z" }),
+        ];
+        expect(replies.map((reply) => reply.statusCode)).toEqual([201, 200, 200, 201, 201]);
+        const changes = [
+          "booking.created: hold Fraser wedding",
+          "booking.updated: hold Fraser and Grant wedding",
+          "booking.transitioned: ink Fraser and Grant wedding",
+          "enquiry.converted: hold Jane MacLeod — Wedding",
+          "booking.created: viewing Jane MacLeod",
+        ];
+        expect(await Promise.all(told)).toEqual(changes);
+
+        const refused = [
+          await send(v, "POST", "", v.hold("Guild dinner", { spaceId: v.saloonId })),
+          await send(v, "PATCH", `/${id}`, { eventId: null }),
+          await send(v, "POST", `/${id}/transition`, { toState: "released" }),
+          await send(v, "POST", "/from-enquiry", v.asked(enquiryId, { spaceId: v.saloonId })),
+        ];
+        expect(refused.map((reply) => reply.statusCode)).toEqual([409, 400, 400, 409]);
+        // Nor does a write inside somebody else's transaction say anything: whoever commits it does.
+        expect((await updateBookingCore(db, v.actor, id, { notes: "Doors at 18:00" })).ok).toBe(true);
+        expect(told).toHaveLength(changes.length);
+      } finally {
+        stop();
+      }
+    });
+
+    it.each(["submitted", "approved"])("leaves an enquiry that is %s as it stands when it holds a date for it, and says whose the hold is", async (state) => {
+      const v = await venue();
+      const enquiryId = await v.enquiry("Jane MacLeod", state);
+      const reply = await send(v, "POST", "/from-enquiry", v.asked(enquiryId));
+      expect(reply.statusCode, reply.body).toBe(201);
+      const { data } = reply.json<{ data: { id: string; eventId: string | null } }>();
+      expect(data).toMatchObject({ kind: "hold", state: "hold", venueId: v.venueId, enquiryId });
+      expect(data.eventId).not.toBeNull();
+      expect((await stored(data.id)).eventId).toBe(data.eventId);
+      const [asked] = await db.select({ state: schema.enquiries.state }).from(schema.enquiries).where(eq(schema.enquiries.id, enquiryId));
+      expect(asked?.state).toBe(state);
+      expect(await db.select().from(schema.enquiryStatusHistory).where(eq(schema.enquiryStatusHistory.enquiryId, enquiryId))).toEqual([]);
+    });
+
+    it("leaves no event behind when an enquiry's hold cannot be stored", async () => {
+      const v = await venue();
+      // An option number the database refuses, after the event for the hold was made.
+      expect(await holdFromEnquiryCore(db, v.actor, v.asked(await v.enquiry("Jane MacLeod"), { rank: 0 })))
+        .toMatchObject({ ok: false, status: 400, code: "BOOKING_INTEGRITY_VIOLATION" });
+      expect(await eventsOf(v.venueId)).toBe(0);
+    });
+
+    it("names a viewing by the guest's email when their name is blank, cut at 200 characters", async () => {
+      const v = await venue();
+      const enquiryId = await v.enquiry("   ");
+      const email = `${"x".repeat(190)}@example.test`;
+      expect(email).toHaveLength(203);
+      await db.update(schema.enquiries).set({ email }).where(eq(schema.enquiries.id, enquiryId));
+      const reply = await send(v, "POST", "/viewings", { enquiryId, startsAt: "2030-05-02T10:00:00.000Z", endsAt: "2030-05-02T10:30:00.000Z" });
+      expect(reply.statusCode, reply.body).toBe(201);
+      expect(reply.json<{ data: { title: string } }>().data.title).toBe(`${"x".repeat(190)}@example.t`);
+    });
+
+    it("takes interest off its event only when it is told to", async () => {
+      const v = await venue();
+      const { eventId } = await stored(await made(v, v.hold("Fraser wedding")));
+      if (eventId === null) throw new Error("the hold has no event");
+      const id = await made(v, { venueId: v.venueId, spaceId: v.saloonId, kind: "prospect", title: "Drinks beforehand", eventId, ...EVENING });
+      const eventAfter = async (patch: object) => (await send(v, "PATCH", `/${id}`, patch)).json<{ data: { eventId: string | null } }>().data.eventId;
+      expect(await eventAfter({ title: "Drinks before the wedding" })).toBe(eventId);
+      expect(await eventAfter({ eventId: null })).toBeNull();
+      expect((await stored(id)).eventId).toBeNull();
+    });
+
+    it("refuses an edit that leaves a live hold without its decision date, owner or dated next action", async () => {
+      const v = await venue();
+      const id = await made(v, v.hold("Fraser wedding"));
+      // As a hold stored before the rule may stand.
+      await db.update(schema.bookings).set({ nextAction: null, nextActionDueAt: null }).where(eq(schema.bookings.id, id));
+      const refused = await send(v, "PATCH", `/${id}`, { notes: "The client called back" });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json<unknown>()).toMatchObject({ code: "HOLD_HYGIENE_REQUIRED", details: ["nextAction", "nextActionDueAt"] });
+      expect((await stored(id)).notes).toBeNull();
+      const { nextAction, nextActionDueAt } = HYGIENE;
+      expect((await send(v, "PATCH", `/${id}`, { notes: "The client called back", nextAction, nextActionDueAt })).statusCode).toBe(200);
+    });
+
+    it("answers a confirmation that came second in words, and leaves the hold provisional", async () => {
+      const v = await venue();
+      const id = await made(v, v.hold("Fraser wedding"));
+      await made(v, { venueId: v.venueId, spaceId: v.spaceId, kind: "ink", title: "Guild dinner", ...EVENING });
+      const late = await send(v, "POST", `/${id}/transition`, { toState: "ink" });
+      expect(late.statusCode).toBe(409);
+      expect(late.json<unknown>()).toEqual({
+        code: "INK_SLOT_TAKEN",
+        error: "That slot has just been confirmed for this room — the first to confirm wins. Offer the client the next best available option.",
+      });
+      expect(await stored(id)).toMatchObject({ kind: "hold", status: "active", rank: 1 });
+    });
+
+    it("may be owned by a manager, who reads the booking like the rest of the venue's team; a stranger reads none", async () => {
+      const v = await venue(), stranger = await venue();
+      const managerId = randomUUID();
+      await db.insert(schema.users).values({ id: managerId, venueId: v.venueId, name: "Callum Reid", email: `${managerId}@example.test`, role: "manager" });
+      const id = await made(v, v.hold("Fraser wedding", { ownerUserId: managerId }));
+      const read = (authorization: string) => server.inject({ method: "GET", url: `/bookings/${id}`, headers: { authorization } });
+      for (const role of ["staff", "admin", "manager", "sales", "hallkeeper"]) {
+        const answer = await read(`Bearer ${JSON.stringify({ ...v.actor, role, email: "fixture" })}`);
+        expect(answer.statusCode, role).toBe(200);
+        expect(answer.json<unknown>(), role).toMatchObject({ data: { id, ownerUserId: managerId } });
+      }
+      for (const authorization of [stranger.bearer, `Bearer ${JSON.stringify({ ...v.actor, role: "client", email: "fixture" })}`]) {
+        const refused = await read(authorization);
+        expect(refused.statusCode).toBe(403);
+        expect(refused.body).not.toContain("Fraser");
+      }
+    });
+
+    it("waits for a room's holds one after another by id, takes none behind the one it waits for, and of two who release one hold at once lets one do it", async () => {
+      const v = await venue();
+      const [low = "", high = ""] = [randomUUID(), randomUUID()].sort();
+      // Stored the other way round, so the order they lie in is not the order asked for.
+      await insertBoundBookings(db, [high, low].map((id, index) => ({
+        id, venueId: v.venueId, spaceId: v.spaceId, kind: "hold", title: `Hold ${String(index + 1)}`, rank: index + 1, ownerUserId: v.actor.id,
+        startsAt: new Date(EVENING.startsAt), endsAt: new Date(EVENING.endsAt), nextAction: HYGIENE.nextAction,
+        decisionAt: new Date(HYGIENE.decisionAt), nextActionDueAt: new Date(HYGIENE.nextActionDueAt),
+      })));
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE", [low]);
+        const released = Promise.all([1, 2].map(() => transitionBookingCore(db, v.actor, high, { toState: "released" })));
+        await expect.poll(async () => Number((await pool.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+          [applicationName],
+        )).rows[0]?.count), { timeout: 5000 }).toBe(2);
+        // Both presses wait for the first hold or for each other, and the second hold is still anybody's.
+        expect((await pool.query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE NOWAIT", [high])).rows).toEqual([{ id: high }]);
+        await client.query("COMMIT");
+        expect((await released).map((result) => (result.ok ? "done" : result.code)).sort()).toEqual(["BOOKING_STATE_CHANGED", "done"]);
+      } finally {
+        // Closed, not handed back: a failure above leaves it inside its transaction.
+        client.release(true);
+      }
+      expect(await stored(low)).toMatchObject({ status: "active", rank: 1 });
+      expect(await db.select({ toState: schema.bookingStatusHistory.toState }).from(schema.bookingStatusHistory)
+        .where(eq(schema.bookingStatusHistory.bookingId, high))).toEqual([{ toState: "released" }]);
+    });
   });
 });
