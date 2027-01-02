@@ -567,8 +567,6 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
             eventId={slot.eventId}
             roomId={room.id}
             roomName={room.name}
-            startsAtMs={slot.startsAtMs}
-            endsAtMs={slot.endsAtMs}
             asReadAtMs={requestsReadAtMs}
             timeZone={timeZone}
           />

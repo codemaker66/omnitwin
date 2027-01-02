@@ -45,14 +45,13 @@ models never change the catalogue themselves.
 | Palette (node materials) | `crafted-materials.ts` |
 | Code-painted maps: the recipes, the shared maps, the worker that paints them | `crafted-texture-recipes.ts`, `crafted-textures.ts`, `crafted-texture.worker.ts` |
 | Merge by material, appearance, disposal | `crafted-model.ts`, `CraftedFurniture.tsx` |
-| Side-by-side lab and preview studio (dev only) | `packages/web/src/pages/FurnitureLabPage.tsx`, `/dev/furniture` |
+| Lab and preview studio (dev only) | `packages/web/src/pages/FurnitureLabPage.tsx`, `/dev/furniture` |
 | Frames in the real sky's light, frame times | `packages/web/scripts/furniture-light-frames.mjs` on `/dev/planner-lab` |
 
 `FurnitureProxy` resolves the dressings first (they draw nothing), then a
 crafted slug to the `crafted` mesh kind: every catalogue piece is one or the
 other. Any other slug would draw nothing; `FurnitureProxy.test.ts` keeps it out.
-The planner has no way left to load a furniture GLB. `standaloneFurnitureMeshUrl`
-is asked only by `/dev/furniture` and that test.
+The web app has no way left to load a furniture GLB.
 
 ## Rules the code keeps
 
@@ -185,7 +184,9 @@ is asked only by `/dev/furniture` and that test.
 ## Previews
 
 The catalogue keeps the supplied `meshUrl` and `thumbnailUrl`: the database seeds
-`asset_definitions` from it and rejects changes to either. The web maps crafted
+`asset_definitions` from it and rejects changes to either. The model files that
+`meshUrl` names have left the repository (T-1143) and nothing loads them; the
+pictures that `thumbnailUrl` names stay. The web maps crafted
 slugs to their own previews in `public/models/furniture/<slug>/crafted-v4/` (800 px
 square, for the dashboard's 360 px featured picture), which the catalogue picker
 and the dashboard inventory show.
@@ -206,8 +207,8 @@ change alters how a piece looks, bump `CRAFTED_PREVIEW_VERSION` and render into
 the new folder. The script refuses to replace an existing preview unless
 `OVERWRITE=1`, which is only right for a version that has never been deployed.
 
-## Comparing against the supplied models
+## Looking at the pieces side by side
 
-`/dev/furniture` places each crafted piece beside the GLB it replaces in the hall's
-light; `window.__furnitureLab` frames any piece (`focus`, `setPose`, `setMood`,
-`setCompare`, `setBackdrop`) for headless review.
+`/dev/furniture` stands every crafted piece in one row in the hall's light;
+`window.__furnitureLab` frames any piece (`focus`, `setPose`, `setMood`,
+`setBackdrop`) for headless review.

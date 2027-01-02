@@ -1,0 +1,9 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    { "name": "site", "dir": ".", "run": "bash .checks-lab/sites.sh site" }
+   ]
+  }
+ }
+}

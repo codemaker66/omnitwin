@@ -25,10 +25,6 @@ interface FurnitureProxyProps {
   readonly scale?: number;
 }
 
-export function normalizedFurniturePresentationScale(scale: number | undefined): number {
-  return normalizeFurnitureScale(scale);
-}
-
 /** Draws a catalogue item: its crafted model, or an empty group for a table dressing. */
 export function FurnitureProxy({
   item,
@@ -44,7 +40,7 @@ export function FurnitureProxy({
       name={name}
       position={[position[0], position[1], position[2]]}
       rotation={[0, rotationY, 0]}
-      scale={normalizedFurniturePresentationScale(scale)}
+      scale={normalizeFurnitureScale(scale)}
     >
       {resolveFurnitureMeshKind(item) === "crafted"
         ? <CraftedFurniture item={item} opacity={opacity} colorOverride={colorOverride} />
@@ -67,19 +63,5 @@ export type FurnitureMeshKind = "applicator" | "crafted";
  */
 export function resolveFurnitureMeshKind(item: Pick<CatalogueItem, "slug">): FurnitureMeshKind | null {
   if (isTableDressingApplicatorSlug(item.slug)) return "applicator";
-  // Crafted models replace the supplied GLBs.
   return isCraftedFurnitureSlug(item.slug) ? "crafted" : null;
-}
-
-/**
- * Resolve an imported furniture asset without allowing contextual catalogue
- * tools to escape their non-rendering role. Applicators stay geometry-free
- * even if future or malformed catalogue metadata supplies a mesh URL.
- */
-export function standaloneFurnitureMeshUrl(
-  item: Pick<CatalogueItem, "slug" | "meshUrl">,
-): string | null {
-  const kind = resolveFurnitureMeshKind(item);
-  // Crafted models draw in code; applicators draw nothing.
-  return kind === "applicator" || kind === "crafted" ? null : item.meshUrl;
 }

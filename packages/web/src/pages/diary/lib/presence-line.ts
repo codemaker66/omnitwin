@@ -9,8 +9,6 @@ import type { LivePresenceUser } from "./live-protocol.js";
 // counts as a screen: a hallkeeper reading the Diary is not told nobody is on.
 // ---------------------------------------------------------------------------
 
-export type DeviceKind = "wall" | "phone" | "desk";
-
 export interface PresenceLineOptions {
   /** The venue's "now" window in seconds, or null when it has set none. */
   readonly nowWindowSeconds: number | null;

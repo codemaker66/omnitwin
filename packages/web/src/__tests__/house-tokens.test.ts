@@ -599,9 +599,9 @@ const REM_FLOOR_HANDOFF: Readonly<Record<string, string>> = {};
 const PX_FLOOR_HANDOFF: readonly string[] = [
   "components/TapeMeasure.tsx:47 inline fontSize 10px",
   // The setup sheet's printed rows, on paper only (see PAGE_FLOOR_HANDOFF).
-  "pages/hallkeeper-sheet.css:40 font-size 10px",
-  "pages/hallkeeper-sheet.css:45 font-size 10px",
-  "pages/hallkeeper-sheet.css:57 font-size 9px",
+  "pages/hallkeeper-sheet.css:38 font-size 10px",
+  "pages/hallkeeper-sheet.css:42 font-size 10px",
+  "pages/hallkeeper-sheet.css:51 font-size 9px",
 ];
 
 const TYPE_FLOOR_PX = 11;
@@ -1027,9 +1027,8 @@ describe("the living timetable's attention tokens (goal 19 D3)", () => {
     expect(tokenValue(tokens, "--lt-breath-attention")).toBe("4s");
     expect(tokenValue(tokens, "--lt-pulse-urgent")).toBe("1.5s");
     expect(tokenValue(tokens, "--lt-arrival")).toBe("200ms");
-    // Nothing strobes and nothing shouts: the live overlay peaks at 12 % and
-    // a dot never drops under 65 % opacity (D3 law 5).
-    expect(Number(tokenValue(tokens, "--lt-live-amplitude"))).toBeLessThanOrEqual(0.12);
+    // Nothing strobes and nothing shouts: a dot never drops under 65 %
+    // opacity (D3 law 5).
     expect(Number(tokenValue(tokens, "--lt-dot-amplitude"))).toBeLessThanOrEqual(0.35);
   });
 

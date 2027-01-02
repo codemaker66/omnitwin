@@ -162,8 +162,8 @@ describe("the date row", () => {
       title: "Saturday 14 November 2026",
       detail: "Open this day in the Diary",
       answer: [
-        { id: "gh", room: "Grand Hall", lines: ["Confirmed, Chamber lunch, 10:00–12:00", "Confirmed, Fraser wedding, 13:00–23:00"], free: false },
-        { id: "sa", room: "Saloon", lines: ["Free from 01:00"], free: true },
+        { id: "gh", name: "Grand Hall", lines: ["Confirmed, Chamber lunch, 10:00–12:00", "Confirmed, Fraser wedding, 13:00–23:00"], free: false },
+        { id: "sa", name: "Saloon", lines: ["Free from 01:00"], free: true },
       ],
       // A sentence to a room: a second booking never sounds like another room.
       label: "Saturday 14 November 2026. Grand Hall: Confirmed, Chamber lunch, 10:00–12:00; Confirmed, Fraser wedding, 13:00–23:00. Saloon: Free from 01:00. Open this day in the Diary",

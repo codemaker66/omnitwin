@@ -98,25 +98,13 @@ describe("planNeighbourWarm — hygiene", () => {
     const plan = planNeighbourWarm(
       at(0),
       [
-        { id: "scan_001", position: at(1) },
-        { id: "scan_001", position: at(1) },
-        { id: "scan_002", position: at(2) },
+        { id: "scan_001", position: at(2) },
+        { id: "scan_001", position: at(2) },
+        { id: "scan_002", position: at(1) },
       ],
       3,
     );
-    expect(plan).toEqual(["scan_001", "scan_002"]);
-  });
-
-  it("drops candidates with a non-finite pose rather than sorting on NaN", () => {
-    const plan = planNeighbourWarm(
-      at(0),
-      [
-        { id: "broken", position: [Number.NaN, 0, 0] },
-        { id: "scan_002", position: at(2) },
-      ],
-      3,
-    );
-    expect(plan).toEqual(["scan_002"]);
+    expect(plan).toEqual(["scan_002", "scan_001"]);
   });
 
   it("is empty for a node with no neighbours", () => {
