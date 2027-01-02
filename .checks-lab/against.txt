@@ -1,0 +1,3 @@
+src/components/shared/client-page/__tests__/ClientPage.test.tsx
+src/pages/__tests__/ClientEventPage.invitations.test.tsx
+src/components/events/__tests__/requests-title.test.ts

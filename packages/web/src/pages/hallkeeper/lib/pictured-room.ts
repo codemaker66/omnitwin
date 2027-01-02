@@ -16,7 +16,7 @@ import type { RoomUse } from "./loose-phases.js";
 
 export interface PicturedRoom {
   readonly room: CalendarRoom;
-  /** "Booked from 18:30", "In use now", "Clearing down", "Done for the day",
+  /** "Booked from 18:30", "In use now", "Clearing down", "Nothing more booked",
    *  "Free all day", or "Provisional · 1st option · from 18:30" for what is
    *  not confirmed; "In use from 18:00", or "Provisional · from 18:00", for one
    *  wanted by a phase of an event booked elsewhere; "Also booked from 18:30"
@@ -91,7 +91,7 @@ function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string, uses: rea
     if (wanted.provisional) return `Provisional · ${from === null ? "this day" : `from ${from}`}`;
     return from === null ? "In use this day" : `In use from ${from}`;
   }
-  return lane.slots.length > 0 || uses.length > 0 ? "Done for the day" : "Free all day";
+  return lane.slots.length > 0 || uses.length > 0 ? "Nothing more booked" : "Free all day";
 }
 
 /**

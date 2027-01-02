@@ -1,0 +1,235 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/enquiries-reply-from-here.spec.ts e2e/support/letters-house.ts src/__tests__/sheet-check-sw.test.ts src/components/events/__tests__/requests-title.test.ts src/components/shared/client-page/__tests__/ClientPage.test.tsx src/pages/__tests__/ClientEventPage.invitations.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-file-postgres.test.ts src/__tests__/enquiry-sentence.test.ts src/__tests__/event-invitation-standing.test.ts src/__tests__/event-invitations-postgres.test.ts src/__tests__/hallkeeper-day-cover.test.ts src/__tests__/hallkeeper-day-facts.test.ts src/__tests__/hallkeeper-day-postgres.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/reference-loadouts-postgres.test.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/day-cover.ts"
+        },
+        {
+          "name": "planted-faults-e",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs e"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-b",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs b"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-race.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-race.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-race.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-reply-from-here.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-f",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs f"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "17-panel-e-the-keyboard-is-taken-from-whoever-has-gone-on",
+          "17-panel-f-the-next-person-at-the-same-screen-finds-the-one-before-s",
+          "17-panel-q-gone-on-halfway-a-letter-that-did-not-go-is-told-as-good-news",
+          "17-panel-b-a-link-opens-the-form-though-somebody-is-in-already",
+          "17-panel-g-a-browser-without-a-clipboard-says-that-the-address-is-copied",
+          "17-panel-4-the-wrong-one-is-still-in-and-it-is-said-to-be-put-right",
+          "17-panel-9-an-address-is-judged-while-it-is-being-typed",
+          "17-panel-ad-not-now-takes-the-form-away-while-it-is-being-sent",
+          "17-another-e-where-nothing-could-be-checked-another-account-is-offered-as-the-reason",
+          "17-title-b-the-day-is-the-server-s-and-not-the-venue-s"
+        ]
+      }
+    },
+    "f": {
+      "steps": [],
+      "faults": {
+        "against": "against-f.txt",
+        "pkg": "web",
+        "names": [
+          "19-page-h-the-printed-page-s-day-never-says-its-year",
+          "19-check-e-without-a-signal-the-note-speaks-of-the-whole-copy"
+        ]
+      }
+    },
+    "b": {
+      "steps": [],
+      "faults": {
+        "against": "against-b.txt",
+        "pkg": "api",
+        "names": [
+          "17-send-i-the-letter-is-offered-again-where-none-can-go",
+          "17-send-j-called-off-or-come-in-the-first-minute-a-letter-that-nobody-began-is-on-its-way",
+          "17-office-l-a-name-that-only-the-enquiry-has-is-not-taken",
+          "17-office-m-the-client-of-a-proposal-that-was-deleted-is-offered",
+          "17-office-n-the-client-of-a-deal-that-was-deleted-is-offered",
+          "17-office-o-the-event-s-own-deal-is-not-looked-at",
+          "17-office-p-a-proposal-that-hangs-on-the-deal-alone-is-not-looked-at"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "api",
+        "names": [
+          "17-erase-c-the-subject-of-every-letter-about-their-event-is-emptied",
+          "17-erase-e-only-the-events-that-are-theirs-alone-are-looked-at-for-their-name"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "api",
+        "names": [
+          "18-once-h-any-words-are-taken-for-an-id",
+          "18-said-b-an-answer-wanted-by-a-real-date-is-not-asked-either",
+          "18-file-a-a-client-s-file-says-0-guests-in-its-line"
+        ]
+      }
+    },
+    "e": {
+      "steps": [],
+      "faults": {
+        "against": "against-e.txt",
+        "pkg": "api",
+        "names": [
+          "19-facts-m-a-far-time-beside-the-guests-gives-no-year",
+          "19-cover-g-a-busy-day-s-row-leaves-the-gap-as-a-dash",
+          "19-cover-m-a-caption-s-date-with-a-year-is-not-known-as-a-date",
+          "19-cover-n-a-year-stands-on-a-line-of-its-own",
+          "19-cover-o-a-row-s-time-in-another-year-gives-no-year",
+          "19-set-j-an-event-that-is-gone-or-ended-gives-its-number-to-the-day-s-cover"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "mend-p-the-numerals-borrow-nothing-before-the-captions",
+          "mend-q-the-numerals-borrow-after-the-captions",
+          "mend-r-under-ready-the-guests-day-is-taken-for-the-cover-s",
+          "mend-s-a-day-stands-before-a-dash",
+          "mend-t-under-ready-always-the-guests-day-also-where-it-has-its-own"
+        ]
+      }
+    }
+  }
+}

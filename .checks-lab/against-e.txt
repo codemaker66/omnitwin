@@ -1,0 +1,4 @@
+src/__tests__/hallkeeper-day-facts.test.ts
+src/__tests__/hallkeeper-day-cover.test.ts
+src/__tests__/hallkeeper-pdf-v2.test.ts
+src/__tests__/hallkeeper-day-postgres.test.ts

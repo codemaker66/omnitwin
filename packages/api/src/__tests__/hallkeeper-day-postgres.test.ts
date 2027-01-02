@@ -360,10 +360,10 @@ describe.skipIf(target === undefined)("the day's PDF on disposable PostgreSQL", 
     expect((await assembleDay(db, listing, BASE, PRINTED)).uses[0]?.sheets).toEqual({ printed: [], unavailable: [] });
   });
 
-  it("keeps a booking whose event was cancelled, lost or deleted on the board, with no sheet to print, and says which is not going ahead", async () => {
+  it("keeps a booking whose event was cancelled, lost or deleted on the board, with no sheet to print and no number of guests, and says which is not going ahead", async () => {
     const small = await smallVenue({ boundaryHour: 4 });
     for (const [title, values, hour] of [["Cancelled event", { status: "cancelled" }, "09"], ["Lost event", { status: "lost" }, "10"], ["Deleted event", { deletedAt: new Date() }, "12"]] as const) {
-      const eventId = await small.event(values);
+      const eventId = await small.event({ ...values, guestCount: 90, headcountSetFor: 96 });
       const layoutId = await insertLayout(db, { venueId: small.venueId, spaceId: small.roomId, name: title });
       await linkLayout(db, eventId, layoutId);
       await small.book({ title, eventId, from: `2026-11-14T${hour}:00:00Z`, to: `2026-11-14T${hour}:59:00Z` });
@@ -371,6 +371,7 @@ describe.skipIf(target === undefined)("the day's PDF on disposable PostgreSQL", 
     const listing = await listDayUses(db, small.venue, CROWDED_DATE);
     expect(listing.uses.map((use) => [use.booking.title, use.booking.eventId, use.layouts, use.booking.eventNotGoingAhead]))
       .toEqual([["Cancelled event", null, null, true], ["Lost event", null, null, true], ["Deleted event", null, null, false]]);
+    expect(listing.uses.map((use) => use.numbers)).toEqual([null, null, null]);
     expect(listing.sheetCount).toBe(0);
     const day = await assembleDay(db, listing, BASE, PRINTED);
     expect(cardsOf(day)).toEqual([]);

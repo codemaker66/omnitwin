@@ -72,6 +72,11 @@ describe("the sheet check's offline answer", () => {
     expect(html).toContain("Your copy is a draft, printed 17 Oct 06:02.");
   });
 
+  it("says that it is only of the layout and the hours, as the page does", async () => {
+    const html = await offlineText(`/sheet-check?s=${SNAPSHOT}&v=7&h=0123456789abcdef`);
+    expect(html).toContain("This check is only of the layout and the hours on a printed copy. It shows nothing from the sheet itself.");
+  });
+
   it("never echoes markup from a link", async () => {
     const html = await offlineText(`/sheet-check?s=${SNAPSHOT}&v=7&h=0123456789abcdef&p=%3Cscript%3Ealert(1)%3C/script%3E`);
     expect(html).toContain("Your copy is v7.");

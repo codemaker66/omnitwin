@@ -4,6 +4,7 @@ import {
   CreateQuoteSchema,
   findClaimInQuoteOrIncluded,
   findUnsupportedProposalClaim,
+  guestsPricedFor,
   isProposalEditable,
   isValidProposalTransition,
   isValidQuoteTransition,
@@ -11,6 +12,7 @@ import {
   MAX_PROPOSAL_LAYOUT_ITEMS,
   MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   MinorUnitAmountSchema,
+  ProposalFactsSchema,
   ProposalLayoutSnapshotSchema,
   PROPOSAL_STATUSES,
   PROPOSAL_STATUSES_REQUIRING_SENT_AT,
@@ -340,6 +342,38 @@ describe("ProposalVersionPayloadSchema — claim guard", () => {
         totalMinor: 101,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("the number a client guarantees, among a version's facts", () => {
+  const FACTS = { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
+
+  it("is left out while nobody has said, so a version saved before it was kept reads, and hashes, as it did", () => {
+    const older = { ...validPayload(), facts: FACTS };
+    const read = ProposalVersionPayloadSchema.parse(older);
+    expect(read.facts).toEqual(FACTS);
+    expect(Object.keys(read.facts ?? {})).not.toContain("guestsGuaranteed");
+    expect(proposalVersionPayloadDigest(read)).toBe(proposalVersionPayloadDigest(older));
+  });
+
+  it("is kept beside the number expected, and is part of what the version's hash covers", () => {
+    const given = ProposalVersionPayloadSchema.parse({ ...validPayload(), facts: { ...FACTS, guestsGuaranteed: 140 } });
+    expect(given.facts).toEqual({ ...FACTS, guestsGuaranteed: 140 });
+    expect(proposalVersionPayloadDigest(given)).not.toBe(proposalVersionPayloadDigest({ ...validPayload(), facts: FACTS }));
+  });
+
+  it("is a whole number of people from one: none said is no number, never nought", () => {
+    for (const wrong of [0, -1, 12.5, null, "140"]) {
+      expect(ProposalFactsSchema.safeParse({ ...FACTS, guestsGuaranteed: wrong }).success, String(wrong)).toBe(false);
+    }
+  });
+
+  it("is what a price goes by once given, above or below the number expected, which it goes by until then", () => {
+    expect(guestsPricedFor({ guestCount: 160 })).toBe(160);
+    expect(guestsPricedFor({ guestCount: 160, guestsGuaranteed: 140 })).toBe(140);
+    expect(guestsPricedFor({ guestCount: 160, guestsGuaranteed: 190 })).toBe(190);
+    expect(guestsPricedFor({ guestCount: null, guestsGuaranteed: 140 })).toBe(140);
+    expect(guestsPricedFor({ guestCount: null })).toBeNull();
   });
 });
 

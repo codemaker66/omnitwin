@@ -283,13 +283,17 @@ export async function updateEventCore(
     }
     // Its hours follow the same bookings (syncEventStatus): other ones would
     // stand only until the next change in the Diary put these back, unsaid.
-    // With no live booking the event's hours are its own.
+    // An end is judged where it is given, so hours that already differ can be
+    // put right one end at a time. With no live booking the event's hours are
+    // its own.
     if (row.startsAt?.getTime() !== next.startsAt?.getTime() || row.endsAt?.getTime() !== next.endsAt?.getTime()) {
       const held = await tx.select({
         kind: bookings.kind, status: bookings.status, deletedAt: bookings.deletedAt, startsAt: bookings.startsAt, endsAt: bookings.endsAt,
       }).from(bookings).where(eq(bookings.eventId, row.id));
       const span = eventSpanFromBookings(held);
-      if (span !== null && (next.startsAt?.getTime() !== span.startsAt.getTime() || next.endsAt?.getTime() !== span.endsAt.getTime())) {
+      const startIsAnother = patch.startsAt !== undefined && next.startsAt?.getTime() !== span?.startsAt.getTime();
+      const endIsAnother = patch.endsAt !== undefined && next.endsAt?.getTime() !== span?.endsAt.getTime();
+      if (span !== null && (startIsAnother || endIsAnother)) {
         return {
           ok: false,
           status: 409,

@@ -21,6 +21,7 @@ import {
   lastChangeLine,
   leadWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   rateStretches,
   readDraft,
@@ -667,6 +668,19 @@ describe("suggestions", () => {
     expect(seenOf(everyday, { minGuests: null })).toEqual({ type: "per_hour", minGuests: 20 });
     expect(seenOf(rule({ validTo: "2027-05-31" }), { validFrom: "2027-05-01" })).toEqual({ validFrom: null, validTo: "2027-05-31" });
     expect(seenOf(everyday, { adviceKey: "a" })).toEqual({});
+  });
+
+  it("tell this person's own earlier save from a colleague's, field by field", () => {
+    const everyday = rule({ type: "per_hour", amount: "250.00", minHours: null, appliesFrom: "09:00:00", appliesUntil: "17:00:00" });
+    // The price, a time and a least number taken out, each as it was sent and as PostgreSQL gives it back.
+    expect(putThereByOwn(everyday, ["amount", "appliesFrom", "minHours"], [{ amount: 250, appliesFrom: "09:00", minHours: null }])).toBe(true);
+    // Sent in two presses, neither answered.
+    expect(putThereByOwn(everyday, ["amount", "appliesUntil"], [{ amount: 250 }, { appliesUntil: "17:00" }])).toBe(true);
+    // One field of the two is somebody else's; a field never sent is never this person's; and nothing sent is nothing.
+    expect(putThereByOwn(everyday, ["amount", "appliesFrom"], [{ amount: 250, appliesFrom: "09:30" }])).toBe(false);
+    expect(putThereByOwn(everyday, ["amount", "minHours"], [{ amount: 250 }])).toBe(false);
+    expect(putThereByOwn(everyday, ["amount"], [])).toBe(false);
+    expect(putThereByOwn(everyday, [], [{ amount: 250 }])).toBe(false);
   });
 
   it("say what the record holds, and that competitors' prices are not used", () => {

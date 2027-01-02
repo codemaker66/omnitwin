@@ -90,7 +90,7 @@ the hallkeeper who takes it sees the client's words only inside that request.
 
 | Decision | Who, by default | Note |
 |---|---|---|
-| Propose a window (a hold on the Diary ladder linked to a plan) | client with a live event link, planner, staff, admin | `canProposeWindow`, hold rank only (S6) |
+| Propose a window (a hold on the Diary ladder linked to a plan) | client or planner whom the venue let in to the event, staff, admin | `canProposeWindow`, hold rank only (S6) |
 | Approve a time (ink, move or resize ink) | staff, admin | `DIARY_WRITE_ROLES`; a manager or sales may own a hold (`HOLD_OWNER_ROLES`), not write the Diary |
 | A quantity beyond the released layout | admin; manager if Blake says so | the decision object (goal 09), never `canManageVenue` |
 | A price change | admin; manager if Blake says so | enforced on pricing-rule writes by `PRICING_WRITE_ROLES` (admin and manager until Blake decides; one line in `utils/query.ts`); each write is recorded in `general_audit_log` |

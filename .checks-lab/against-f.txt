@@ -1,0 +1,2 @@
+src/pages/__tests__/HallkeeperPage.test.tsx
+src/__tests__/sheet-check-sw.test.ts

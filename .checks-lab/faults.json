@@ -1,0 +1,177 @@
+{
+ "17-panel-e-the-keyboard-is-taken-from-whoever-has-gone-on": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "  if (now === null || now === document.body || from?.contains(now) === true) focusInSight(target);",
+  "to": "  if (now !== target) focusInSight(target);"
+ },
+ "17-panel-f-the-next-person-at-the-same-screen-finds-the-one-before-s": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "<PageOf key={`${props.eventId} ${person}`} person={person} {...props} />",
+  "to": "<PageOf key={props.eventId} person={person} {...props} />"
+ },
+ "17-panel-q-gone-on-halfway-a-letter-that-did-not-go-is-told-as-good-news": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "state === \"not_sent\" || state === \"unknown\" ? \"error\" : \"success\");\n      } else away(says, \"success\");",
+  "to": "\"success\");\n      } else away(says, \"success\");"
+ },
+ "17-panel-b-a-link-opens-the-form-though-somebody-is-in-already": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "    if (only !== undefined && inside.length === 0 && goingAhead && draft === null) openFor(only);",
+  "to": "    if (only !== undefined && goingAhead && draft === null) openFor(only);"
+ },
+ "17-panel-g-a-browser-without-a-clipboard-says-that-the-address-is-copied": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "    if (clipboard === undefined) { setCopied(\"no\"); return; }",
+  "to": "    if (clipboard === undefined) { setCopied(\"yes\"); return; }"
+ },
+ "17-panel-4-the-wrong-one-is-still-in-and-it-is-said-to-be-put-right": {
+  "file": "packages/web/src/components/shared/client-page/let-in-draft.ts",
+  "from": "inside.some((one) => one.id === insteadOf.id) ? null : who;",
+  "to": "inside.length === 0 ? null : who;"
+ },
+ "17-panel-9-an-address-is-judged-while-it-is-being-typed": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "  const fault = judged && email === null ?",
+  "to": "  const fault = email === null ?"
+ },
+ "17-panel-ad-not-now-takes-the-form-away-while-it-is-being-sent": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "onClick={() => { if (!sending) onPutAway(); }}>Not now",
+  "to": "onClick={onPutAway}>Not now"
+ },
+ "17-another-e-where-nothing-could-be-checked-another-account-is-offered-as-the-reason": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "{taking !== \"not known\" && eventId !== null && <AnotherAccount",
+  "to": "{eventId !== null && <AnotherAccount"
+ },
+ "17-title-b-the-day-is-the-server-s-and-not-the-venue-s": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "msToWallInput(Date.parse(startsAt), timeZone).slice(0, 10) <= today",
+  "to": "startsAt.slice(0, 10) <= today"
+ },
+ "17-send-i-the-letter-is-offered-again-where-none-can-go": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "canSendAgain: standing.canSendAgain && wanted && !refused };",
+  "to": "canSendAgain: standing.canSendAgain && wanted };"
+ },
+ "17-send-j-called-off-or-come-in-the-first-minute-a-letter-that-nobody-began-is-on-its-way": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "emailStanding(record, justAsked && wanted);",
+  "to": "emailStanding(record, justAsked);"
+ },
+ "17-office-l-a-name-that-only-the-enquiry-has-is-not-taken": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "      else if (before.name === null && name !== null) clients.set(email.data, { ...before, name });",
+  "to": ""
+ },
+ "17-office-m-the-client-of-a-proposal-that-was-deleted-is-offered": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "      eq(proposals.venueId, venueId), isNull(proposals.deletedAt),",
+  "to": "      eq(proposals.venueId, venueId),"
+ },
+ "17-office-n-the-client-of-a-deal-that-was-deleted-is-offered": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "    .where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), ofEvent))",
+  "to": "    .where(and(eq(opportunities.venueId, venueId), ofEvent))"
+ },
+ "17-office-o-the-event-s-own-deal-is-not-looked-at": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "event.opportunityId === null ? eq(opportunities.eventId, eventId) : or(eq(opportunities.eventId, eventId), eq(opportunities.id, event.opportunityId));",
+  "to": "eq(opportunities.eventId, eventId);"
+ },
+ "17-office-p-a-proposal-that-hangs-on-the-deal-alone-is-not-looked-at": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "dealIds.length === 0 ? undefined : and(isNull(proposals.eventId), inArray(proposals.opportunityId, dealIds))",
+  "to": "undefined"
+ },
+ "17-erase-c-the-subject-of-every-letter-about-their-event-is-emptied": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  const naming = subjects.filter((row) => namesThem(row.subject, names)).map((row) => row.id);",
+  "to": "  const naming = subjects.map((row) => row.id);"
+ },
+ "17-erase-e-only-the-events-that-are-theirs-alone-are-looked-at-for-their-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "among(eventParticipants.eventId, [...records.eventIds, ...records.nearby.eventIds])",
+  "to": "among(eventParticipants.eventId, [...records.eventIds])"
+ },
+ "18-once-h-any-words-are-taken-for-an-id": {
+  "file": "packages/api/src/routes/reference-loadouts.ts",
+  "from": "  id: z.uuid().optional(),\n  name: z.string().trim().min(1).max(500),",
+  "to": "  id: z.string().optional(),\n  name: z.string().trim().min(1).max(500),"
+ },
+ "18-said-b-an-answer-wanted-by-a-real-date-is-not-asked-either": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || (counted && WANTED_BY.test(before)) ? \"next\"",
+  "to": " || WANTED_BY.test(before) ? \"next\""
+ },
+ "18-file-a-a-client-s-file-says-0-guests-in-its-line": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "          row.estimatedGuests === null || row.estimatedGuests === 0 ? null : `${String(row.estimatedGuests)} guests`, row.state),",
+  "to": "          row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),"
+ },
+ "19-facts-m-a-far-time-beside-the-guests-gives-no-year": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "`${paperDay(iso, timeZone, guestsIn).replace(",
+  "to": "`${paperDay(iso, timeZone, iso).replace("
+ },
+ "19-cover-g-a-busy-day-s-row-leaves-the-gap-as-a-dash": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "  if (guestsSaid.source === \"nobody\") return { text: \"not set\", style: COVER.rowGuestsUnset };",
+  "to": "  if (guestsSaid.source === \"nobody\") return { text: \"—\", style: COVER.rowGuestsUnset };"
+ },
+ "19-cover-m-a-caption-s-date-with-a-year-is-not-known-as-a-date": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "const DATE_HEAD = /^[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2,4}(?: \\d{4})?$/u;",
+  "to": "const DATE_HEAD = /^[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2,4}$/u;"
+ },
+ "19-cover-n-a-year-stands-on-a-line-of-its-own": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "\\b[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2,3}(?: \\d{4})?\\b/gu] as const;",
+  "to": "\\b[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2,3}\\b/gu] as const;"
+ },
+ "19-cover-o-a-row-s-time-in-another-year-gives-no-year": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "`${dayLead(paperDay(iso, day.venue.timeZone, day.window.startMs), days)}",
+  "to": "`${dayLead(paperDay(iso, day.venue.timeZone, iso), days)}"
+ },
+ "19-set-j-an-event-that-is-gone-or-ended-gives-its-number-to-the-day-s-cover": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": "const numbers = booking.eventId === null || row.guestCount === null ? null :",
+  "to": "const numbers = row.guestCount === null ? null :"
+ },
+ "19-page-h-the-printed-page-s-day-never-says-its-year": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "formatSheetTimes(data, data.venue.timezone, printedAt, eventNotGoingAhead)",
+  "to": "formatSheetTimes(data, data.venue.timezone, data.timing?.eventStart ?? printedAt, eventNotGoingAhead)"
+ },
+ "19-check-e-without-a-signal-the-note-speaks-of-the-whole-copy": {
+  "file": "packages/web/public/sheet-check-sw.js",
+  "from": "This check is only of the layout and the hours on a printed copy.",
+  "to": "This check says only whether a printed copy is current."
+ },
+ "mend-p-the-numerals-borrow-nothing-before-the-captions": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "  for (const [index, fact] of all.entries()) borrow(index, numeral(fact));\n",
+  "to": ""
+ },
+ "mend-q-the-numerals-borrow-after-the-captions": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "  for (const [index, fact] of all.entries()) borrow(index, numeral(fact));\n  for (const index of short) borrow(index, wants[index] ?? 0);\n",
+  "to": "  for (const index of short) borrow(index, wants[index] ?? 0);\n  for (const [index, fact] of all.entries()) borrow(index, numeral(fact));\n"
+ },
+ "mend-r-under-ready-the-guests-day-is-taken-for-the-cover-s": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "rowTime(card.readyBy, days, card.guestsIn)",
+  "to": "rowTime(card.readyBy, days)"
+ },
+ "mend-s-a-day-stands-before-a-dash": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "  if (fact.value === NO_TIME) return fact.value;\n",
+  "to": ""
+ },
+ "mend-t-under-ready-always-the-guests-day-also-where-it-has-its-own": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "const head = [fact, beside].map(",
+  "to": "const head = [beside, fact].map("
+ }
+}
