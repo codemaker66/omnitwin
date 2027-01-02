@@ -77,17 +77,37 @@ describe("what a person left on this device goes when they sign in here", () => 
     expect(api.issue.mock.calls).toEqual([[EVENT, ISSUE]]);
   });
 
-  it("sends her checks too, wherever in the staff pages she lands", async () => {
+  /** The sheets' shared checks, with none on them yet: what is written to them. */
+  function sheets(): readonly unknown[] {
     const writes: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => {
       if (init?.method === "PATCH") writes.push(JSON.parse(typeof init.body === "string" ? init.body : "{}"));
       return Promise.resolve(new Response(JSON.stringify({ data: { checked: {} } }), { status: 200 }));
     }));
+    return writes;
+  }
+
+  it("sends her checks too, wherever in the staff pages she lands", async () => {
+    const writes = sheets();
     await enqueueProgress(id("16"), "table", true, null, workOf(ELAINE));
+    const [kept] = await listPendingProgress();
     signIn(ELAINE);
     open("/dashboard");
     await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
-    expect(writes).toEqual([{ rowKey: "table", checked: true }]);
+    expect(writes).toEqual([{ rowKey: "table", checked: true, pressedAt: kept?.queuedAt }]);
+  });
+
+  it("leaves her checks to the Day Board, which sends them itself", async () => {
+    const writes = sheets();
+    await enqueueProgress(id("16"), "table", true, null, workOf(ELAINE));
+    await enqueueEventDayTaskStatus(TASK, STATUS, workOf(ELAINE));
+    signIn(ELAINE);
+    open("/hallkeeper/today");
+    // What the shell does send has gone: it has been through what waits.
+    await waitFor(async () => { expect(await kinds()).toEqual([]); });
+    await settle();
+    expect(writes).toEqual([]);
+    expect(await listPendingProgress()).toHaveLength(1);
   });
 
   it.each([

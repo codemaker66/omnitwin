@@ -1,5 +1,6 @@
 import {
   AI_USAGE_READ_ROLES as AI_USAGE_READERS,
+  CONTRACT_TERMS_EDIT_ROLES,
   FORWARD_BOOK_RECORD_ROLES,
   PRICING_WRITE_ROLES as PRICE_SETTER_ROLES,
   VENUE_ADMINISTRATION_ROLES,
@@ -253,6 +254,18 @@ export function canReadAIUsage(
   venueId: string,
 ): boolean {
   return holdsVenueRole(user, venueId, AI_USAGE_READ_ROLES);
+}
+
+const CONTRACT_TERMS_EDIT_ROLE_SET: ReadonlySet<string> = new Set<string>(CONTRACT_TERMS_EDIT_ROLES);
+
+/** Changing the terms every new agreement is prepared from (T-1115): the
+ *  venue's administrators and managers. Reading them is the wider commercial
+ *  team's (canManageCommercial). */
+export function canSetContractTerms(
+  user: Pick<JwtUser, "role" | "venueId" | "platformRole">,
+  venueId: string,
+): boolean {
+  return holdsVenueRole(user, venueId, CONTRACT_TERMS_EDIT_ROLE_SET);
 }
 
 /** Erasing a person from the People Book (people-privacy-5): the venue's

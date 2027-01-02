@@ -130,8 +130,16 @@ export const LogCallRequestSchema = z
     spoke: z.boolean().default(true),
     /** The known person they chose, if they chose one. */
     contactId: z.uuid().nullable().default(null),
+    /** They said it is none of the people the venue knows by that number or
+     *  address (an office's switchboard, a couple's one phone): the call gets
+     *  a record of its own. */
+    newPerson: z.boolean().default(false),
   })
   .strict()
+  .refine((call) => !(call.newPerson && call.contactId !== null), {
+    message: "Somebody the venue knows, or somebody new: not both",
+    path: ["newPerson"],
+  })
   .refine((call) => call.phone !== null || call.email !== null, {
     message: "A phone number or an email is needed, so that somebody can answer them",
     path: ["phone"],

@@ -4,13 +4,14 @@ import * as spacesApi from "../../api/spaces.js";
 import type { Venue, VenueDetail, VenueFormValues } from "../../api/spaces.js";
 import { ApiError } from "../../api/client.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { administersVenue, diaryVenueOf, hasRole } from "../../lib/role-capabilities.js";
+import { COMMERCIAL_ROLES, administersVenue, diaryVenueOf, hasRole, setsContractTerms } from "../../lib/role-capabilities.js";
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { AIUsageSettings } from "./ai-usage/AIUsageSettings.js";
 import { ChangeoverSettings } from "./changeovers/ChangeoverSettings.js";
+import { ContractTermsSettings } from "./contract-terms/ContractTermsSettings.js";
 import { ForwardBookSettings } from "./forward-book/ForwardBookSettings.js";
 import { amendWords, keepWords, recallWords, useDeskWords } from "./desk-words.js";
 import { SavedOrYours } from "./SavedOrYours.js";
@@ -63,6 +64,10 @@ export function VenueSettings(): ReactElement {
   // The venue's record and its changeover times: changed only by the venue's
   // administrators (the API's canAdministerVenue), read by everyone else here.
   const editsVenue = administersVenue(user, venueId);
+  // The terms every new agreement is prepared from (T-1115): read by the
+  // commercial team (the API's canManageCommercial), changed by the venue's
+  // own administrator or manager.
+  const readsTerms = user !== null && (user.platformRole === "admin" || hasRole(COMMERCIAL_ROLES, user.role));
   const addToast = useToastStore((state) => state.addToast);
 
   // The venue as it is stored, what the boxes hold, and what waits to be
@@ -460,6 +465,7 @@ export function VenueSettings(): ReactElement {
         </div>
       </div>
 
+      {readsTerms && <ContractTermsSettings key={venueId} venueId={venueId} canEdit={setsContractTerms(user, venueId)} />}
       {/* The API gives the times to those who read the Diary, and to no one else. */}
       {readsDiary && <ChangeoverSettings venueId={venueId} canEdit={editsVenue} />}
       {readsDiary && <ForwardBookSettings venueId={venueId} canRecord={recordsForwardBook} />}

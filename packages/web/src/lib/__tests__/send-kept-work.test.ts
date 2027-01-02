@@ -64,15 +64,17 @@ describe("one more try at what a person left on this device", () => {
     await enqueueEventDayTaskStatus(OTHER_TASK, { ...STATUS, idempotencyKey: "graham-1" }, workOf(GRAHAM));
     await keepIssueWhileSending(EVENT, ISSUE, workOf(ELAINE));
     await step(id("31"), "acknowledged");
-    await enqueueProgress(SHEET, "table", true, null, workOf(ELAINE));
+    await enqueueProgress(SHEET, "table", true, null, workOf(ELAINE), { quantity: 12 });
     await enqueueProgress(SHEET, "lectern", true, null, workOf(GRAHAM));
 
+    const queued = (await listPendingProgress()).filter((op) => op.authorUserId === ELAINE.id);
     await sendKeptWork(ELAINE.id);
     expect(api.observe.mock.calls).toEqual([[ELAINE.venueId, FACT]]);
     expect(api.status.mock.calls).toEqual([[TASK, STATUS]]);
     expect(api.issue.mock.calls).toEqual([[EVENT, ISSUE]]);
     expect(api.move.mock.calls).toEqual([[REQUEST, { to: "acknowledged", expectedState: "sent", expectedOwnerUserId: null }, id("31")]]);
-    expect(writes).toEqual([{ rowKey: "table", checked: true }]);
+    const [kept] = queued;
+    expect(writes).toEqual([{ rowKey: "table", checked: true, quantity: 12, pressedAt: kept?.queuedAt }]);
     expect((await listPendingEventDayOps()).map((op) => op.authorUserId)).toEqual([GRAHAM.id]);
     expect((await listPendingProgress()).map((op) => op.authorUserId)).toEqual([GRAHAM.id]);
   });
