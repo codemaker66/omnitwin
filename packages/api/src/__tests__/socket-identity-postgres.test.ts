@@ -7,6 +7,7 @@ import { Webhook } from "svix";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { LiveServerFrameSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { getUserByClerkId } from "../middleware/auth.js";
@@ -208,6 +209,25 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     expect(await client.next("pong")).toMatchObject({ type: "pong" });
     expect(await layoutState(f.configId, f.objectId)).toEqual({ revision: 1, objectKept: true });
     expect(await db.select().from(schema.placedObjects).where(eq(schema.placedObjects.id, f.objectId))).toEqual([before]);
+  });
+
+  it("names who is in a layout by their own names, and somebody of the platform's own as its support", async () => {
+    const f = await venueWithLayout();
+    const staff = await person(f.venueId, "staff");
+    const ours = await person(f.otherVenueId, "admin");
+    const both = await person(f.venueId, "manager");
+    await db.update(schema.users).set({ platformRole: "admin" }).where(eq(schema.users.id, ours.id));
+    await db.update(schema.users).set({ platformRole: "admin", name: "Works here too" }).where(eq(schema.users.id, both.id));
+    const asPlatform = (token: string): string => JSON.stringify({ ...(JSON.parse(token) as Record<string, unknown>), platformRole: "admin" });
+    await layoutSocket(f.configId, staff.token);
+    await layoutSocket(f.configId, asPlatform(ours.token));
+    const last = await layoutSocket(f.configId, asPlatform(both.token));
+    const hello = LiveServerFrameSchema.parse(await last.next("live.hello"));
+    if (hello.type !== "live.hello") throw new Error("No hello");
+    const { participants } = hello;
+    expect(Object.fromEntries(participants.map(({ userId, name }) => [userId, name]))).toEqual({
+      [staff.id]: "Socket person", [ours.id]: "Venviewer support", [both.id]: "Works here too",
+    });
   });
 
   // -------------------------------------------------------------------------

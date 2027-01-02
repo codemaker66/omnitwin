@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { getTableName, is, SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
-import { planDocuments, planDocumentSaves, planSaveSwitches, planSends } from "../db/plan-schema.js";
+import { planDocuments, planDocumentSaves, planGuestCards, planGuests, planSaveSwitches, planSends } from "../db/plan-schema.js";
 import { configurations } from "../db/schema.js";
 import { declarePlanRowsWriter, isPlanRowsGuardRefusal, PLAN_ROWS_WRITER_SETTING, type PlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { checkListValues, migrationText, sqlWithoutComments, tagEndingWith } from "./migration-text.js";
@@ -34,11 +34,16 @@ import { checkListValues, migrationText, sqlWithoutComments, tagEndingWith } fro
 // writes, so the order in which it asks for them is held here, and the reason
 // for that order, two at a time beside work in progress, is in
 // plan-sends-migration-postgres.test.ts.
+//
+// The migration of guests makes the two tables that hold their names, which
+// take nothing but their plan with them, and gives the switches one word more,
+// closed. It takes its locks as the migration of sending does.
 // ---------------------------------------------------------------------------
 
 const MIGRATION = "_plan_documents";
 const SECOND_MIGRATION = "_plan_format_two";
 const SENDS_MIGRATION = "_plan_sends";
+const GUESTS_MIGRATION = "_plan_guests";
 const BREAKPOINT = "--> statement-breakpoint";
 const SOURCE_CHECK = "configuration_layout_revisions_source_check";
 const FORMAT_CHECK = "configurations_plan_format_check";
@@ -584,9 +589,10 @@ describe("migration plan_format_two", () => {
 
   it("its table and the check are the schema's", async () => {
     const all = await statements(SECOND_MIGRATION);
-    // The switches have their last word from the migration of sending.
-    const later = addedTo(await statements(SENDS_MIGRATION), "plan_save_switches");
-    expect(withAdded(migratedTable(all, "plan_save_switches"), later)).toEqual(declaredTable(planSaveSwitches));
+    // The switches have one word more from the migration of sending, and their last from that of guests.
+    const sending = addedTo(await statements(SENDS_MIGRATION), "plan_save_switches");
+    const guests = addedTo(await statements(GUESTS_MIGRATION), "plan_save_switches");
+    expect(withAdded(withAdded(migratedTable(all, "plan_save_switches"), sending), guests)).toEqual(declaredTable(planSaveSwitches));
     const declared = getTableConfig(configurations).checks.find((check) => check.name === FORMAT_CHECK);
     expect(declared === undefined ? "" : declaredCheck(configurations, declared.value)).toBe('"plan_format" IN (1, 2)');
   });
@@ -677,5 +683,48 @@ describe("migration plan_sends", () => {
 
   it("comes after the release that made the switches", async () => {
     expect((await neighbours(SENDS_MIGRATION)).before).toContain(await tagEndingWith(SECOND_MIGRATION));
+  });
+});
+
+describe("migration plan_guests", () => {
+  const LOCKS = [
+    'LOCK TABLE "plan_save_switches" IN ACCESS EXCLUSIVE MODE',
+    'LOCK TABLE "users", "configurations" IN SHARE ROW EXCLUSIVE MODE',
+  ];
+
+  it("makes the two tables and gives the switches one more word, closed, and does nothing else", async () => {
+    const all = await statements(GUESTS_MIGRATION);
+    // Every statement, in order: there is no other, and none that makes an index, which would hold a name once more.
+    expect(all.map((statement) => oneLine(statement).slice(0, 60).replace(/ [("].*$/u, ""))).toEqual([
+      "SET LOCAL lock_timeout = '5s'", "LOCK TABLE", "LOCK TABLE", "CREATE TABLE", "CREATE TABLE", "ALTER TABLE", "SET LOCAL lock_timeout TO DEFAULT",
+    ]);
+    expect(alterClauses(all[5] ?? "", "plan_save_switches")).toEqual([
+      `ADD COLUMN "guests_route" text NOT NULL DEFAULT 'closed'`,
+      `ADD CONSTRAINT "plan_save_switches_guests_route_check" CHECK ("guests_route" IN ('closed', 'open'))`,
+    ]);
+    expect(all.join("\n")).not.toMatch(/\b(?:DELETE\s+FROM|INSERT\s+INTO|TRUNCATE|DROP|RENAME|ALTER\s+COLUMN|OR\s+REPLACE|EXISTS|TRIGGER|FUNCTION)\b|\bUPDATE\b/iu);
+  });
+
+  it("takes its locks at once and first, in the order of the migration of sending, and its wait for each is bounded", async () => {
+    const all = await statements(GUESTS_MIGRATION);
+    expectItsLockWaitIsBounded(all, all.join("\n"), LOCKS);
+    expect(all.slice(1, 1 + LOCKS.length)).toEqual(LOCKS);
+    const pointedAt = ["plan_guests", "plan_guest_cards"].flatMap((table) => migratedTable(all, table).columns.flatMap(({ references }) => (references === null ? [] : [references.split(".")[0] ?? ""])));
+    // The cards point at the record that the same migration has just made, which nobody else can hold.
+    for (const table of pointedAt.filter((name) => name !== "plan_guests")) expect(LOCKS.flatMap(quoted)).toContain(table);
+  });
+
+  it("its tables and their keys are the schema's: the record goes with its plan, and the cards with their record", async () => {
+    const all = await statements(GUESTS_MIGRATION);
+    expect(migratedTable(all, "plan_guests")).toEqual(declaredTable(planGuests));
+    expect(migratedTable(all, "plan_guest_cards")).toEqual(declaredTable(planGuestCards));
+    expect([planGuests, planGuestCards].map((table) => declaredTable(table).columns.filter((column) => column.references !== null).map((column) => [column.name, column.references]))).toEqual([
+      [["configuration_id", "configurations.id on delete cascade"], ["notice_by", "users.id on delete no action"]],
+      [["configuration_id", "plan_guests.configuration_id on delete cascade"]],
+    ]);
+  });
+
+  it("comes after the migration of sending", async () => {
+    expect((await neighbours(GUESTS_MIGRATION)).before).toContain(await tagEndingWith(SENDS_MIGRATION));
   });
 });

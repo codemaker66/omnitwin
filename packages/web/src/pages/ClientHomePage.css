@@ -216,6 +216,7 @@
 .client-home__row-copy { display: grid; gap: 4px; min-width: 0; }
 .client-home__row-copy strong { font: 400 21px/1.25 var(--house-serif); overflow-wrap: anywhere; }
 .client-home__row-copy span { font-size: 15px; }
+.client-home__stands[data-stands="changes-asked"] { color: var(--house-copper-text); font-weight: 600; }
 .client-home__row-go { font-size: 14px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--house-copper-text); text-underline-offset: 4px; }
 .client-home__saved { font-size: 14px; white-space: nowrap; }
 

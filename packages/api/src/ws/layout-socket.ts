@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { PlatformRoleSchema, canJoinLayoutLive, isLiveClientFrameType, type PlatformRole } from "@omnitwin/types";
+import { LAYOUT_LIVE_SUPPORT_NAME, PlatformRoleSchema, canJoinLayoutLive, isLiveClientFrameType, type PlatformRole } from "@omnitwin/types";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { configurations, users } from "../db/schema.js";
@@ -119,11 +119,10 @@ export async function resolveLayoutLiveUser(
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
     .limit(1);
   if (config === undefined) return null;
-  const admitted = canJoinLayoutLive(
-    { userId: user.userId, role: user.userRole, venueId: user.userVenueId, platformRole: user.platformRole },
-    { ownerUserId: config.userId, venueId: config.venueId },
-  );
-  if (!admitted) return null;
+  const actor = { userId: user.userId, role: user.userRole, venueId: user.userVenueId, platformRole: user.platformRole };
+  const layout = { ownerUserId: config.userId, venueId: config.venueId };
+  if (!canJoinLayoutLive(actor, layout)) return null;
+  if (!canJoinLayoutLive({ ...actor, platformRole: "none" }, layout)) return { userId: user.userId, name: LAYOUT_LIVE_SUPPORT_NAME, role: user.userRole };
   const [profile] = await db.select({ name: users.name }).from(users).where(eq(users.id, user.userId)).limit(1);
   const name = profile?.name.trim() ?? "";
   return { userId: user.userId, name: name.length > 0 ? name.slice(0, 120) : "Colleague", role: user.userRole };

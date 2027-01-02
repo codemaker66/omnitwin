@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import {
@@ -35,8 +35,10 @@ import { lockFirstResponse, stampFirstResponse } from "../services/enquiry-funne
 import { ensureEnquiryEvent, type EnquiryEventRefusal } from "../services/enquiry-event.js";
 import { followEnquiryName } from "../services/people-erasure.js";
 import type { PeopleTx } from "../services/people-records.js";
+import { planThatCameWith, plansSentWith, type EnquirysPlan } from "../services/plan-sent.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -123,8 +125,11 @@ function canWorkEnquiry(user: JwtUser, enquiry: { readonly userId: string | null
 type EnquiryRow = typeof enquiries.$inferSelect;
 /** The venue's own fields: the funnel's measurements (0100), the event it filed the enquiry under (the spine's links migration, `*_event_spine_links`), and which colleague wrote a call down (0120). */
 const VENUE_ONLY_FIELDS = [...ENQUIRY_FUNNEL_FIELDS, "eventId", "loggedByUserId"] as const satisfies readonly (keyof EnquiryRow)[];
-type TeamEnquiry = Omit<EnquiryRow, "idempotencyKey">;
-type CustomerEnquiry = Omit<TeamEnquiry, (typeof VENUE_ONLY_FIELDS)[number]>;
+type TeamEnquiry = Omit<EnquiryRow, "idempotencyKey"> & {
+  /** The version of their layout that came with it. Only the two reads say it, and only of an enquiry that brought one. */
+  readonly planSent?: EnquirysPlan;
+};
+type CustomerEnquiry = Omit<TeamEnquiry, (typeof VENUE_ONLY_FIELDS)[number] | "planSent">;
 
 const WITHHELD_FIELDS: ReadonlySet<string> = new Set(VENUE_ONLY_FIELDS);
 
@@ -141,9 +146,9 @@ function readsAsTheVenue(user: JwtUser, venueId: string): boolean {
  * its team and Venviewer's admins read them, and the enquiry's customer reads
  * it without them. The press that logged a call is nobody's to read.
  */
-function asSeenBy(user: JwtUser, row: EnquiryRow): TeamEnquiry | CustomerEnquiry {
+function asSeenBy(user: JwtUser, row: EnquiryRow, planSent?: EnquirysPlan): TeamEnquiry | CustomerEnquiry {
   const { idempotencyKey: _press, ...seen } = row;
-  if (readsAsTheVenue(user, row.venueId)) return seen;
+  if (readsAsTheVenue(user, row.venueId)) return planSent === undefined ? seen : { ...seen, planSent };
   return Object.fromEntries(Object.entries(seen).filter(([field]) => !WITHHELD_FIELDS.has(field))) as CustomerEnquiry;
 }
 
@@ -238,6 +243,12 @@ export async function enquiryRoutes(
 ): Promise<void> {
   const { db } = opts;
   const replyAlarmFrom = opts.replyAlarmFrom ?? ENQUIRY_REPLY_ALARM_FROM;
+  /** Which version came with each of these. An enquiry is read without it, rather than not at all, where that cannot be read. */
+  const plansOf = (rows: Parameters<typeof plansSentWith>[1], log: FastifyBaseLogger): ReturnType<typeof plansSentWith> =>
+    plansSentWith(db, rows).catch((error: unknown) => {
+      log.warn({ event: "enquiry.plans_unread", pgCode: sqlStateOf(error) }, "the versions that came with enquiries could not be read");
+      return new Map();
+    });
 
   // GET /enquiries — authenticated, role-filtered, paginated
   server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
@@ -292,7 +303,8 @@ export async function enquiryRoutes(
         ? [desc(enquiries.createdAt), desc(enquiries.id)]
         : [enquiries.updatedAt]));
 
-    const page = paginate(rows.map((row) => asSeenBy(user, row)), total, { limit: query.data.limit, offset: query.data.offset });
+    const plans = await plansOf(rows.filter((row) => readsAsTheVenue(user, row.venueId)), request.log);
+    const page = paginate(rows.map((row) => asSeenBy(user, row, plans.get(row.id))), total, { limit: query.data.limit, offset: query.data.offset });
     return { ...page, meta: { ...page.meta, order: query.data.order } };
   });
 
@@ -315,7 +327,8 @@ export async function enquiryRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    return { data: asSeenBy(request.user, enquiry) };
+    const plans = await plansOf(readsAsTheVenue(request.user, enquiry.venueId) ? [enquiry] : [], request.log);
+    return { data: asSeenBy(request.user, enquiry, plans.get(enquiry.id)) };
   });
 
   // POST /enquiries — authenticated, create enquiry linked to configuration
@@ -842,6 +855,33 @@ export async function enquiryRoutes(
       .orderBy(enquiryStatusHistory.createdAt);
 
     return { data: movesAsSeenBy(request.user, enquiry.venueId, history) };
+  });
+
+  // GET /enquiries/:id/plan — the layout that came with it, for the venue's desk to draw. The enquiry's customer has the
+  // plan itself, and is told here, as everywhere, nothing of what the venue keeps.
+  server.get("/:id/plan", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) {
+      return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
+    }
+
+    const [enquiry] = await db.select({ id: enquiries.id, venueId: enquiries.venueId }).from(enquiries)
+      .where(eq(enquiries.id, params.data.id))
+      .limit(1);
+
+    if (enquiry === undefined) {
+      return reply.status(404).send({ error: "Enquiry not found", code: "NOT_FOUND" });
+    }
+
+    if (!readsAsTheVenue(request.user, enquiry.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+
+    const plan = await planThatCameWith(db, enquiry.id);
+    if (plan === null) {
+      return reply.status(404).send({ error: "No layout came with this enquiry, or it was removed since", code: "NO_LAYOUT_SENT" });
+    }
+    return { data: plan };
   });
 
   // GET /enquiries/:id/quote — calculate price for an enquiry

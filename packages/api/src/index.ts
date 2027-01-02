@@ -95,6 +95,7 @@ import { aiUsageRoutes } from "./routes/ai-usage.js";
 import { venueAllowanceMeter } from "./services/ai-usage.js";
 import { embedConfigRoutes, integrationRoutes, webhookOutboundRoutes } from "./routes/integrations.js";
 import { crmRoutes } from "./routes/crm.js";
+import { guestCardRoutes } from "./routes/guest-cards.js";
 import { peopleRoutes } from "./routes/people.js";
 import { guestFlowReplayRoutes } from "./routes/guest-flow-replay.js";
 import { captureIntakeRoutes } from "./routes/capture-intake.js";
@@ -651,6 +652,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(embedConfigRoutes, { db, prefix: "/embed-configs" });
   await server.register(crmRoutes, { db, prefix: "/crm" });
   await server.register(peopleRoutes, { db, prefix: "/people" });
+  // A guest who asks for their name to be taken away: found by name in the venue's plans.
+  await server.register(guestCardRoutes, { db, prefix: "/guest-cards" });
   await server.register(guestFlowReplayRoutes, { db, prefix: "/guest-flow" });
   await server.register(captureIntakeRoutes, {
     inspectionPath: env.CAPTURE_INTAKE_INSPECTION_PATH,

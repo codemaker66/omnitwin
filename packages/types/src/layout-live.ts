@@ -96,6 +96,9 @@ export function isLiveClientFrameType(type: unknown): boolean {
 
 // --- server → client -------------------------------------------------------
 
+/** How a venue reads somebody of the platform's own who has one of its layouts open: they are no colleague, and go by no name of their own. */
+export const LAYOUT_LIVE_SUPPORT_NAME = "Venviewer support";
+
 export const LiveParticipantSchema = z.object({
   /** Presence is per CONNECTION: two tabs are two cursors, not one person. */
   connectionId: z.string().min(1).max(64),
