@@ -11,7 +11,8 @@ import { HallkeeperSheetV2Schema } from "./hallkeeper-v2.js";
 // Flow:
 //
 //   1. Planner clicks "Submit for approval" in the editor.
-//   2. Server runs the extraction pipeline (placed furniture → manifest).
+//   2. Server runs the extraction pipeline (placed furniture → manifest
+//      + implicit equipment requirements + accessibility callouts).
 //   3. Server canonicalises the extraction input and computes a sha256
 //      `sourceHash`.
 //   4. Server upserts a snapshot row:
@@ -28,6 +29,8 @@ import { HallkeeperSheetV2Schema } from "./hallkeeper-v2.js";
 //
 // Post-approval planner edits DO NOT mutate the snapshot. The planner
 // must re-submit to create a new version; staff must re-approve it.
+// The editor surfaces a "snapshot diverges from live" banner when this
+// state exists.
 // ---------------------------------------------------------------------------
 
 export const ConfigurationSheetSnapshotIdSchema = z.uuid();

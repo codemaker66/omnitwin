@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LayoutStyleSchema, UserSchema, CreateUserSchema, VenueIdSchema } from "@omnitwin/types";
+import { LAYOUT_STYLES, LayoutStyleSchema, UserSchema, CreateUserSchema, VenueIdSchema } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Source-of-truth contract — punch list #13
@@ -16,7 +16,8 @@ import { LayoutStyleSchema, UserSchema, CreateUserSchema, VenueIdSchema } from "
 // These tests pin the new contract:
 //   1. Code-level: routes/configurations.ts imports LayoutStyleSchema from
 //      @omnitwin/types and does NOT contain any inline camelCase enum.
-//   2. Behavioural: the legacy camelCase variants are explicitly rejected.
+//   2. Behavioural: the canonical kebab-case values still parse, and the
+//      legacy camelCase variants are explicitly rejected.
 //
 // This is a tripwire — if anyone re-introduces a duplicate enum by
 // copy-paste, these tests fail loudly at the source-grep level before
@@ -47,9 +48,30 @@ describe("LayoutStyle source-of-truth (#13)", () => {
     expect(codeOnly).not.toContain("dinnerBanquet");
   });
 
+  it("canonical kebab-case values parse through LayoutStyleSchema", () => {
+    for (const style of LAYOUT_STYLES) {
+      expect(LayoutStyleSchema.safeParse(style).success).toBe(true);
+    }
+  });
+
   it("rejects legacy camelCase variants", () => {
     expect(LayoutStyleSchema.safeParse("dinnerRounds").success).toBe(false);
     expect(LayoutStyleSchema.safeParse("dinnerBanquet").success).toBe(false);
+  });
+
+  it("LAYOUT_STYLES is the kebab-case set the solver expects", () => {
+    // Pinned exact values so any future drift in the source schema also
+    // breaks this test, forcing a deliberate decision to update both ends.
+    expect(LAYOUT_STYLES).toEqual([
+      "ceremony",
+      "dinner-rounds",
+      "dinner-banquet",
+      "theatre",
+      "boardroom",
+      "cabaret",
+      "cocktail",
+      "custom",
+    ]);
   });
 });
 

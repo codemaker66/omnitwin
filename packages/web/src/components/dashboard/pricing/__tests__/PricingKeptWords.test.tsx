@@ -600,6 +600,129 @@ describe("a rate a colleague has changed since the list was read", () => {
     ]);
   });
 
+  it("says nothing of a version beside, to somebody who has left the desk", async () => {
+    const shown = await openDesk();
+    const save = later<DeskRule>();
+    mocks.updatePricingRule.mockReturnValueOnce(save.answer);
+    await change("Evening hire");
+    type("Price, £", "2950");
+    await saveChange();
+    shown.unmount();
+    await save.fail(new ApiError(409, REFUSED, "PRICING_RULE_CHANGED_SINCE_SEEN",
+      { fields: ["amount"], rule: rule({ amount: "2875.00", updatedAt: new Date(Date.now() - 60_000).toISOString() }) }));
+    expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/^“Evening hire”: This rate was changed elsewhere [^,]+(, [^,]+)?, so nothing was saved\. What you typed is kept on the Pricing desk\.$/u);
+  });
+
+  it("told as a notice, the sentence of a rest beside goes too", async () => {
+    const { withoutBesideWords } = await import("../../changed-elsewhere.js");
+    expect(withoutBesideWords("This rate was changed elsewhere, so nothing was saved. It is now called “Dinners”. The saved version of the rest is shown beside yours."))
+      .toBe("This rate was changed elsewhere, so nothing was saved. It is now called “Dinners”.");
+  });
+
+  it("once a save has gone through, an earlier lost one no longer stands for a colleague's price", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    await said();
+    type("Price, £", "2975");
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule({ amount: "2975.00" }), morning] }));
+    mocks.updatePricingRule.mockResolvedValueOnce(rule({ amount: "2975.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Change this rate" }));
+    await screen.findByRole("form", { name: "Evening hire" });
+    type("Price, £", "3000");
+    changedMeanwhile(["amount"], { amount: "2950.00" });
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "3000.00" }));
+    await saveChange();
+    await waitFor(() => { expect(screen.getByRole("alert").textContent).toMatch(new RegExp(START, "u")); });
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(3);
+  });
+
+  it("of two lost ones, the first is known as this person's own as well", async () => {
+    await openDesk();
+    await change("Evening hire");
+    for (const price of ["2950", "2960"]) {
+      type("Price, £", price);
+      mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+      await saveChange();
+      expect(await said()).toMatch(/^No answer came/u);
+      await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(false); });
+    }
+    type("Price, £", "2975");
+    changedMeanwhile(["amount"], { amount: "2950.00" });
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2975.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(4);
+  });
+
+  it("the second go still says which suggestion it follows", async () => {
+    const key = `${EVENING}:2027-06-12:raise`;
+    mocks.getPricingAdvice.mockResolvedValue({ ...noAdvice, total: 1, items: [{
+      key, kind: "raise", ruleId: EVENING, ruleName: "Evening hire", spaceId: HALL, roomName: "Grand Hall",
+      date: "2027-06-12", dayPart: "Evening, 19:00–00:30", per: "booking", currency: "GBP", currentMinor: 280_000,
+      lowMinor: 300_000, highMinor: 335_000, suggestedMinor: 315_000,
+      reasons: [{ text: "A 2nd option is pencilled: two parties want this date.", direction: "up", records: 2 }],
+      records: 10, leadDays: 238, accept: "edit",
+    }] } satisfies PricingAdvice);
+    await openDesk();
+    fireEvent.click(await screen.findByRole("button", { name: "Suggestions, 1" }));
+    press(/^Sat 12 Jun 2027, Evening hire/u);
+    fireEvent.click(await screen.findByRole("button", { name: /^Use £/u }));
+    await screen.findByRole("form", { name: "Evening hire" });
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    await said();
+    type("Price, £", "3200");
+    changedMeanwhile(["amount"], { amount: "3150.00" });
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "3200.00" }));
+    await saveChange();
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(3); });
+    expect(mocks.updatePricingRule.mock.calls.map((call) => (call[2] as { readonly adviceKey?: string }).adviceKey)).toEqual([key, key, key]);
+  });
+
+  it("is not blamed on a colleague when it is this person's own save, whose answer was lost", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    expect(await said()).toMatch(/^No answer came, so nobody can tell yet whether this was saved\./u);
+    // It had been stored. A better price, pressed before the list has come back:
+    type("Price, £", "2975");
+    changedMeanwhile(["amount"], { amount: "2950.00" });
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2975.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    expect(mocks.updatePricingRule.mock.calls.map((call) => call[2] as unknown)).toEqual([
+      { amount: 2950, seen: { type: "flat_rate", amount: 2800 } },
+      { amount: 2975, seen: { type: "flat_rate", amount: 2800 } },
+      { amount: 2975, seen: { type: "flat_rate", amount: 2950 } },
+    ]);
+  });
+
+  it.each([
+    { theirs: "another price", fields: ["amount"], now: { amount: "2875.00" } },
+    { theirs: "a name beside this person's own price", fields: ["name", "amount"], now: { name: "Evening hire, dinners", amount: "2950.00" } },
+  ])("still is a colleague's when the answer was lost and what stands there now is $theirs", async ({ fields, now }) => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(noAnswer());
+    await saveChange();
+    await said();
+    type("Name, as the price list shows it", "Evening");
+    type("Price, £", "2975");
+    changedMeanwhile(fields, now);
+    await saveChange();
+    await waitFor(() => { expect(screen.getByRole("alert").textContent).toMatch(new RegExp(START, "u")); });
+    expect(field("Price, £")).toBe("2975");
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(2);
+  });
+
   it("says how it is now charged, since nothing in the form marks what only the colleague changed", async () => {
     await openDesk();
     await change("Evening hire");

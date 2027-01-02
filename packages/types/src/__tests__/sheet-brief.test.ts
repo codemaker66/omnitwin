@@ -283,6 +283,9 @@ describe("sheetSetupSteps: late against Ready by", () => {
   });
 });
 
+// ------------------------------------------------- #454 review, round 1 ----
+// One rule on every surface: the release lead's round-1 findings on #454.
+
 describe("sheetClock: a time led by its weekday off the guests' day (#454 YB3)", () => {
   it("prints the clock alone on the guests' day, and leads with the weekday on another", () => {
     // Setup the evening before: Friday 16:00 for Saturday's 08:00 doors.

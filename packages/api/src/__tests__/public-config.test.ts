@@ -70,6 +70,15 @@ describe("POST /public/configurations/:configId/objects/batch", () => {
     expect(res.statusCode).not.toBe(401);
   });
 
+  it("accepts empty objects array (passes validation)", async () => {
+    const res = await server.inject({
+      method: "POST", url: `/public/configurations/${CONFIG_ID}/objects/batch`,
+      payload: { expectedRevision: 1, objects: [] },
+    });
+    // Not 400 = passed Zod validation (may be 500 from mock DB)
+    expect(res.statusCode).not.toBe(400);
+  });
+
   // F15 tripwire: the route must verify assetDefinitionIds exist before
   // inserting. If a future refactor removes the check, this test fails.
   it("route source includes assetDefinitionId existence check (F15 tripwire)", async () => {
@@ -301,6 +310,27 @@ describe("POST /public/configurations/:configId/thumbnail", () => {
       payload: { thumbnailUrl: pngOfLength(269_998) },
     });
     expect(res.statusCode).not.toBe(400);
+  });
+
+  it("passes validation with a valid PNG data URL (fails at DB)", async () => {
+    const res = await server.inject({
+      method: "POST",
+      url: `/public/configurations/${CONFIG_ID}/thumbnail`,
+      payload: { thumbnailUrl: SMALL_PNG },
+    });
+    // Not 400 = passed Zod validation. Not 401 = no auth required.
+    expect(res.statusCode).not.toBe(400);
+    expect(res.statusCode).not.toBe(401);
+  });
+
+  it("passes validation with a JPEG data URL, the planner's plan thumbnail (fails at DB)", async () => {
+    const res = await server.inject({
+      method: "POST",
+      url: `/public/configurations/${CONFIG_ID}/thumbnail`,
+      payload: { thumbnailUrl: "data:image/jpeg;base64,/9j/4AAQ" },
+    });
+    expect(res.statusCode).not.toBe(400);
+    expect(res.statusCode).not.toBe(401);
   });
 
   it("takes the Grand Hall's own default plan capture, within the cap", async () => {

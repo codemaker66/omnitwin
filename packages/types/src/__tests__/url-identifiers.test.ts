@@ -6,6 +6,7 @@ import {
   ShortCodeSchema,
   RESERVED_USERNAMES,
   SHORTCODE_ALPHABET_CHARS,
+  SHORTCODE_LENGTH,
   buildLayoutPathKey,
   slugifyLayoutName,
 } from "../url-identifiers.js";
@@ -96,7 +97,20 @@ describe("ShortCodeSchema", () => {
   });
 });
 
-describe("SHORTCODE_ALPHABET_CHARS", () => {
+describe("SHORTCODE_ALPHABET_CHARS + SHORTCODE_LENGTH", () => {
+  it("alphabet excludes confusable characters", () => {
+    for (const confusable of ["0", "1", "i", "l", "o"]) {
+      expect(
+        SHORTCODE_ALPHABET_CHARS.includes(confusable),
+        `alphabet should not contain "${confusable}"`,
+      ).toBe(false);
+    }
+  });
+
+  it("length is 6", () => {
+    expect(SHORTCODE_LENGTH).toBe(6);
+  });
+
   it("every alphabet character passes ShortCodeSchema when repeated 6 times", () => {
     for (const ch of SHORTCODE_ALPHABET_CHARS) {
       const candidate = ch.repeat(6);

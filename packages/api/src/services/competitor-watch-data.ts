@@ -162,6 +162,10 @@ function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, 
 const LOSS_WINDOW_MS = 365 * 86_400_000;
 const LOSSES_LISTED = 3;
 
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
 /** The venue's watch, or null when the venue is not there. */
 export async function loadCompetitorWatch(db: Executor, venueId: string, now: Date): Promise<CompetitorWatch | null> {
   const venue = await liveVenue(db, venueId);
@@ -328,6 +332,10 @@ export async function loadCompetitorNames(db: Database, venueId: string): Promis
     .where(and(eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)));
   return sortSet(rows).map((row) => ({ id: row.id, name: row.name }));
 }
+
+// ---------------------------------------------------------------------------
+// The set
+// ---------------------------------------------------------------------------
 
 function addressRefusal(website: string | null, pricePageUrl: string | null): string | null {
   if (website !== null) {
@@ -656,6 +664,10 @@ export async function competitorVenueOf(db: Database, competitorId: string): Pro
   return row?.venueId ?? null;
 }
 
+// ---------------------------------------------------------------------------
+// Who won a lost deal
+// ---------------------------------------------------------------------------
+
 /** Checks a lost deal's winner against the deal's venue before anything is
  *  written: a competitor must be a live one of that venue's set. */
 export async function lostToRefusal(db: Executor, venueId: string, lostTo: OpportunityLostTo): Promise<string | null> {
@@ -684,6 +696,10 @@ export async function recordLoss(tx: Transaction, input: {
     recordedBy: input.actorId,
   });
 }
+
+// ---------------------------------------------------------------------------
+// The page-change check
+// ---------------------------------------------------------------------------
 
 /** A claim holds a page for the run that took it, so two runs (the office's
  *  button and the schedule) never read one page twice. */

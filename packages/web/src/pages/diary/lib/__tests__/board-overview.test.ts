@@ -6,6 +6,7 @@ import {
   buildOverviewIndex,
   entriesForDay,
   firstVisibleDay,
+  isReady,
   type OverviewIndex,
 } from "../board-overview.js";
 import { boardRange, dayColumns, type BoardRange, type DayColumn } from "../board-time.js";
@@ -268,6 +269,15 @@ function seededEntries(range: BoardRange, count: number): CalendarEntry[] {
     });
   });
 }
+
+describe("a booking that is ready to confirm", () => {
+  it("is so no longer once it is confirmed or has ended, whatever an older answer said", () => {
+    const ready = new Set(["a"]);
+    expect(isReady({ id: "a", kind: "hold", status: "active" }, ready)).toBe(true);
+    expect(isReady({ id: "a", kind: "hold", status: "released" }, ready)).toBe(false);
+    expect(isReady({ id: "a", kind: "ink", status: "active" }, ready)).toBe(false);
+  });
+});
 
 describe("overview index", () => {
   it.each([

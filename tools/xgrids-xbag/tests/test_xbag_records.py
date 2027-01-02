@@ -11,6 +11,8 @@ import unittest
 
 from xbag_records import (
     FrameRecord,
+    OpticalClass,
+    classify_optical,
     group_cotimed,
     scan_keyframes,
     parse_record_at_sps,
@@ -146,6 +148,19 @@ class GroupCotimed(unittest.TestCase):
             FrameRecord(record_offset=100, seq=7, ts_us=t + 5_000_000, codec_tag=3, width=4000, height=3000, payload_offset=130, payload_length=10),
         ]
         self.assertEqual([len(g) for g in group_cotimed(recs, tolerance_us=2000)], [1, 1])
+
+
+class ClassifyOptical(unittest.TestCase):
+    def test_black_corners_mean_a_fisheye_circle(self) -> None:
+        self.assertEqual(classify_optical(corner_mean=4.7, image_mean=59.5), OpticalClass.FISHEYE)
+
+    def test_bright_corners_mean_a_rectilinear_frame(self) -> None:
+        self.assertEqual(classify_optical(corner_mean=123.4, image_mean=112.8), OpticalClass.RECTILINEAR)
+
+    def test_a_dark_scene_is_not_mistaken_for_a_fisheye(self) -> None:
+        # corners as dark as the frame itself: no circle is implied
+        self.assertEqual(classify_optical(corner_mean=9.0, image_mean=10.0), OpticalClass.RECTILINEAR)
+
 
 
 class ExtractCli(unittest.TestCase):

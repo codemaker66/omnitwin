@@ -32,7 +32,7 @@ export function ClientEventPage(): React.ReactElement {
       <button type="button" className="client-event-button" onClick={result.refresh} style={{ marginTop: 20 }}>Refresh schedule</button>
       {!hidden && <ClientEventPhases data={data} />}
       {/* Goal 19 S4: the client asks the house about a slot from here. */}
-      <ClientRequests eventId={data.event.id} slots={data.slots} timeZone={data.venue.timezone} onWithdrawn={onWithdrawn} />
+      <ClientRequests eventId={data.event.id} startsAt={data.event.startsAt} slots={data.slots} timeZone={data.venue.timezone} onWithdrawn={onWithdrawn} />
       {!hidden && <section className="client-event-layouts" aria-label="Your saved layouts"><h2>Your saved layouts</h2>
         {data.layouts.length === 0 ? <p className="client-event-empty">No saved layout has been shared with your account for this event yet. Your venue team can help connect it.</p>
           : <ul>{data.layouts.map((layout) => <li key={layout.id}><Link className="client-event-button" to={`/plan/${encodeURIComponent(layout.id)}?eventId=${encodeURIComponent(data.event.id)}`}>

@@ -17,6 +17,10 @@ import {
   pricingRuleFieldsToSay,
 } from "../pricing.js";
 
+// ---------------------------------------------------------------------------
+// Test fixtures
+// ---------------------------------------------------------------------------
+
 const VALID_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const VALID_VENUE_UUID = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
 const VALID_SPACE_UUID = "c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e7f";
@@ -60,6 +64,10 @@ const validEstimateResponse = {
   currency: "GBP" as const,
 };
 
+// ---------------------------------------------------------------------------
+// PricingRuleIdSchema
+// ---------------------------------------------------------------------------
+
 describe("PricingRuleIdSchema", () => {
   it("accepts a valid UUID", () => {
     expect(PricingRuleIdSchema.safeParse(VALID_UUID).success).toBe(true);
@@ -70,19 +78,43 @@ describe("PricingRuleIdSchema", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// CurrencySchema
+// ---------------------------------------------------------------------------
+
 describe("CurrencySchema", () => {
   it("accepts 'GBP'", () => {
     expect(CurrencySchema.safeParse("GBP").success).toBe(true);
+  });
+
+  it("has exactly 1 supported currency (for V1)", () => {
+    expect(SUPPORTED_CURRENCIES).toHaveLength(1);
   });
 
   it("contains the expected currencies", () => {
     expect(SUPPORTED_CURRENCIES).toEqual(["GBP"]);
   });
 
+  it("rejects 'gbp' (case sensitive)", () => {
+    expect(CurrencySchema.safeParse("gbp").success).toBe(false);
+  });
+
   it("rejects 'USD' (not supported in V1)", () => {
     expect(CurrencySchema.safeParse("USD").success).toBe(false);
   });
+
+  it("rejects empty string", () => {
+    expect(CurrencySchema.safeParse("").success).toBe(false);
+  });
+
+  it("rejects null", () => {
+    expect(CurrencySchema.safeParse(null).success).toBe(false);
+  });
 });
+
+// ---------------------------------------------------------------------------
+// PricingTypeSchema
+// ---------------------------------------------------------------------------
 
 describe("PricingTypeSchema", () => {
   it("has exactly 4 pricing types", () => {
@@ -96,7 +128,15 @@ describe("PricingTypeSchema", () => {
   it("rejects unknown type", () => {
     expect(PricingTypeSchema.safeParse("per_day").success).toBe(false);
   });
+
+  it("rejects empty string", () => {
+    expect(PricingTypeSchema.safeParse("").success).toBe(false);
+  });
 });
+
+// ---------------------------------------------------------------------------
+// TierSchema
+// ---------------------------------------------------------------------------
 
 describe("TierSchema", () => {
   it("accepts valid tier", () => {
@@ -303,6 +343,10 @@ describe("PricingRuleSchema", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// CreatePricingRuleSchema
+// ---------------------------------------------------------------------------
+
 describe("CreatePricingRuleSchema", () => {
   it("accepts minimal valid input", () => {
     const result = CreatePricingRuleSchema.safeParse({
@@ -487,6 +531,10 @@ describe("PriceEstimateRequestSchema", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// PriceEstimateResponseSchema
+// ---------------------------------------------------------------------------
+
 describe("PriceEstimateResponseSchema", () => {
   it("accepts a valid estimate response", () => {
     const result = PriceEstimateResponseSchema.safeParse(validEstimateResponse);
@@ -556,6 +604,10 @@ describe("PriceEstimateResponseSchema", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// LineItemSchema
+// ---------------------------------------------------------------------------
+
 describe("LineItemSchema", () => {
   it("accepts valid line item", () => {
     expect(LineItemSchema.safeParse({ ruleName: "Room Hire", description: "Flat rate", amount: 500 }).success).toBe(true);
@@ -574,6 +626,10 @@ describe("LineItemSchema", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// ModifierSchema
+// ---------------------------------------------------------------------------
+
 describe("ModifierSchema", () => {
   it("accepts valid modifier", () => {
     expect(ModifierSchema.safeParse({ name: "weekend surcharge", multiplier: 1.5 }).success).toBe(true);
@@ -585,6 +641,10 @@ describe("ModifierSchema", () => {
 
   it("rejects non-positive multiplier", () => {
     expect(ModifierSchema.safeParse({ name: "test", multiplier: 0 }).success).toBe(false);
+  });
+
+  it("rejects negative multiplier", () => {
+    expect(ModifierSchema.safeParse({ name: "test", multiplier: -0.5 }).success).toBe(false);
   });
 
   it("accepts multiplier exactly 1 (no change)", () => {

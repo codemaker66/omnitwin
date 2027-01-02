@@ -33,6 +33,8 @@ interface EnquiryLedgerProps {
   readonly stamp: LedgerStamp | null;
   /** When each enquiry the reply-time alarm flags arrived, by id. */
   readonly overdueSince?: ReadonlyMap<string, number>;
+  /** The enquiries that were decided and whose client may not have been told. */
+  readonly untold?: ReadonlySet<string>;
   readonly onOpen: (enquiry: Enquiry) => void;
 }
 
@@ -72,7 +74,7 @@ export function enquiryDetails(enquiry: Enquiry, roomName: string | null | undef
   return details;
 }
 
-export function EnquiryLedger({ rows, selectedId, nowMs, room, complete, stamp, overdueSince, onOpen }: EnquiryLedgerProps): ReactElement {
+export function EnquiryLedger({ rows, selectedId, nowMs, room, complete, stamp, overdueSince, untold, onOpen }: EnquiryLedgerProps): ReactElement {
   const ledgerRef = useRef<HTMLDivElement>(null);
   const headingIds = useId();
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -116,6 +118,7 @@ export function EnquiryLedger({ rows, selectedId, nowMs, room, complete, stamp, 
                   roomName={room(enquiry)?.name ?? null}
                   stampKey={stamp !== null && stamp.id === enquiry.id ? stamp.key : null}
                   overdueSinceMs={overdueSince?.get(enquiry.id) ?? null}
+                  untold={untold?.has(enquiry.id) ?? false}
                   onOpen={onOpen}
                   onFocus={setFocusId}
                 />
@@ -138,11 +141,13 @@ interface LedgerRowProps {
   readonly stampKey: number | null;
   /** When it arrived, if it has waited past the reply-time alarm's mark. */
   readonly overdueSinceMs: number | null;
+  /** It was decided, and its client may not have been told. */
+  readonly untold: boolean;
   readonly onOpen: (enquiry: Enquiry) => void;
   readonly onFocus: (id: string) => void;
 }
 
-function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKey, overdueSinceMs, onOpen, onFocus }: LedgerRowProps): ReactElement {
+function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKey, overdueSinceMs, untold, onOpen, onFocus }: LedgerRowProps): ReactElement {
   const request = requestKind(enquiry.eventType);
   const date = eventDateParts(enquiry.preferredDate);
   const passed = eventLead(enquiry.preferredDate, nowMs) === "date has passed";
@@ -161,6 +166,7 @@ function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKe
     ...details,
     age === null ? null : `received ${age}`,
     waiting === null ? null : `no reply recorded after ${waiting}`,
+    untold ? "they may not have been told what was decided" : null,
   ].filter((part): part is string => part !== null).join(", ");
 
   return (
@@ -202,6 +208,7 @@ function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKe
         <StageChip key={stampKey ?? "still"} state={enquiry.state} stamped={stampKey !== null} request={request !== null} />
         {age !== null && <span className="enq-row__age">{age}</span>}
         {waiting !== null && <span className="enq-row__alarm" data-testid="reply-alarm-mark">No reply · {waiting}</span>}
+        {untold && <span className="enq-row__alarm" data-testid="untold-mark">May not know</span>}
       </span>
     </button>
   );

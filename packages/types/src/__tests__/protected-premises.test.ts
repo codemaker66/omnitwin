@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MARTYNS_LAW_THRESHOLDS,
+  PROTECTION_PROCEDURES,
   ProtectedPremisesSchema,
   buildProtectedPremisesSummary,
   hasProtectedPremisesContent,
@@ -197,5 +198,9 @@ describe("buildProtectedPremisesSummary", () => {
         expect(text).not.toMatch(/\b(?:standard|enhanced) tier (?:applies|duties apply)\b/iu);
       }
     }
+  });
+
+  it("keeps the procedures in the Act's s.5(3) order", () => {
+    expect(PROTECTION_PROCEDURES).toEqual(["evacuation", "invacuation", "lockdown", "communication"]);
   });
 });

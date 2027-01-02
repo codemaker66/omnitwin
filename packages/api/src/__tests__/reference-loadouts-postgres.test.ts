@@ -143,6 +143,11 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     ]);
   });
 
+  // Release audit, contract-a-2. Every photo write answered with the bare
+  // reference_photos row, which has no file key, name or type. The web reads a
+  // photo with those (it draws the picture from the key), so each successful
+  // link, caption and reorder was reported as a failure, and a retry linked the
+  // same photo twice.
   it("gives photos added at once a place each, and one cover", async () => {
     const { venueId, spaceId, userId } = await seedRoom();
     const loadoutId = randomUUID();

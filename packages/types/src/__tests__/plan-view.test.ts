@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   IssuedPlanViewLinkSchema,
   PlanViewLinkSchema,
@@ -49,6 +50,18 @@ describe("view-only link contract", () => {
     expect(Object.keys(parsed).sort()).toEqual(Object.keys(VIEW).sort());
   });
 
+  it("returns the token only with the link it was made for", () => {
+    const token = randomBytes(32).toString("base64url");
+    const link = IssuedPlanViewLinkSchema.parse({
+      id: "8f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      prefix: token.slice(0, 8),
+      createdAt: "2026-10-17T13:02:00.000Z",
+      expiresAt: "2026-11-16T13:02:00.000Z",
+      token,
+    });
+    expect(link.token).toBe(token);
+  });
+
   it("reads a room recorded with any number of points, as the room itself is stored", () => {
     // A surveyed wall is a point every few centimetres. The room takes them
     // all, and so does its PDF, so a link to it must open as well.
@@ -88,5 +101,13 @@ describe("the venue's clock on a link", () => {
       expect(read.success, String(timezone)).toBe(true);
       expect(read.data?.timezone, String(timezone)).toBeUndefined();
     }
+  });
+
+  it("does not trouble a page from before it, which reads the four fields it knows", () => {
+    // The link as the pages already open read it.
+    const before = z.object({
+      id: z.uuid(), prefix: z.string().min(4).max(16), createdAt: z.iso.datetime(), expiresAt: z.iso.datetime(),
+    });
+    expect(before.parse({ ...LINK, timezone: "Europe/London" })).toEqual(LINK);
   });
 });

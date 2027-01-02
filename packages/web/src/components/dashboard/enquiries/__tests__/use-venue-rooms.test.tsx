@@ -48,7 +48,7 @@ describe("the rooms of the venues on the desk", () => {
     expect(result.current.venueOf(HERE)).toBeUndefined();
     expect(result.current.roomOf({ venueId: HERE, spaceId: HALL })).toBeUndefined();
     await pass(0);
-    expect(result.current.venueOf(HERE)).toEqual({ published: true, rooms: new Map([[HALL, { name: "Grand Hall", slug: "grand-hall" }]]) });
+    expect(result.current.venueOf(HERE)).toEqual({ name: "Trades Hall Glasgow", published: true, rooms: new Map([[HALL, { name: "Grand Hall", slug: "grand-hall" }]]) });
     expect(result.current.roomOf({ venueId: HERE, spaceId: HALL })?.name).toBe("Grand Hall");
 
     rerender({ venues: [THERE, HERE] });

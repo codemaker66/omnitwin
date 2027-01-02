@@ -160,6 +160,13 @@ dashboards before a release.
     what the venue has already stays with it. Until the switch has been turned
     on once, a revert that goes forward is safe; it keeps the migration's file
     and its journal entry.
+  - Going back past a migration that brought a table in which people's words are
+    kept (`payments` and each one after it): an erasure made by an API from
+    before it, the nightly pass's too, does not reach that table, and a name can
+    stay there where nobody looks again. Note whose erasures were made meanwhile,
+    and look for them in those tables by hand once the release serves again. The
+    tables, and what to do with the words, stand under "Still by hand after the
+    route" in [erasure requests](erasure-requests.md#the-erasure-route).
 - A data migration that changes pieces is a writer like any other. From migration
   `plan_format_two` on it changes the stored documents of the plans it
   touches in the same file, the digest beside each included, and declares itself

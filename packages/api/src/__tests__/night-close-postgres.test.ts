@@ -169,7 +169,7 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
       review: null, figuresShown: false, currency: "GBP",
     });
     expect(await db.select().from(schema.venueNights).where(eq(schema.venueNights.venueId, f.venueId))).toEqual([]);
-    expect((await call(f, "admin", "GET", "")).data).toEqual({ nights: [], more: false });
+    expect((await call(f, "admin", "GET", "")).data).toEqual({ nights: [], more: false, toLookThrough: 0 });
   });
 
   /** An event of the day with its room in ink, and what the floor tapped of it. */
@@ -344,7 +344,9 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     await write(f, { writtenAt: NIGHT });
     const late = await call(f, "hallkeeper", "PUT", `/${DAY}/items/${randomUUID()}`, thing());
     expect([late.status, late.code]).toEqual([409, "NIGHT_OVER"]);
-    // The office may still add to it, for a month.
+    // No page has a press for the office to add to that night with, so the floor is not told that they can.
+    expect(late.error).toBe("That night can no longer be written on from the floor.");
+    // The venue takes it from the office all the same, for a month.
     await write(f, {}, "staff");
     clock = new Date("2027-07-20T10:00:00Z");
     expect((await call(f, "staff", "PUT", `/${DAY}/items/${randomUUID()}`, thing())).code).toBe("NIGHT_OVER");
@@ -388,6 +390,37 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     // Taking back the first close again, from a page that still shows it, leaves the second.
     expect((await call(f, "hallkeeper", "POST", `/${DAY}/reopen`, { closeId, reopenedAt: MORNING })).status).toBe(200);
     expect((await read(f)).close?.id).toBe(newer);
+  });
+
+  it("keeps a close and a reopening from a fast device no later than now, so that a right clock can close the night a minute later", async () => {
+    const f = await fixture();
+    clock = new Date(NIGHT);
+    const fast = "2027-06-05T23:49:00.000Z";
+    const closed = await call(f, "hallkeeper", "POST", `/${DAY}/close`, { key: randomUUID(), closedAt: fast });
+    expect([closed.status, (closed.data as Night).close?.closedAt]).toEqual([200, clock.toISOString()]);
+    const opened = await call(f, "hallkeeper", "POST", `/${DAY}/reopen`, { closeId: (closed.data as Night).close?.id, reopenedAt: fast });
+    expect([opened.status, (opened.data as Night).standing]).toEqual([200, "open"]);
+    const [taken] = await db.select().from(schema.venueNightCloses).where(eq(schema.venueNightCloses.venueId, f.venueId));
+    expect(taken?.undoneAt?.toISOString()).toBe(clock.toISOString());
+    // Ngozi's own clock is right.
+    clock = new Date("2027-06-05T23:46:00.000Z");
+    const right = await call(f, "porter", "POST", `/${DAY}/close`, { key: randomUUID(), closedAt: clock.toISOString() });
+    expect([right.status, right.code]).toEqual([200, undefined]);
+    expect((await read(f)).close).toMatchObject({ closedAt: clock.toISOString(), closedByName: "Ngozi" });
+  });
+
+  it("does not call a thing written on a fast device added after the close that followed it", async () => {
+    const f = await fixture();
+    clock = new Date(NIGHT);
+    await write(f, { writtenAt: "2027-06-05T23:48:00.000Z" });
+    clock = new Date("2027-06-05T23:46:00.000Z");
+    await close(f, "hallkeeper", "2027-06-05T23:49:00.000Z");
+    const night = await read(f);
+    expect(night.items.map((item) => [item.writtenAt, item.afterClose])).toEqual([[NIGHT, false]]);
+    // One that does come later says so.
+    clock = new Date(MORNING);
+    await write(f, { words: "Two side plates" });
+    expect((await read(f)).items.map((item) => [item.words, item.afterClose])).toEqual([["House red", false], ["Two side plates", true]]);
   });
 
   it("keeps when the last guest left, from what the page showed", async () => {
@@ -438,8 +471,8 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect(floor.items.map((item) => [item.decided, item.chargeMinor, item.chargeNote])).toEqual([[true, null, null], [true, null, null], [true, null, null]]);
 
     const list = (await call(f, "staff", "GET", "")).data as Nights;
-    expect(list).toEqual({ more: false, nights: [{
-      day: DAY, standing: "reviewed", closedAt: NIGHT, closedByName: "Jamie", used: 1, damage: 1, building: 1, chargeMinor: 17_700,
+    expect(list).toEqual({ more: false, toLookThrough: 0, nights: [{
+      day: DAY, standing: "reviewed", closedAt: NIGHT, closedByName: "Jamie", reviewedByName: "Elaine", used: 1, damage: 1, building: 1, chargeMinor: 17_700,
     }] });
     expect((await call(f, "hallkeeper", "GET", "")).status).toBe(403);
     expect(((await call(f, "staff", "GET", `?before=${DAY}`)).data as Nights).nights).toEqual([]);
@@ -505,6 +538,29 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect((await read(f, "admin")).review).not.toBeNull();
   });
 
+  it("counts every closed night still to look through, also one that is not on the page that is read", async () => {
+    const f = await fixture();
+    clock = new Date(MONDAY);
+    const closeDay = async (day: string): Promise<Night> => (await call(f, "staff", "POST", `/${day}/close`, { key: randomUUID(), closedAt: MONDAY })).data as Night;
+    const friday = await closeDay("2027-06-04");
+    await closeDay(DAY);
+    // Written in and never closed: it is nobody's to look through yet.
+    expect((await call(f, "staff", "PUT", `/2027-06-03/items/${randomUUID()}`, thing())).status).toBe(200);
+    const list = async (before = ""): Promise<Nights> => (await call(f, "admin", "GET", before)).data as Nights;
+    expect([(await list()).nights.map((night) => night.standing), (await list()).toLookThrough]).toEqual([["closed", "closed", "open"], 2]);
+    expect([(await list("?before=2027-06-04")).nights.map((night) => night.day), (await list("?before=2027-06-04")).toLookThrough]).toEqual([["2027-06-03"], 2]);
+    expect((await call(f, "admin", "POST", "/2027-06-04/review", { closeId: friday.close?.id, was: null, note: null, items: [] })).status).toBe(200);
+    expect((await list()).toLookThrough).toBe(1);
+  });
+
+  it("says how many nights are to look through where nothing is listed, too", async () => {
+    const f = await fixture();
+    clock = new Date(MONDAY);
+    expect((await call(f, "staff", "POST", `/${DAY}/close`, { key: randomUUID(), closedAt: MONDAY })).status).toBe(200);
+    // Nothing older than this one: what "Earlier nights" answers once the night that stood there has gone.
+    expect((await call(f, "admin", "GET", `?before=${DAY}`)).data).toEqual({ nights: [], more: false, toLookThrough: 1 });
+  });
+
   it("asks for another look when the office takes away a thing it had decided on, whether or not it was changed first", async () => {
     const f = await fixture();
     const chair = await write(f, { kind: "damage", words: "Gilt chair, back leg split", quantity: 1 });
@@ -513,21 +569,24 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     await close(f);
     clock = new Date(MORNING);
     expect((await review(f, { [chair]: 4500, [wine]: 9900 })).status).toBe(200);
-    /** How the night stands in itself, and in the office's list. */
-    const standing = async () => [
-      (await read(f, "admin")).standing, ...((await call(f, "staff", "GET", "")).data as Nights).nights.map((night) => night.standing),
-    ];
+    /** How the night stands in itself, and in the office's list, and how many that list says are to look through. */
+    const standing = async () => {
+      const list = (await call(f, "staff", "GET", "")).data as Nights;
+      return [(await read(f, "admin")).standing, ...list.nights.map((night) => night.standing), list.toLookThrough];
+    };
     const takeAway = (id: string, revision: number) => call(f, "staff", "POST", `/${DAY}/items/${id}/remove`, { revision, removedAt: clock.toISOString() });
 
     clock = new Date(MONDAY);
     expect((await takeAway(chair, 1)).status).toBe(200);
-    expect(await standing()).toEqual(["closed", "closed"]);
+    expect(await standing()).toEqual(["closed", "closed", 1]);
+    // Nobody stands named as having looked it through while there is something to look through.
+    expect(((await call(f, "staff", "GET", "")).data as Nights).nights.map((night) => night.reviewedByName)).toEqual([null]);
     // Everything left on it is decided on, so the answer itself says why it is to be looked through again.
     const taken = await read(f, "admin");
     expect([taken.items.map((item) => item.decided), taken.review?.decisionTakenOff]).toEqual([[true], true]);
     // What is left is decided on as it was, and the look is a new one all the same.
     expect((await review(f, { [wine]: 9900 })).status).toBe(200);
-    expect(await standing()).toEqual(["reviewed", "reviewed"]);
+    expect(await standing()).toEqual(["reviewed", "reviewed", 0]);
     expect((await read(f, "admin")).review).toEqual({ at: MONDAY, byName: "Elaine", note: null, decisionTakenOff: false });
 
     // Changed first, which takes the decision off, and only then taken away: nothing at all is left to decide on.
@@ -535,15 +594,15 @@ describe.skipIf(target === undefined)("the night's close, on migrated PostgreSQL
     expect((await call(f, "staff", "PUT", `/${DAY}/items/${wine}`, thing({ quantity: 5, revision: 1 }))).status).toBe(200);
     expect((await takeAway(wine, 2)).status).toBe(200);
     expect((await read(f, "admin")).items).toEqual([]);
-    expect(await standing()).toEqual(["closed", "closed"]);
+    expect(await standing()).toEqual(["closed", "closed", 1]);
     expect((await review(f)).status).toBe(200);
-    expect(await standing()).toEqual(["reviewed", "reviewed"]);
+    expect(await standing()).toEqual(["reviewed", "reviewed", 0]);
 
     // One the office never decided on takes nothing of the office's with it.
     const note = await write(f, { kind: "building", words: "Boiler knocking", quantity: null }, "staff");
-    expect(await standing()).toEqual(["closed", "closed"]);
+    expect(await standing()).toEqual(["closed", "closed", 1]);
     expect((await takeAway(note, 1)).status).toBe(200);
-    expect(await standing()).toEqual(["reviewed", "reviewed"]);
+    expect(await standing()).toEqual(["reviewed", "reviewed", 0]);
   });
 
   it("keeps a photograph with one thing, and refuses another venue's, another kind's and one already kept", async () => {

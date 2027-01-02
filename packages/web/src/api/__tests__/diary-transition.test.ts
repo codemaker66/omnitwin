@@ -73,6 +73,22 @@ describe("transitionBooking", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("sends the reason over the live channel", async () => {
+    const sender = vi.fn((command: DiaryCommand): Promise<DiaryCommandAck> => Promise.resolve({
+      type: "diary.ack", commandId: command.commandId, outcome: "applied", replay: false, status: 200, booking: releasedRow(), resequence: null,
+    }));
+    setDiaryCommandChannel(sender);
+    await transitionBooking(BOOKING_ID, "ink", undefined, undefined, undefined, undefined, undefined, "Signed on paper.");
+    expect(sender.mock.calls[0]?.[0]).toMatchObject({ payload: { toState: "ink", exceptionReason: "Signed on paper." } });
+  });
+
+  it("sends the reason over the plain request", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: releasedRow(), resequence: null })));
+    await transitionBooking(BOOKING_ID, "ink", undefined, undefined, undefined, undefined, undefined, "Signed on paper.");
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(typeof init?.body === "string" ? JSON.parse(init.body) as unknown : null).toEqual({ toState: "ink", exceptionReason: "Signed on paper." });
+  });
+
   it("sends why a booking was lost with the loss, and nothing of it when none was chosen (migration 0100)", async () => {
     const lostRow = { ...releasedRow(), status: "lost" as const, state: "lost" as const, lostReason: "price" as const };
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: lostRow, resequence: null })));

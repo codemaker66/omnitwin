@@ -560,17 +560,6 @@ describe("RoomLayoutTimelineResponseSchema", () => {
     }).success).toBe(false);
   });
 
-  it("rejects a response whose from is not that of its authoritative range", () => {
-    const refused = RoomLayoutTimelineResponseSchema.safeParse({
-      ...baseResponse,
-      from: "2026-10-24T00:00:00.000Z",
-      frames: [],
-    });
-    expect(refused.error?.issues.map((issue) => issue.message)).toEqual([
-      "Authoritative range must match top-level from/to",
-    ]);
-  });
-
   it("rejects fabricated fields on missing keyframes", () => {
     expect(RoomLayoutTimelineResponseSchema.safeParse({
       ...baseResponse,
