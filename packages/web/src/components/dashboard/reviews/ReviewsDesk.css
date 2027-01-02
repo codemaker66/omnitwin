@@ -40,26 +40,17 @@
 .rev-rehearsal input { width: 18px; height: 18px; margin: 0; accent-color: #f0b68f; }
 .rev-rehearsal p { margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; }
 
-/* The plan as it was submitted: drawn on an ivory plate, with its version and
-   largest items beside it. */
-.rev-plan { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.rev-plan__thumb {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 3px;
-  background: var(--enq-sheet);
-}
-.rev-plan__facts { display: grid; gap: 10px; min-width: 0; }
-.rev-plan__version { margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; }
-.rev-plan__items { display: grid; gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
-.rev-plan__items > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.rev-plan__items dt { overflow: hidden; color: var(--enq-forest-ink); font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
-.rev-plan__items dd { margin: 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 300; }
-.rev-plan:only-child, .rev-plan:not(:has(.rev-plan__thumb)) { grid-template-columns: minmax(0, 1fr); }
-.rev-plan__retry { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.rev-plan__retry .enq-next__hint { margin: 0; }
-.rev-tools { margin-top: 16px; }
+/* What the plan says of its event: the day under the Diary's, and the running
+   order with its times in one column. A fact is drawn from the bottom up. The
+   day keeps to two short lines, so that the room beside it keeps its place. */
+.enq-facts dd.rev-planned__day { order: -1; max-width: 172px; margin-top: 6px; text-wrap: balance; color: var(--enq-forest-ink); font-size: 14.5px; font-weight: 400; line-height: 1.35; letter-spacing: 0; }
+.rev-planned__line { margin: 0 0 8px; color: var(--enq-forest-ink); font-size: 15.5px; overflow-wrap: anywhere; }
+.rev-planned__order { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; }
+.rev-planned__order > li { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.rev-planned__time { color: var(--enq-forest-ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+.rev-planned__none { color: var(--enq-forest-ink-3); font-size: 13px; }
+.rev-planned__what { color: var(--enq-forest-ink); font-size: 15.5px; overflow-wrap: anywhere; }
+.rev-planned__more { display: block; margin-top: 2px; color: var(--enq-forest-ink-2); font-size: 13.5px; }
 
 /* The panel's closing words after a review leaves the queue. */
 .rev-panel .enq-overview h2:focus { outline: none; }
@@ -69,5 +60,4 @@
   .rev-stages .enq-stage { border-top: 0; }
   .rev-stages .enq-stage:nth-child(4) { padding-left: 10px; border-left: 1px solid #b9906f88; }
   .rev-stages .enq-stage:nth-child(4)[aria-pressed="true"]::after { left: 10px; }
-  .rev-plan { grid-template-columns: minmax(0, 1fr); }
 }

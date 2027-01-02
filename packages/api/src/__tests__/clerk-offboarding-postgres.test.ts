@@ -18,6 +18,7 @@ import { loadRoomDay } from "../services/room-day.js";
 import { proposeWindowCore } from "../services/window-proposals.js";
 import { cancelVenueInvitation, OnboardingConflict, prepareWorkspaceInvitation } from "../services/workspace-invitations.js";
 import { canAccessResource } from "../utils/query.js";
+import { guestsKept, plantGuests, seated } from "./helpers/plan-guest-cards.js";
 
 // ---------------------------------------------------------------------------
 // Clerk's user.deleted webhook offboards the person (T-672's follow-up), on
@@ -320,6 +321,18 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     expect(await enquiryOwner(enquiryId)).toBe(client.id);
     expect(record?.metadata).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
     expect(record?.summary).toBe("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
+  });
+
+  it("the guests kept with a customer's own plan go with the account, and those of a plan that the venue has stay until their day", async () => {
+    const venue = await venueWithEvent();
+    const client = await person(null, "client");
+    const own = randomUUID(), withVenue = await linkedLayout(venue, client.id);
+    await db.insert(schema.configurations).values({ id: own, venueId: venue.venueId, spaceId: venue.roomId, userId: client.id, name: "TEST ONLY plan", layoutStyle: LAYOUT_STYLES[0] });
+    for (const planId of [own, withVenue]) await plantGuests(pool, planId, { cards: [seated("TEST ONLY guest")] });
+
+    await deleteAccount(client.clerkId);
+
+    expect([(await guestsKept(pool, own)).names, (await guestsKept(pool, withVenue)).names]).toEqual([[], ["TEST ONLY guest"]]);
   });
 
   it("an invitation pending at the deletion is revoked, and a new account with the same email cannot accept it", async () => {

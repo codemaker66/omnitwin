@@ -262,8 +262,8 @@ export const HallkeeperSheetV2Schema = z.object({
   instructions: EventInstructionsSchema.nullable(),
   /**
    * The layout's gangway review as it stood when the sheet was assembled
-   * (configurations.metadata.gangwayReview, written by the planner): every
-   * pinch under the guidance, with the venue's decisions. Frozen with a
+   * (configurations.metadata.gangwayReview, written by the older planner or
+   * by the send of a plan kept as one document): every pinch under the guidance, with the venue's decisions. Frozen with a
    * submitted or approved snapshot, so the venue reviews what was sent.
    * Null when the layout has none; absent from older snapshots.
    */

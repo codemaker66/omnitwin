@@ -9,6 +9,7 @@ import { planSaveId } from "@omnitwin/types/plan-save-id";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
 import { planSends } from "../db/plan-schema.js";
+import { configurationReviewHistory } from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import type { RequestLimiter } from "../routes/layouts.js";
 import { closedSaving } from "../routes/plan-save-routes.js";
@@ -36,12 +37,20 @@ vi.mock("@clerk/backend", async (importOriginal) => ({
 }));
 
 /** What the stand-ins for the plan's read and for the record of the send that stands answer next, and what the first was asked. */
-const read = vi.hoisted(() => ({ opening: { kind: "not-found" } as unknown, asked: [] as unknown[], send: undefined as { readonly revision: number; readonly version: number } | undefined }));
+const read = vi.hoisted(() => ({ opening: { kind: "not-found" } as unknown, asked: [] as unknown[], hours: null as number | null, claim: false, claimAsked: [] as unknown[], send: undefined as { readonly revision: number; readonly version: number } | undefined, answer: undefined as { readonly at: Date } | undefined }));
 vi.mock("../services/plan-access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   openPlanFor: (_tx: unknown, ref: unknown, caller: unknown) => {
     read.asked.push({ ref, caller });
     return Promise.resolve(read.opening);
+  },
+}));
+/** Whether anything keeps a plan that is nobody's is asked of the database, and proven there (plan-claim-postgres.test.ts). */
+vi.mock("../services/plan-keep.js", () => ({ hoursUntilRemoved: () => Promise.resolve(read.hours) }));
+vi.mock("../services/plan-claim.js", () => ({
+  mayClaim: (_tx: unknown, plan: { readonly id: string }, reader: string, caller: { readonly claimSecret: string | null }) => {
+    read.claimAsked.push([plan.id, reader, caller.claimSecret]);
+    return Promise.resolve(read.claim);
   },
 }));
 
@@ -82,7 +91,7 @@ function record(change: Partial<PlanRecord> = {}): PlanRecord {
 }
 const opened = (reader: PlanReader, change: Partial<PlanRecord> = {}): PlanOpening => ({ kind: "open", plan: record(change), reader });
 
-/** A database that hands its caller a transaction only the record of a plan's sends may be read from: every other read here is the stand-in's. */
+/** A database that hands its caller a transaction only the record of a plan's sends and of its review may be read from: every other read here is the stand-in's. */
 const transactions = vi.fn();
 const NO_DATABASE: Database = {
   transaction: (work: (tx: unknown) => Promise<unknown>, settings: unknown) => {
@@ -90,7 +99,8 @@ const NO_DATABASE: Database = {
     return work({
       select: () => ({
         from: (table: unknown) => {
-          if (table !== planSends) throw new Error("Nothing but a plan's sends is read here");
+          if (table === configurationReviewHistory) return { where: () => ({ orderBy: () => ({ limit: () => Promise.resolve(read.answer === undefined ? [] : [read.answer]) }) }) };
+          if (table !== planSends) throw new Error("Nothing but a plan's sends and its review is read here");
           return { innerJoin: () => ({ where: () => ({ limit: () => Promise.resolve(read.send === undefined ? [] : [read.send]) }) }) };
         },
       }),
@@ -132,6 +142,7 @@ afterEach(async () => {
   read.opening = { kind: "not-found" };
   read.asked.length = 0;
   read.send = undefined;
+  read.answer = undefined;
   transactions.mockClear();
   codesRead.mockClear();
 });
@@ -394,9 +405,9 @@ describe("where a plan stands", () => {
     expect(answer.statusCode).toBe(200);
     const { data } = PlanStateAnswerSchema.parse(json(answer));
     expect(data).toEqual({
-      revision: 12, removals: 3, notesRemovedAt: 2, reviewStatus: "submitted", sentAt: null, savedSinceSent: null,
+      revision: 12, removals: 3, notesRemovedAt: 2, reviewStatus: "submitted", answeredAt: null, sentAt: null, savedSinceSent: null,
       access: { mode: "view", viewReason: "sent", withheld: [] },
-      savedAt: "2026-12-01T10:00:00.000Z", guests: null, serverNow: data.serverNow,
+      savedAt: "2026-12-01T10:00:00.000Z", removedAfterHours: null, canClaim: false, guests: null, guestCards: null, serverNow: data.serverNow,
     });
     expect(Date.parse(data.serverNow)).toBeGreaterThanOrEqual(before);
     expect(answer.body).not.toContain("CANARY");
@@ -413,6 +424,36 @@ describe("where a plan stands", () => {
     expect(PlanStateAnswerSchema.parse(json(await state(server))).data.access).toEqual({ mode: "view", viewReason: "sent", withheld: ["notes", "brief"] });
     read.opening = opened("owner", { space: { ...record().space, slug: "a-room-studio-does-not-furnish" } });
     expect(PlanStateAnswerSchema.parse(json(await state(server, bearer(OWNER)))).data.access.viewReason).toBe("room-not-furnished");
+  });
+
+  it("the state says how long after its last save a plan that is nobody's is removed, and asks that of no other plan", async () => {
+    const server = await serverWith();
+    const told = async (reader: PlanReader, change: Partial<PlanRecord>) => {
+      read.opening = opened(reader, change);
+      return PlanStateAnswerSchema.parse(json(await state(server, reader === "link" ? {} : bearer(OWNER)))).data.removedAfterHours;
+    };
+    for (const hours of [72, null]) {
+      read.hours = hours;
+      expect(await told("maker", { isPublicPreview: true, ownerId: null })).toBe(hours);
+      expect(await told("link", { isPublicPreview: true, ownerId: null })).toBe(hours);
+    }
+    read.hours = 72;
+    expect(await told("owner", {})).toBeNull();
+    expect(await told("venue", { ownerId: null })).toBeNull();
+    read.hours = null;
+  });
+
+  it("the state says whether this browser may put the plan in an account, by the rule of the load, and asks it for whoever reads", async () => {
+    const server = await serverWith();
+    read.opening = opened("maker", { isPublicPreview: true, ownerId: null });
+    read.claimAsked.length = 0;
+    for (const claim of [true, false]) {
+      read.claim = claim;
+      const answer = await state(server, { "x-plan-claim-secret": "a secret of this browser's" });
+      expect(PlanStateAnswerSchema.parse(json(answer)).data.canClaim).toBe(claim);
+    }
+    expect(read.claimAsked).toEqual([[PLAN, "maker", "a secret of this browser's"], [PLAN, "maker", "a secret of this browser's"]]);
+    read.claim = false;
   });
 
   it("the state says when a plan in review was sent and whether it was saved since, and that a plan kept as a document was saved when its document was", async () => {
@@ -437,6 +478,23 @@ describe("where a plan stands", () => {
     read.send = undefined;
     expect(await told("owner", { reviewStatus: "under_review", documentSavedAt: null }))
       .toEqual({ sentAt: "2026-12-24T09:30:00.123Z", savedSinceSent: null, savedAt: "2026-12-01T10:00:00.000Z" });
+  });
+
+  it("the state says when the venue answered, for a plan it sent back or turned down, and to nobody who holds only its link", async () => {
+    const server = await serverWith();
+    read.answer = { at: new Date("2026-12-24T11:45:00.123Z") };
+    const told = async (reviewStatus: PlanRecord["reviewStatus"], reader: PlanReader = "owner"): Promise<string | null> => {
+      read.opening = opened(reader, { planFormat: 2, reviewStatus, ...(reader === "link" ? { isPublicPreview: true, ownerId: null } : {}) });
+      return PlanStateAnswerSchema.parse(json(await state(server, reader === "link" ? {} : bearer(OWNER)))).data.answeredAt;
+    };
+    for (const status of ["changes_requested", "rejected"] as const) {
+      expect(await told(status), status).toBe("2026-12-24T11:45:00.123Z");
+      expect(await told(status, "link"), status).toBeNull();
+    }
+    for (const status of ["draft", "submitted", "under_review", "approved", "withdrawn", "archived"] as const) expect(await told(status), status).toBeNull();
+    // A plan that stands so with nobody's record of how: no time is made up.
+    read.answer = undefined;
+    expect(await told("rejected")).toBeNull();
   });
 
   it("a plan may be changed exactly when a save of it would be accepted", async () => {

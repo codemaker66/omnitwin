@@ -210,6 +210,23 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     expect(await db.select().from(schema.placedObjects).where(eq(schema.placedObjects.id, f.objectId))).toEqual([before]);
   });
 
+  it("names who is in a layout by their own names, and somebody of the platform's own as its support", async () => {
+    const f = await venueWithLayout();
+    const staff = await person(f.venueId, "staff");
+    const ours = await person(f.otherVenueId, "admin");
+    const both = await person(f.venueId, "manager");
+    await db.update(schema.users).set({ platformRole: "admin" }).where(eq(schema.users.id, ours.id));
+    await db.update(schema.users).set({ platformRole: "admin", name: "Works here too" }).where(eq(schema.users.id, both.id));
+    const asPlatform = (token: string): string => JSON.stringify({ ...(JSON.parse(token) as Record<string, unknown>), platformRole: "admin" });
+    await layoutSocket(f.configId, staff.token);
+    await layoutSocket(f.configId, asPlatform(ours.token));
+    const last = await layoutSocket(f.configId, asPlatform(both.token));
+    const { participants } = await last.next("live.hello") as unknown as { readonly participants: readonly { readonly userId: string; readonly name: string }[] };
+    expect(Object.fromEntries(participants.map(({ userId, name }) => [userId, name]))).toEqual({
+      [staff.id]: "Socket person", [ours.id]: "Venviewer support", [both.id]: "Works here too",
+    });
+  });
+
   // -------------------------------------------------------------------------
   // events-diary-5: /ws/diary
   // -------------------------------------------------------------------------

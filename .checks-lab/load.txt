@@ -1,0 +1,12 @@
+src/__tests__/protocol/company.test.ts
+src/__tests__/protocol/comes-in.test.ts
+src/__tests__/protocol/front-door.test.ts
+src/__tests__/protocol/page.test.ts
+src/__tests__/protocol/names.test.ts
+src/__tests__/protocol/guests.test.ts
+src/__tests__/protocol/guests-at-the-page.test.ts
+src/__tests__/browser/line.test.ts
+src/__tests__/browser/network.test.ts
+src/__tests__/browser/bridge-in-a-page.test.ts
+src/__tests__/browser/parts.test.ts
+src/__tests__/kit/stand-in.test.ts

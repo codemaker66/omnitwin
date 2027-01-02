@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   REDACTED_HEALTH_TEXT,
@@ -87,6 +88,34 @@ describe("redactHealthFreeTextInString", () => {
   it("scrubs a single-quoted value as Node's inspect prints it, commas and all", () => {
     const text = "{ vegan: 2, otherAllergies: 'peanut, sesame' }";
     expect(redactHealthFreeTextInString(text)).toBe(`{ vegan: 2, otherAllergies: ${REDACTED_HEALTH_TEXT} }`);
+  });
+
+  // A guest's card, kept with a plan: their name, whom they came with, and everything they need.
+  const CARD = { guestName: "Zephyrine O'Quill", guestParty: "Quillfeather", guestNeeds: { wheelchair: true, chairAway: true, diet: "vegan", halal: false, child: false, allergy: true, guestAllergens: `a "nut" } or sesame` } };
+  const TOLD = ["Zephyrine", "Quill", "wheelchair", "vegan", "nut", "sesame"];
+
+  it("blanks a guest's card in an object, and the record of their needs whole", () => {
+    expect(redactHealthFreeText({ cards: [{ ...CARD, seatId: "s" }], revision: 2 })).toEqual({
+      cards: [{ seatId: "s", guestName: REDACTED_HEALTH_TEXT, guestParty: REDACTED_HEALTH_TEXT, guestNeeds: REDACTED_HEALTH_TEXT }], revision: 2,
+    });
+  });
+
+  it.each([
+    ["JSON", JSON.stringify(CARD)],
+    ["JSON with room in it", JSON.stringify(CARD, null, 2)],
+    ["JSON inside JSON", JSON.stringify({ level: 50, err: { params: [JSON.stringify([CARD])] } })],
+    ["as Node prints an object", inspect(CARD)],
+    ["as Node prints one, in a log line", JSON.stringify({ level: 50, msg: inspect(CARD) })],
+    ["text", `guestName=Zephyrine Quill; guestParty: Quillfeather`],
+  ])("blanks a guest's card in %s", (_what, text) => {
+    const scrubbed = redactHealthFreeTextInString(text);
+    for (const word of TOLD) expect(scrubbed, word).not.toContain(word);
+    if (text.startsWith("{\"")) expect(() => JSON.parse(scrubbed) as unknown).not.toThrow();
+  });
+
+  it("keeps a finished log line valid when its message ends in the key", () => {
+    const line = JSON.stringify({ level: 30, msg: "no guestName: ", time: 1, guestNeeds: null });
+    expect(() => JSON.parse(redactHealthFreeTextInString(line)) as unknown).not.toThrow();
   });
 
   it("returns text without the key unchanged", () => {

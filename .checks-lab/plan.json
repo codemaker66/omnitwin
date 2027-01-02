@@ -1,0 +1,126 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/every-case.json\""
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 2 2"
+    },
+    {
+     "name": "hours-of-company",
+     "run": "node .checks-lab/many.mjs 2 company src/__tests__/protocol/sessions.company.test.ts 18400001 6 1000 4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "planted-in-the-bridge-2",
+     "run": "node .checks-lab/planted.mjs 1 2 3"
+    },
+    {
+     "name": "hours-with-colleagues-saving",
+     "run": "node .checks-lab/many.mjs 3 comes-in src/__tests__/protocol/sessions.comes-in.test.ts 18410001 8 1000 4"
+    },
+    {
+     "name": "days-of-guests",
+     "run": "node .checks-lab/many.mjs 3 days src/__tests__/protocol/sessions.guests.test.ts 18420001 3 1000 4"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "a-database",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "who-is-in-a-room-by-name",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/platform-db.sh who-is-here 1 1 src/__tests__/socket-identity-postgres.test.ts"
+    },
+    {
+     "name": "the-live-line-of-the-server",
+     "dir": "packages/api",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/layout-socket.test.ts src/__tests__/websocket-lifecycle.test.ts src/__tests__/ws/layout-live-hostile.test.ts src/__tests__/ws/layout-live.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    },
+    {
+     "name": "the-new-cases-under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "sessions-at-the-page",
+     "run": "node .checks-lab/many.mjs 4 at-the-page src/__tests__/protocol/sessions.guests-at-the-page.test.ts 18430001 5 1000 4"
+    }
+   ]
+  }
+ }
+}

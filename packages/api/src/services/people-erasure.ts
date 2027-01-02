@@ -52,6 +52,7 @@ import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
+import { eraseFromPlanGuests } from "./plan-guest-erasure.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
@@ -175,6 +176,10 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 //     erased whole (migration 0108): on a booking pencilled from their
 //     enquiries it always is; on their other bookings, and on another
 //     person's deal made from their enquiry, when it names them.
+//   - the guests kept with a layout of theirs (their names and what they
+//     need, services/plan-guest-erasure.ts) go, every one of them: the layout
+//     was the reason to keep them. With a layout that is another person's too
+//     only a guest who bears the erased name goes (ownLayoutIds);
 //   - a supplier arrival keeps its supplier's name, category and door, and
 //     the door history keeps its copy of the supplier's name: the name and
 //     the door are the venue's record of who was in the building (Blake, 12
@@ -213,6 +218,8 @@ export interface RemovedCounts {
    *  change feed entries, notices; and a thing of a night whose photographs
    *  went. */
   readonly reworded: number;
+  /** Guests kept with a layout who went, or lost a word that named the person. */
+  readonly planGuests: number;
 }
 
 export interface ErasureCounts extends RemovedCounts {
@@ -342,6 +349,10 @@ export interface ErasureRecords extends WorkRecords {
    *  own and nearby), and of an account of theirs when they asked to be
    *  erased: the day-of contact and notes there name people. */
   readonly layoutIds: readonly string[];
+  /** Of those layouts, the ones that are nobody else's (forNobodyElse). The
+   *  guests kept with these go with the person; of the rest, only a guest who
+   *  bears their name. */
+  readonly ownLayoutIds: readonly string[];
   /** Of those layouts, the pieces and saved revisions whose text names them. */
   readonly pieceIds: readonly string[];
   readonly revisionIds: readonly string[];
@@ -636,7 +647,7 @@ async function ownHouseholds(
   return { householdIds, sharedHouseholdIds, handedOver };
 }
 
-type RecordsBase = Omit<ErasureRecords, keyof WorkRecords | "nearby" | "givenOn" | "dealEventIds" | "guardEventIds" | "layoutIds" | "pieceIds"
+type RecordsBase = Omit<ErasureRecords, keyof WorkRecords | "nearby" | "givenOn" | "dealEventIds" | "guardEventIds" | "layoutIds" | "ownLayoutIds" | "pieceIds"
   | "revisionIds" | "elsewhere" | "decisionIds">;
 
 function idsOf(rows: readonly { readonly id: string | null }[]): readonly string[] {
@@ -964,6 +975,27 @@ function sameRows(before: readonly Readonly<Record<string, string | null>>[], no
 }
 
 /**
+ * Of these layouts, those that no record of another person leads to: no event, proposal or enquiry but the erased
+ * person's own. A house layout can be linked to two clients' events, and a deal given on keeps its layout. Whatever else
+ * was kept with such a layout is that other person's too, and their event is still to come.
+ */
+async function forNobodyElse(
+  tx: PeopleTx, layoutIds: readonly string[], theirs: { readonly eventIds: readonly string[]; readonly proposalIds: readonly string[]; readonly enquiryIds: readonly string[] },
+): Promise<readonly string[]> {
+  if (layoutIds.length === 0) return [];
+  const others = new Set(idsOf([
+    ...await tx.select({ id: eventConfigurationLinks.configurationId }).from(eventConfigurationLinks)
+      .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
+      .where(allOf(inArray(eventConfigurationLinks.configurationId, [...layoutIds]), isNull(events.deletedAt), notAmong(eventConfigurationLinks.eventId, theirs.eventIds))),
+    ...await tx.select({ id: proposals.configurationId }).from(proposals)
+      .where(allOf(inArray(proposals.configurationId, [...layoutIds]), notAmong(proposals.id, theirs.proposalIds))),
+    ...await tx.select({ id: enquiries.configurationId }).from(enquiries)
+      .where(allOf(inArray(enquiries.configurationId, [...layoutIds]), notAmong(enquiries.id, theirs.enquiryIds))),
+  ]));
+  return layoutIds.filter((id) => !others.has(id));
+}
+
+/**
  * The deals, proposals, events and bookings around the enquiries and
  * accounts. Another live person's deal made from their enquiry is that
  * person's ("nearby"), with its proposals, the events of its deal and of its
@@ -1216,6 +1248,8 @@ async function around(
   const nearBookingIds = nearBookings.map((row) => row.id);
   const locked = new Set(bookingsFound);
   if (options.lock && [...ownBookingIds, ...nearBookingIds].some((id) => !locked.has(id))) throw new ErasureMovedOn();
+  // With the layouts held nothing can be made to point at one any more.
+  const ownLayoutIds = await forNobodyElse(tx, layoutIds, { eventIds, proposalIds, enquiryIds });
   return {
     ...base,
     dealIds,
@@ -1223,6 +1257,7 @@ async function around(
     eventIds,
     bookingIds: [...ownBookingIds],
     layoutIds,
+    ownLayoutIds,
     pieceIds: named.pieceIds,
     revisionIds: named.revisionIds,
     elsewhere,
@@ -1756,6 +1791,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
+  // The guests kept with those layouts, which are held since around(). A kept person's old enquiry erases nobody.
+  const guestsOfPlans = ofAKeptPerson(records) ? 0 : await eraseFromPlanGuests(tx, {
+    names, ownPlanIds: records.ownLayoutIds, othersPlanIds: records.layoutIds.filter((id) => !records.ownLayoutIds.includes(id)),
+  });
   // Every night the venue closed, whoever's booking it was: a colleague's words about a broken chair can name them.
   // Photographs go from their own bookings alone, and stay when only a kept person's old enquiry goes: that erases nobody.
   const pictured = ofAKeptPerson(records) ? [] : records.bookingIds;
@@ -1815,6 +1854,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     notices: proposalNotices.length + enquiryNotices,
     proposals: distinct([...accepted.map((row) => row.id), ...retitled, ...reversioned]).length,
     reworded: changed.size + unnamed.length,
+    planGuests: guestsOfPlans,
   };
 }
 
@@ -2374,8 +2414,9 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
  * same and keeps its digest. When it was saved, and by whom, stay: an erasure
  * is not a save. A layout with no stored document is given none. A saved
  * revision that holds a stored document has it reworded by the same rule, and
- * so has a sheet that holds the plan as it was sent, whose digest stays, being
- * the version's name (sheetPayloadWithoutNames).
+ * the rows it holds by the rule of the pieces themselves; so has a sheet that
+ * holds the plan as it was sent, whose digest stays, being the version's name
+ * (sheetPayloadWithoutNames).
  * Each layout in which any of these changed has its count of removals
  * advanced by one, once however many of its rows changed, on the row held
  * since around(): the save of a stored document compares the count with the
