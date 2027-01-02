@@ -1,0 +1,31 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "lead-wednesday-1-1",
+     "dir": ".",
+     "run": "mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && cp .checks-lab/laid-1.txt \".checks-lab/extra/packages/api/src/__tests__/confirm-by-rule-postgres.test.ts\" && mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && mkdir -p \".checks-lab/extra/packages/types/src/__tests__\" && cp .checks-lab/laid-3.txt \".checks-lab/extra/packages/types/src/__tests__/confirm-rule.test.ts\" && mkdir -p \".checks-lab/extra/packages/web/src/api/__tests__\" && cp .checks-lab/laid-4.txt \".checks-lab/extra/packages/web/src/api/__tests__/diary-transition.test.ts\" && mkdir -p \".checks-lab/extra/packages/web/src/components/dashboard/enquiries/__tests__\" && cp .checks-lab/laid-5.txt \".checks-lab/extra/packages/web/src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx\" && mkdir -p \".checks-lab/extra/packages/web/src/pages/diary/components/__tests__\" && cp .checks-lab/laid-6.txt \".checks-lab/extra/packages/web/src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx\" && mkdir -p \".checks-lab/extra/packages/web/src/pages/diary/lib/__tests__\" && cp .checks-lab/laid-7.txt \".checks-lab/extra/packages/web/src/pages/diary/lib/__tests__/board-overview.test.ts\" && rm .checks-lab/laid-*.txt && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-wednesday-1-1; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "lead-wednesday-1-db-55476",
+     "dir": ".",
+     "run": "mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && cp .checks-lab/laid-1.txt \".checks-lab/extra/packages/api/src/__tests__/confirm-by-rule-postgres.test.ts\" && mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && mkdir -p \".checks-lab/extra/packages/types/src/__tests__\" && cp .checks-lab/laid-3.txt \".checks-lab/extra/packages/types/src/__tests__/confirm-rule.test.ts\" && mkdir -p \".checks-lab/extra/packages/web/src/api/__tests__\" && cp .checks-lab/laid-4.txt \".checks-lab/extra/packages/web/src/api/__tests__/diary-transition.test.ts\" && mkdir -p \".checks-lab/extra/packages/web/src/components/dashboard/enquiries/__tests__\" && cp .checks-lab/laid-5.txt \".checks-lab/extra/packages/web/src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx\" && mkdir -p \".checks-lab/extra/packages/web/src/pages/diary/components/__tests__\" && cp .checks-lab/laid-6.txt \".checks-lab/extra/packages/web/src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx\" && mkdir -p \".checks-lab/extra/packages/web/src/pages/diary/lib/__tests__\" && cp .checks-lab/laid-7.txt \".checks-lab/extra/packages/web/src/pages/diary/lib/__tests__/board-overview.test.ts\" && rm .checks-lab/laid-*.txt && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-wednesday-1-db-55476; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "lead-wednesday-1-db-55477",
+     "dir": ".",
+     "run": "mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && cp .checks-lab/laid-1.txt \".checks-lab/extra/packages/api/src/__tests__/confirm-by-rule-postgres.test.ts\" && mkdir -p \".checks-lab/extra/packages/api/src/__tests__\" && mkdir -p \".checks-lab/extra/packages/types/src/__tests__\" && cp .checks-lab/laid-3.txt \".checks-lab/extra/packages/types/src/__tests__/confirm-rule.test.ts\" && mkdir -p \".checks-lab/extra/packages/web/src/api/__tests__\" && cp .checks-lab/laid-4.txt \".checks-lab/extra/packages/web/src/api/__tests__/diary-transition.test.ts\" && mkdir -p \".checks-lab/extra/packages/web/src/components/dashboard/enquiries/__tests__\" && cp .checks-lab/laid-5.txt \".checks-lab/extra/packages/web/src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx\" && mkdir -p \".checks-lab/extra/packages/web/src/pages/diary/components/__tests__\" && cp .checks-lab/laid-6.txt \".checks-lab/extra/packages/web/src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx\" && mkdir -p \".checks-lab/extra/packages/web/src/pages/diary/lib/__tests__\" && cp .checks-lab/laid-7.txt \".checks-lab/extra/packages/web/src/pages/diary/lib/__tests__/board-overview.test.ts\" && rm .checks-lab/laid-*.txt && { unset $(env | grep -oE '^VENVIEWER_[A-Z_]+_DATABASE_URL'); bash .checks-lab/run.sh lead-wednesday-1-db-55477; s=$?; [ -d lab-out ] && cp -r lab-out \"$LAB_OUT/laid-out\"; exit $s; }"
+    }
+   ]
+  }
+ }
+}

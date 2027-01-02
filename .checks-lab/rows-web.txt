@@ -1,0 +1,116 @@
+%% send1116w SA the reason does not go over the live channel
+@K1
+payload: { toState, note, hold, lostReason, seen, exceptionReason }
+=>
+payload: { toState, note, hold, lostReason, seen }
+@@
+%% send1116w SB the reason does not go over the plain request
+@K1
+{ toState, note, hold, lostReason, seen, exceptionReason }, undefined, TransitionReplySchema
+=>
+{ toState, note, hold, lostReason, seen }, undefined, TransitionReplySchema
+@@
+%% drawer1116w DG a reason that is taken no longer is lost without a word
+@K2
+    // A reason is taken no longer: what was written is said, never lost.
+    sayNotSaved(exceptionGiven());
+
+=>
+
+@@
+%% drawer1116w DD a reason is lost without a word where a colleague has ended it
+@K2
+...(pastConfirming ? exceptionGiven() : []),
+=>
+...(pastConfirming && !hasEnded ? exceptionGiven() : []),
+@@
+%% drawer1116w DE a save of the form closes the open question
+@K2
+ending !== null || promotion !== null || exceptionOpen;
+=>
+ending !== null || promotion !== null;
+@@
+%% drawer1116w DJ Escape closes the drawer with the question open
+@K2
+      else if (exceptionOpen) leaveUnconfirmed();
+
+=>
+
+@@
+%% drawer1116w DC the question stands on after the booking is confirmed
+@K2
+const exceptionOpen = exceptionAsked && transitions.includes("ink");
+=>
+const exceptionOpen = exceptionAsked;
+@@
+%% drawer1116w JB somebody else's join is called one's own
+@K3
+if (now.eventId !== eventId || now.status !== "active") go(
+=>
+if (now.eventId === "x") go(
+@@
+%% drawer1116w JD a refusal after the drawer has gone is not said
+@K3
+onSaidAfterClosing(BOARD_COPY.drawer.unheard.refusedAfter(booking.title, why));
+=>
+
+@@
+%% drawer1116w JE Escape closes the drawer while the join is on its way
+@K3
+(step.at !== "choosing" && step.at !== "sending")
+=>
+step.at !== "choosing"
+@@
+%% drawer1116w JL an older answer covers the refusal
+@K4
+outRef.current?.abort();
+=>
+
+@@
+%% drawer1116w JM a read that nobody answers never ends
+@K4
+settle("failed");
+      controller.abort();
+    }, READ_LIMIT_MS
+=>
+controller.abort();
+    }, READ_LIMIT_MS
+@@
+%% drawer1116w JN a booking that was moved is not read again
+@K4
+[bookingId, eventId, standing, asked]
+=>
+[bookingId, eventId, asked]
+@@
+%% drawer1116w JQ the answer to an older search is shown
+@K5
+if (controller.signal.aborted) return;
+      setFound
+=>
+setFound
+@@
+%% ready1116w RE the one just confirmed is offered again
+@K6
+next !== null && !(confirmed && next.first.booking.id === about) ? next : null
+=>
+next
+@@
+%% ready1116w PG a press does not say which event the booking was seen with
+@K7
+eventId: booking.eventId, startsAt
+=>
+eventId: null, startsAt
+@@
+%% ready1116w PJ an answer for a venue that was left is told
+@K8
+if (controller.signal.aborted) return;
+        lastReadMs
+=>
+lastReadMs
+@@
+%% board1116w BN one that has ended is ready by an older answer
+@K9
+entry.status === "active" && (entry.kind
+=>
+(entry.kind
+@@

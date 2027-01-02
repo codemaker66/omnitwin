@@ -1,0 +1,56 @@
+{
+ "send1116w": [
+  "web",
+  [
+   "src/api/__tests__/diary-transition.test.ts"
+  ]
+ ],
+ "drawer1116w": [
+  "web",
+  [
+   "src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx"
+  ]
+ ],
+ "ready1116w": [
+  "web",
+  [
+   "src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx"
+  ]
+ ],
+ "board1116w": [
+  "web",
+  [
+   "src/pages/diary/lib/__tests__/board-overview.test.ts"
+  ]
+ ],
+ "list1116t": [
+  "types",
+  [
+   "src/__tests__/confirm-rule.test.ts"
+  ]
+ ],
+ "told1116a": [
+  "api",
+  [
+   "src/__tests__/confirm-by-rule-postgres.test.ts"
+  ]
+ ],
+ "joined1116a": [
+  "api",
+  [
+   "src/__tests__/confirm-by-rule-postgres.test.ts"
+  ]
+ ],
+ "facts1116a": [
+  "api",
+  [
+   "src/__tests__/confirm-by-rule-postgres.test.ts"
+  ]
+ ],
+ "kept1116a": [
+  "api",
+  [
+   "src/__tests__/people-erasure-postgres.test.ts"
+  ]
+ ]
+}

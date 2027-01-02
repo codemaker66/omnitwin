@@ -1,0 +1,18 @@
+{
+ "K1": "packages/web/src/api/diary.ts",
+ "K2": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+ "K3": "packages/web/src/pages/diary/components/JoinToEnquiry.tsx",
+ "K4": "packages/web/src/pages/diary/hooks/useBookingReadiness.ts",
+ "K5": "packages/web/src/pages/diary/hooks/useJoinOptions.ts",
+ "K6": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+ "K7": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+ "K8": "packages/web/src/components/dashboard/enquiries/use-ready-to-confirm.ts",
+ "K9": "packages/web/src/pages/diary/lib/board-overview.ts",
+ "K10": "packages/types/src/booking.ts",
+ "K11": "packages/api/src/routes/proposals.ts",
+ "K12": "packages/api/src/services/join-booking.ts",
+ "K13": "packages/api/src/services/proposal-days.ts",
+ "K14": "packages/api/src/services/booking-readiness.ts",
+ "K15": "packages/api/src/routes/confirm-rule.ts",
+ "K16": "packages/api/src/services/people-erasure.ts"
+}

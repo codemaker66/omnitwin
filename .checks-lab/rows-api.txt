@@ -1,0 +1,76 @@
+%% list1116t TF a confirmed booking may stand on the list of what is ready
+@K10
+(entry.kind === "hold" || entry.kind === "prospect") && entry.status === "active",
+  { message: "Only an active booking that is not confirmed yet
+=>
+entry.status === "active",
+  { message: "Only an active booking that is not confirmed yet
+@@
+%% told1116a SL acceptance by a status step tells nobody
+@K11
+if (parsed.data.status === "accepted") await besideTheRequest(
+=>
+if (parsed.data.status === "accepted" && request.id === "") await besideTheRequest(
+@@
+%% joined1116a JW one that waits on a deal is offered
+@K12
+reached.kind === "several" || reached.kind === "waits" ||
+=>
+reached.kind === "several" ||
+@@
+%% facts1116a DF interest only counts for the run
+@K13
+inArray(bookings.kind, ["hold", "ink"])
+=>
+inArray(bookings.kind, ["hold", "ink", "prospect"])
+@@
+%% facts1116a DK another proposal's deposit is the same
+@K13
+ && basis.accepted.proposalId === proposalId
+=>
+
+@@
+%% facts1116a RK the first acceptance is the day said
+@K14
+.orderBy(asc(proposalStatusHistory.createdAt))
+=>
+.orderBy(desc(proposalStatusHistory.createdAt))
+@@
+%% facts1116a RL one that is over keeps its deposit
+@K14
+new Set(["draft", "sent", "changes_requested"])
+=>
+new Set(["draft", "sent", "changes_requested", "withdrawn", "declined", "expired"])
+@@
+%% facts1116a JK join: archived from anything offered
+@K12
+offers.filter(({ id }) => accepted.has(id))
+=>
+offers
+@@
+%% facts1116a JM join: an enquiry beside its own accepted proposal
+@K12
+if (eventId === null || !offered.has(eventId)) found.push
+=>
+found.push
+@@
+%% facts1116a JN join: its own event offered
+@K12
+const anotherEvent = booking.eventId === null ? undefined : or(
+=>
+const anotherEvent = booking.eventId !== "" ? undefined : or(
+@@
+%% facts1116a RI a deleted venue takes a rule
+@K15
+and(eq(venues.id, venueId), isNull(venues.deletedAt))
+=>
+eq(venues.id, venueId)
+@@
+%% kept1116a EK a kept person's spare enquiry takes the reason
+@K16
+const leaving = new Set(ofAKeptPerson(records) ? [] : records.enquiries.map((row) => row.id));
+  const mentions
+=>
+const leaving = new Set(records.enquiries.map((row) => row.id));
+  const mentions
+@@
