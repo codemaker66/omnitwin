@@ -300,10 +300,11 @@ const NO_USES: readonly RoomUse[] = [];
 
 /** What a room with no slot under way or to come says of itself, or null when
  *  the lines of what it is wanted for say it: it is neither done nor free
- *  while one of them is not over. */
+ *  while one of them is not over. "Done" is what a person presses, so a
+ *  booking whose time has passed is not said to be that. */
 function quietLine(day: RoomDay, uses: readonly RoomUse[]): string | null {
   if (uses.some((use) => use.state !== "over")) return null;
-  return day.slots.length > 0 || uses.length > 0 ? "Done for the day." : "Nothing scheduled.";
+  return day.slots.length > 0 || uses.length > 0 ? "Nothing more booked." : "Nothing scheduled.";
 }
 
 /** One room's card: its photograph, its name, the room as it is now, why it

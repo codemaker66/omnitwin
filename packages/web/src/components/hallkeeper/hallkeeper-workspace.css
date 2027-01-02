@@ -304,6 +304,11 @@
   font: 500 16px/1.5 Inter, system-ui, sans-serif;
   color: var(--muted);
 }
+/* Words where the hour would stand: on two lines, no wider than an hour's card. */
+.hkf-time-card strong > .hkf-time-unset {
+  display: block;
+  max-width: 15ch;
+}
 .hkf-time-note {
   max-width: 28ch;
   margin-top: 4px;
@@ -702,6 +707,14 @@
    contrast (a disabled row fades to half), and only the pointer says so. */
 .hkf-check-task[aria-readonly="true"] {
   cursor: default;
+}
+/* Its checks are not read yet: the row reads at full contrast, and its box is
+   only the place where a check will show. */
+.hkf-app .hkf-check-unread:disabled {
+  opacity: 1;
+}
+.hkf-check-unread .hkf-checkbox {
+  opacity: 0.35;
 }
 .hkf-check-task[aria-checked="true"] .hkf-checkbox {
   background: #68825e;

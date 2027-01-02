@@ -21,7 +21,7 @@ import { PLAN_SEND_KEY_HEADER, PlanSendRequestSchema, type PlanMovedDetails, typ
 import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat } from "../lib/plan-format.js";
 import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { canAccessResource } from "../utils/query.js";
+import { canAccessResource, canManageVenue } from "../utils/query.js";
 import { sendEmailAsync } from "../services/email.js";
 import {
   configApproved,
@@ -662,6 +662,16 @@ interface ReviewRoutesOpts {
   readonly db: Database;
 }
 
+/**
+ * A version as this reader is given it. Whoever sent the layout, its event's hours were written into the version as they
+ * then stood; a reader who is not one of the venue's own people is told only that the venue has them. Whoever is let in
+ * to the event reads its hours on the sheet itself, from the Diary as it is now.
+ */
+function versionFor(user: JwtUser, venueId: string, version: ConfigurationSheetSnapshot): ConfigurationSheetSnapshot {
+  if (version.payload.timing === null || canManageVenue(user, venueId)) return version;
+  return { ...version, payload: { ...version.payload, timing: null, hoursWithVenue: true } };
+}
+
 export async function configurationReviewRoutes(
   server: FastifyInstance,
   opts: ReviewRoutesOpts,
@@ -859,13 +869,13 @@ export async function configurationReviewRoutes(
     }
 
     if (submittedAt === null) {
-      return { data: { created: false, snapshot, reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
+      return { data: { created: false, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
     }
 
     incrementCounter("configuration_review_transition_total", { from: config.reviewStatus, to: "submitted" });
 
     if (body.data.notifyTeam) await announceSubmission(request, config, snapshot, submittedAt);
-    return { data: { created, snapshot, reviewStatus: "submitted" as const,
+    return { data: { created, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: "submitted" as const,
       notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
   });
 
@@ -1602,6 +1612,6 @@ export async function configurationReviewRoutes(
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
     }
 
-    return { data: snapshot };
+    return { data: versionFor(request.user, config.venueId, snapshot) };
   });
 }

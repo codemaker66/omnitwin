@@ -1,6 +1,7 @@
 import {
   HallkeeperSheetSummarySchema,
   sheetTimes,
+  tickStandsFor,
   type HallkeeperSheetSummary,
   type HallkeeperSheetV2,
 } from "@omnitwin/types";
@@ -10,9 +11,10 @@ import {
 //
 // "Ready by 16:00 · 12 of 43 checked" is counted exactly as the sheet counts
 // it: every row of every zone of every phase, and a row is checked when its
-// key carries a check mark. Marks left on keys a re-save removed are not
-// counted, because the sheet does not show them. Pure, so the count is
-// tested without a database.
+// key carries a check mark given to the number it reads now (tickStandsFor):
+// 2 round tables ticked are not 12 round tables set. Marks left on keys a
+// re-save removed are not counted, because the sheet does not show them. Pure,
+// so the count is tested without a database.
 //
 // Its Ready by is the printed sheet's (sheetTimes): the planner's final-touches
 // time, else when guests come in. It used to send timing.setupBy, which is
@@ -33,13 +35,20 @@ export interface SummaryOptions {
   readonly setupFrom?: boolean;
 }
 
+/** A row's stored check mark, and what the row read when it was given. */
+export interface CheckMark {
+  readonly rowKey: string;
+  /** Null on a mark that carries no number. */
+  readonly quantity: number | null;
+}
+
 export function summarizeSheet(
   configId: string,
   sheet: Pick<HallkeeperSheetV2, "phases" | "timing" | "instructions">,
-  checkedKeys: Iterable<string>,
+  marks: Iterable<CheckMark>,
   options: SummaryOptions = {},
 ): HallkeeperSheetSummary {
-  const marked = new Set(checkedKeys);
+  const marked = new Map([...marks].map((mark) => [mark.rowKey, mark.quantity]));
   const rows = sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows));
   const times = sheetTimes(sheet);
   return HallkeeperSheetSummarySchema.parse({
@@ -52,6 +61,6 @@ export function summarizeSheet(
     eventStart: times.guestsIn,
     ...(options.setupFrom === true ? { setupFrom: times.setupFrom } : {}),
     total: rows.length,
-    checked: rows.filter((row) => marked.has(row.key)).length,
+    checked: rows.filter((row) => marked.has(row.key) && tickStandsFor(marked.get(row.key), row.qty)).length,
   });
 }

@@ -9,6 +9,9 @@
   border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
   border-left-width: 4px;
   border-radius: 8px;
+  /* It takes the keyboard when it comes, and comes to rest below the staff
+     header, which stays at the top of the screen (166px tall on a phone). */
+  scroll-margin-block: 190px 24px;
 }
 
 .saved-or-yours:focus-visible {
