@@ -1,0 +1,160 @@
+[
+ {
+  "name": "the button to start again stands there although nothing was changed",
+  "file": "src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "          {differs && (\n            <button type=\"button\" className=\"enq-quiet\" data-testid=\"composer-start-again\"",
+  "to": "          {(differs) || (\n            <button type=\"button\" className=\"enq-quiet\" data-testid=\"composer-start-again\"",
+  "tests": [
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+  ],
+  "old": [
+   "src/components/dashboard/__tests__/zz-before-ProposalsDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "one unsaved version alone does not hold the page",
+  "file": "src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0",
+  "to": "  const unsaved = drafts.size > 0 + 1 || kept.size > 0 || contractTerms.size > 0",
+  "tests": [
+   "src/components/dashboard/proposals/__tests__/proposal-memory.test.ts",
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+  ],
+  "old": [
+   "src/components/dashboard/__tests__/zz-before-ProposalsDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "one kept version alone does not hold the page",
+  "file": "src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0",
+  "to": "  const unsaved = drafts.size > 0 || kept.size > 0 + 1 || contractTerms.size > 0",
+  "tests": [
+   "src/components/dashboard/proposals/__tests__/proposal-memory.test.ts",
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+  ],
+  "old": [
+   "src/components/dashboard/__tests__/zz-before-ProposalsDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "one contract's terms alone do not hold the page",
+  "file": "src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0",
+  "to": "  const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0 + 1",
+  "tests": [
+   "src/components/dashboard/proposals/__tests__/proposal-memory.test.ts",
+   "src/components/dashboard/__tests__/ProposalsDesk.test.tsx"
+  ],
+  "old": [
+   "src/components/dashboard/__tests__/zz-before-ProposalsDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "no reader of a wall clock is ever made",
+  "file": "src/pages/diary/lib/board-time.ts",
+  "from": "  let formatter = formatterCache.get(timeZone);\n  if (formatter === undefined) {",
+  "to": "  let formatter = formatterCache.get(timeZone);\n  if (false) {",
+  "tests": [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx"
+  ],
+  "old": [
+   "src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.room-and-seen.test.tsx"
+  ]
+ },
+ {
+  "name": "a time is told by the machine's own zone",
+  "file": "src/pages/diary/lib/board-time.ts",
+  "from": "`time:${timeZone}`, {\n    timeZone,",
+  "to": "`time:${timeZone}`, {\n    timeZone: undefined,",
+  "tests": [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+  ],
+  "old": [
+   "src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.test.tsx"
+  ]
+ },
+ {
+  "name": "the minutes of a time have a length that no browser knows",
+  "file": "src/pages/diary/lib/board-time.ts",
+  "from": "    minute: \"2-digit\",\n    hourCycle: \"h23\",\n  }).format(new Date(ms));",
+  "to": "    minute: \"2-digit~\",\n    hourCycle: \"h23\",\n  }).format(new Date(ms));",
+  "tests": [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx"
+  ],
+  "old": [
+   "src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.room-and-seen.test.tsx"
+  ]
+ },
+ {
+  "name": "a day's name has a length that no browser knows",
+  "file": "src/pages/diary/lib/board-time.ts",
+  "from": "`day:${timeZone}`, {\n    timeZone,\n    weekday: \"short\",\n    day: \"numeric\",\n    month: \"short\",",
+  "to": "`day:${timeZone}`, {\n    timeZone,\n    weekday: \"short~\",\n    day: \"numeric\",\n    month: \"short\",",
+  "tests": [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx"
+  ],
+  "old": [
+   "src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.room-and-seen.test.tsx",
+   "src/pages/diary/__tests__/zz-before-DiaryBoardPage.test.tsx"
+  ]
+ },
+ {
+  "name": "a day's month has a length that no browser knows",
+  "file": "src/pages/diary/lib/board-time.ts",
+  "from": "`day:${timeZone}`, {\n    timeZone,\n    weekday: \"short\",\n    day: \"numeric\",\n    month: \"short\",",
+  "to": "`day:${timeZone}`, {\n    timeZone,\n    weekday: \"short\",\n    day: \"numeric\",\n    month: \"short~\",",
+  "tests": [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+  ],
+  "old": [
+   "src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.test.tsx"
+  ]
+ },
+ {
+  "name": "a day's name beside its year has a length that no browser knows",
+  "file": "src/pages/diary/lib/board-time.ts",
+  "from": "`dayfull:${timeZone}`, {\n    timeZone,\n    weekday: \"short\",",
+  "to": "`dayfull:${timeZone}`, {\n    timeZone,\n    weekday: \"short~\",",
+  "tests": [
+   "src/pages/diary/lib/__tests__/board-time.test.ts",
+   "src/pages/diary/__tests__/DiaryBoardPage.test.tsx"
+  ],
+  "old": [
+   "src/pages/diary/__tests__/zz-before-DiaryBoardPage.test.tsx"
+  ]
+ },
+ {
+  "name": "the log of the layout that is left is not sent when another opens",
+  "file": "src/stores/editor-store.ts",
+  "from": "      if (previousRevision !== null && !previousWasPublic) {\n        flushActionLogToServer(previousRevision);",
+  "to": "      if ((previousRevision) === (null) && !previousWasPublic) {\n        flushActionLogToServer(previousRevision);",
+  "tests": [
+   "src/stores/__tests__/editor-store-guest-notes.test.ts",
+   "src/stores/__tests__/editor-store-action-log.test.ts",
+   "src/stores/__tests__/action-log-sync.test.ts",
+   "src/stores/__tests__/planner-action-log.test.ts"
+  ],
+  "old": [
+   "src/stores/__tests__/zz-before-editor-store-guest-notes.test.ts"
+  ]
+ },
+ {
+  "name": "the dots that move are never made",
+  "file": "src/components/shared/Activity.tsx",
+  "from": "  let dots = made.get(compact);\n  if (dots === undefined) {",
+  "to": "  let dots = made.get(compact);\n  if ((dots) !== (undefined)) {",
+  "tests": [
+   "src/components/shared/__tests__/Activity.test.tsx",
+   "src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx"
+  ],
+  "old": [
+   "src/components/editor/__tests__/zz-before-GuestEnquiryModal.sending.test.tsx"
+  ]
+ }
+]

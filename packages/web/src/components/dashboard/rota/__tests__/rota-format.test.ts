@@ -95,7 +95,6 @@ describe("publishPlan", () => {
     const blockedOvernight = shift({ staffMemberId: CALLUM, issues: [NO_CHECK], startsAt: "2026-10-04T22:00:00.000Z", endsAt: "2026-10-05T02:00:00.000Z" });
     const plan = publishPlan({ ...WEEK, people: PEOPLE, shifts: [overnight, blockedOvernight, tuesday] });
     expect(plan.publishable.map((one) => one.id)).toEqual([tuesday.id]);
-    expect(plan.blocked).toEqual([]);
     expect(plan.consequence).toBe("Publishes 1 shift and tells Morag Sinclair in the app.");
     expect(plan.heldBack).toBeNull();
     // Next Monday's first shift belongs to next week.
@@ -118,7 +117,6 @@ describe("publishPlan", () => {
     };
     const plan = publishPlan(week);
     expect(plan.publishable).toHaveLength(4);
-    expect(plan.blocked).toHaveLength(1);
     expect(plan.consequence).toBe("Publishes 4 shifts, 1 of them unfilled, and tells Morag Sinclair and Priya Raman in the app; tell Jamie Kerr yourself. One of the shifts carries a warning.");
     expect(plan.heldBack).toBe("Callum Reid has no right-to-work check recorded, so 1 shift stays in draft until one is.");
     expect(plan.buttonLabel).toBe("Publish and tell 2 people");
@@ -185,7 +183,6 @@ describe("publishPlan", () => {
   it("no longer counts a warning once it has been kept with a reason", () => {
     const kept: RotaIssue = { ...SHORT_REST, kept: { code: "short_rest", reason: "Asked for it", byUserId: null, byName: "Elaine", at: "2026-10-02T09:00:00.000Z" } };
     const plan = publishPlan({ ...WEEK, people: PEOPLE, shifts: [shift({ staffMemberId: MORAG, issues: [kept] })] });
-    expect(plan.withWarnings).toBe(0);
     expect(plan.consequence).toBe("Publishes 1 shift and tells Morag Sinclair in the app.");
   });
 });

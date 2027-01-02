@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "web-open-places",
+     "dir": ".",
+     "run": "LAB_MINUTES=36 bash .checks-lab/beside.sh web rows-web.json web"
+    }
+   ]
+  }
+ }
+}

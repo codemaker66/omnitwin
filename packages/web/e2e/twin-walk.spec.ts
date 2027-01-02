@@ -4,7 +4,6 @@ import { ROOM_DISPLAY_NAMES, VERIFIED_ROOM_NODES } from "../src/twin/shell/twin-
 import {
   TWIN_FIXTURE_MANIFEST,
   TWIN_FIXTURE_MANIFEST_EQUIRECT,
-  TWIN_FIXTURE_TILE_DATA_URI,
 } from "../src/twin/__fixtures__/twin-fixture.js";
 import {
   TWIN_DISCLOSURE,
@@ -16,6 +15,7 @@ import {
   TWIN_TITLE,
   twinNodeLabel,
 } from "../src/twin/twin-copy.js";
+import { answerTwinBundle, expectNoHorizontalOverflow, MANIFEST_ROUTE, MESH_ROUTE } from "./support/twin-bundle.js";
 
 // ---------------------------------------------------------------------------
 // The Twin — walk e2e (Twin Phase 1, Task 11; equirect era 2026-07-04).
@@ -40,15 +40,12 @@ import {
 // Console collection only fails on type "error" — headless Chromium logs its
 // software-WebGL fallback notices as type "warning", which is expected here.
 //
-// Conventions follow landing-rite-responsive.spec.ts (viewport sweep, overflow
-// helper, runtime error collection). Reuses the running dev server via
-// playwright.config.ts. Plan: docs/superpowers/plans/2026-07-02-twin-phase1-walk.md.
+// The route mocks and the overflow check are in support/twin-bundle.ts. Reuses
+// the running dev server via playwright.config.ts.
+// Plan: docs/superpowers/plans/2026-07-02-twin-phase1-walk.md.
 // ---------------------------------------------------------------------------
 
 const TWIN_PATH = "/venues/trades-hall/twin";
-const MANIFEST_ROUTE = "**/twin/trades-hall/manifest.json";
-const TILE_ROUTE = "**/twin/trades-hall/tiles/**";
-const MESH_ROUTE = "**/twin/trades-hall/mesh/dollhouse.glb";
 
 const VENUE_NAME = TWIN_FIXTURE_MANIFEST_EQUIRECT.name;
 
@@ -80,32 +77,6 @@ const NAVIGATION_MANIFEST: TwinManifest = TwinManifestSchema.parse({
   })),
 });
 
-
-const TILE_BYTES = Buffer.from(
-  TWIN_FIXTURE_TILE_DATA_URI.slice(TWIN_FIXTURE_TILE_DATA_URI.indexOf(",") + 1),
-  "base64",
-);
-
-/** A valid GLB 2.0 scene with no geometry, used to exercise mesh warm-up. */
-function minimalGlbBytes(): Buffer {
-  const json = Buffer.from(JSON.stringify({
-    asset: { version: "2.0" },
-    scene: 0,
-    scenes: [{}],
-  }), "utf8");
-  const padding = (4 - (json.byteLength % 4)) % 4;
-  const jsonChunk = Buffer.concat([json, Buffer.alloc(padding, 0x20)]);
-  const header = Buffer.alloc(20);
-  header.writeUInt32LE(0x46546c67, 0);
-  header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(header.byteLength + jsonChunk.byteLength, 8);
-  header.writeUInt32LE(jsonChunk.byteLength, 12);
-  header.writeUInt32LE(0x4e4f534a, 16);
-  return Buffer.concat([header, jsonChunk]);
-}
-
-const MESH_BYTES = minimalGlbBytes();
-
 interface ViewportSpec {
   readonly label: string;
   readonly width: number;
@@ -129,13 +100,6 @@ function collectRuntimeErrors(page: Page): string[] {
     if (message.type() === "error") errors.push(message.text());
   });
   return errors;
-}
-
-async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow, "the twin must never overflow horizontally").toBeLessThanOrEqual(1);
 }
 
 /**
@@ -168,19 +132,7 @@ async function walkToSaloon(page: Page): Promise<void> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.route(MANIFEST_ROUTE, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(TWIN_FIXTURE_MANIFEST_EQUIRECT),
-    }),
-  );
-  await page.route(TILE_ROUTE, (route) =>
-    route.fulfill({ status: 200, contentType: "image/webp", body: TILE_BYTES }),
-  );
-  await page.route(MESH_ROUTE, (route) =>
-    route.fulfill({ status: 200, contentType: "model/gltf-binary", body: MESH_BYTES }),
-  );
+  await answerTwinBundle(page, TWIN_FIXTURE_MANIFEST_EQUIRECT);
 });
 
 test("the twin renders scan_000 with its named landmark, one disclosure, and no errors", async ({

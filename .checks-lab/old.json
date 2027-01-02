@@ -1,0 +1,26 @@
+{
+ "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx": {
+  "as": "packages/web/src/components/dashboard/__tests__/zz-before-ProposalsDesk.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx": {
+  "as": "packages/web/src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx": {
+  "as": "packages/web/src/components/editor/cockpit/__tests__/zz-before-WhenRibbon.room-and-seen.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/stores/__tests__/editor-store-guest-notes.test.ts": {
+  "as": "packages/web/src/stores/__tests__/zz-before-editor-store-guest-notes.test.ts",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/pages/diary/__tests__/DiaryBoardPage.test.tsx": {
+  "as": "packages/web/src/pages/diary/__tests__/zz-before-DiaryBoardPage.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ },
+ "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx": {
+  "as": "packages/web/src/components/editor/__tests__/zz-before-GuestEnquiryModal.sending.test.tsx",
+  "commit": "69eaef4ee1be637a3072431ce2084189f89ceb04"
+ }
+}

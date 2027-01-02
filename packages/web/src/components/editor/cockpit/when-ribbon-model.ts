@@ -262,8 +262,6 @@ export function eventBookingElsewhere(
   return { room, startMs: Date.parse(first.startsAt), more: elsewhere.length - 1 };
 }
 
-// --- the drag reducer ------------------------------------------------------
-
 export type RibbonDragMode = "move" | "resize-start" | "resize-end";
 
 export interface RibbonDrag {

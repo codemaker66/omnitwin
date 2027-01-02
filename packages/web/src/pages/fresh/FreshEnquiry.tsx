@@ -1055,5 +1055,3 @@ export function FreshEnquiry({ askedRoom = null, pictureMayCome = true }: FreshE
     </form>
   );
 }
-
-export default FreshEnquiry;

@@ -5,10 +5,7 @@ import {
   type TwinNavEdge,
   type TwinScanNode,
 } from "@omnitwin/types";
-import {
-  TWIN_FIXTURE_MANIFEST_EQUIRECT,
-  TWIN_FIXTURE_TILE_DATA_URI,
-} from "../src/twin/__fixtures__/twin-fixture.js";
+import { TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../src/twin/__fixtures__/twin-fixture.js";
 import {
   TWIN_ENQUIRE_LABEL,
   TWIN_FULLSCREEN_ENTER,
@@ -19,6 +16,7 @@ import {
   TWIN_SURFACE_LABEL,
   twinEnquireAria,
 } from "../src/twin/twin-copy.js";
+import { answerTwinBundle, collectRuntimeErrors, expectNoHorizontalOverflow, node } from "./support/twin-bundle.js";
 
 // ---------------------------------------------------------------------------
 // /tour — responsive HUD audit.
@@ -54,26 +52,12 @@ import {
 //   capped at 38vw and an ellipsis there is the design, not a defect.
 //
 // Reduced motion is emulated so every rect is measured at rest rather than
-// mid-arrival-spring. Fixtures and route mocks follow twin-tour.spec.ts.
+// mid-arrival-spring. The route mocks are in support/twin-bundle.ts.
 // ---------------------------------------------------------------------------
 
 const TOUR_PATH = "/tour";
-const MANIFEST_ROUTE = "**/twin/trades-hall/manifest.json";
-const TILE_ROUTE = "**/twin/trades-hall/tiles/**";
-const MESH_ROUTE = "**/twin/trades-hall/mesh/dollhouse.glb";
 
 const VENUE_NAME = TWIN_FIXTURE_MANIFEST_EQUIRECT.name;
-
-const LEVEL: TwinScanNode["pose"]["q"] = [1, 0, 0, 0];
-
-function node(
-  id: string,
-  index: number,
-  t: TwinScanNode["pose"]["t"],
-  floor: number,
-): TwinScanNode {
-  return { id, index, pose: { q: LEVEL, t }, floor, roomSlug: null };
-}
 
 /**
  * The five validated viewpoints, over two storeys — the crowded HUD.
@@ -105,31 +89,6 @@ const TOUR_MANIFEST: TwinManifest = TwinManifestSchema.parse({
   nodes: TOUR_NODES,
   edges: TOUR_EDGES,
 });
-
-const TILE_BYTES = Buffer.from(
-  TWIN_FIXTURE_TILE_DATA_URI.slice(TWIN_FIXTURE_TILE_DATA_URI.indexOf(",") + 1),
-  "base64",
-);
-
-/** See twin-tour.spec.ts — duplicated because spec files may not import one
- *  another, and e2e/support/ is not this task's to write. */
-function minimalGlbBytes(): Buffer {
-  const json = Buffer.from(
-    JSON.stringify({ asset: { version: "2.0" }, scene: 0, scenes: [{}] }),
-    "utf8",
-  );
-  const padding = (4 - (json.byteLength % 4)) % 4;
-  const jsonChunk = Buffer.concat([json, Buffer.alloc(padding, 0x20)]);
-  const header = Buffer.alloc(20);
-  header.writeUInt32LE(0x46546c67, 0);
-  header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(header.byteLength + jsonChunk.byteLength, 8);
-  header.writeUInt32LE(jsonChunk.byteLength, 12);
-  header.writeUInt32LE(0x4e4f534a, 16);
-  return Buffer.concat([header, jsonChunk]);
-}
-
-const MESH_BYTES = minimalGlbBytes();
 
 const READY_MS = 20_000;
 
@@ -207,53 +166,6 @@ interface Rect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-}
-
-/**
- * Is this URL something the product serves, as opposed to somebody else's CDN?
- *
- * index.html used to pull Geist and Fraunces from fonts.gstatic.com (they are
- * self-hosted now), and that host was not always reachable — on this machine the
- * woff2 answered 404 outright — at which point Chromium logs "Failed to load resource: the server responded with
- * a status of 404 ()" with no URL in the text. That anonymous line is what
- * reddens twin-walk.spec.ts's viewport tests today, and it says nothing about
- * whether the tour works. Third-party failures are therefore excluded BY
- * ORIGIN; everything first-party is kept, URL and all. Uncaught exceptions are
- * never excluded — a thrown error is ours wherever the script came from.
- */
-function isFirstParty(url: string, pageUrl: string): boolean {
-  try {
-    return new URL(url).origin === new URL(pageUrl).origin;
-  } catch {
-    return true;
-  }
-}
-
-/** Runtime errors from the app itself, with any failed request NAMED. */
-function collectRuntimeErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => {
-    errors.push(error.message);
-  });
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    const source = message.location().url;
-    if (source !== "" && !isFirstParty(source, page.url())) return;
-    errors.push(message.text());
-  });
-  page.on("response", (response) => {
-    if (response.status() < 400) return;
-    if (!isFirstParty(response.url(), page.url())) return;
-    errors.push(`${String(response.status())} ${response.url()}`);
-  });
-  return errors;
-}
-
-async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow, "the tour must never overflow horizontally").toBeLessThanOrEqual(1);
 }
 
 /** Open the crowded walk state and wait for it to settle. */
@@ -371,19 +283,7 @@ function reportTruncation(found: readonly TruncatedLabel[]): string[] {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.route(MANIFEST_ROUTE, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(TOUR_MANIFEST),
-    }),
-  );
-  await page.route(TILE_ROUTE, (route) =>
-    route.fulfill({ status: 200, contentType: "image/webp", body: TILE_BYTES }),
-  );
-  await page.route(MESH_ROUTE, (route) =>
-    route.fulfill({ status: 200, contentType: "model/gltf-binary", body: MESH_BYTES }),
-  );
+  await answerTwinBundle(page, TOUR_MANIFEST);
 });
 
 for (const viewport of VIEWPORTS) {

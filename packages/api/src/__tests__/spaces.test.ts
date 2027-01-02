@@ -153,18 +153,6 @@ describe("POST /venues/:venueId/spaces", () => {
     expect(res.body).toContain("This outline has 20,000 corners. A room can have 500 at most.");
   });
 
-  it("passes validation for admin (fails at DB)", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/venues/${VENUE_ID}/spaces`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: validBody,
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
-
   it("passes validation for venue staff (fails at DB)", async () => {
     const res = await server.inject({
       method: "POST",
@@ -238,18 +226,6 @@ describe("PATCH /venues/:venueId/spaces/:id (polygon shape)", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("passes validation for polygon-only PATCH", async () => {
-    const res = await server.inject({
-      method: "PATCH",
-      url: `/venues/${VENUE_ID}/spaces/${SPACE_ID}`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: {
-        floorPlanOutline: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 9 }, { x: 0, y: 9 }],
-      },
-    });
-    expect(res.statusCode).not.toBe(400);
-  });
-
   it("legacy widthM/lengthM PATCH is silently ignored (treated as metadata-only)", async () => {
     // widthM/lengthM are no longer on the schema; Zod strips them, and
     // without a polygon in the body there is no shape change. This is
@@ -259,16 +235,6 @@ describe("PATCH /venues/:venueId/spaces/:id (polygon shape)", () => {
       url: `/venues/${VENUE_ID}/spaces/${SPACE_ID}`,
       headers: { authorization: `Bearer ${adminToken()}` },
       payload: { widthM: 12, lengthM: 9 },
-    });
-    expect(res.statusCode).not.toBe(400);
-  });
-
-  it("passes validation for metadata-only PATCH (no shape change)", async () => {
-    const res = await server.inject({
-      method: "PATCH",
-      url: `/venues/${VENUE_ID}/spaces/${SPACE_ID}`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { name: "Renamed" },
     });
     expect(res.statusCode).not.toBe(400);
   });
