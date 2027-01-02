@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid, varchar } from "drizzle-orm/pg-core";
 import { configurationSheetSnapshots, configurations, users } from "./schema.js";
 
 // ---------------------------------------------------------------------------
@@ -9,10 +9,11 @@ import { configurationSheetSnapshots, configurations, users } from "./schema.js"
 // removals, notes_removed_at) are declared there, with the check on
 // plan_format.
 //
-// The document and the records of its saves and of its sends go with their
-// plan (ON DELETE CASCADE): they are the plan's own pieces, as the preview
-// sweep's key test classes them. The last table here holds no plan: it says
-// when saving one as a document is open, and when sending one is.
+// The document, the records of its saves and of its sends, and the guests kept
+// with a plan go with their plan (ON DELETE CASCADE): they are the plan's own
+// pieces, as the preview sweep's key test classes them. The last table here
+// holds no plan: it says when saving one as a document is open, when sending
+// one is, and when guests are kept with one.
 // ---------------------------------------------------------------------------
 
 /**
@@ -72,7 +73,7 @@ export const planDocumentSaves = pgTable("plan_document_saves", {
 export const planSends = pgTable("plan_sends", {
   configurationId: uuid("configuration_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
   sendKey: uuid("send_key").notNull(),
-  /** What the send was: for the venue to review, or with an enquiry. Only the first is written yet. */
+  /** What the send was: for the venue to review, or with an enquiry, which has the same key (enquiries.idempotency_key). */
   kind: text("kind").$type<"review" | "enquiry">().notNull(),
   /** The plan's revision that was sent. The same key with another one is another send. */
   revision: integer("revision").notNull(),
@@ -83,9 +84,9 @@ export const planSends = pgTable("plan_sends", {
   snapshotId: uuid("snapshot_id").notNull().references(() => configurationSheetSnapshots.id),
   /** Whether this send made that version, so that an answer given again says what the first one said. */
   versionCreated: boolean("version_created").notNull(),
-  /** Who sent it; a plain reference, as plan_documents.updated_by. */
+  /** Who sent it; a plain reference, as plan_documents.updated_by. Null for an enquiry, which a visitor sends. */
   sentBy: uuid("sent_by").references(() => users.id),
-  /** The plan's submitted_at as this send set it. No default: whoever writes it says when. */
+  /** When it went; for a review, the plan's submitted_at as this send set it. No default: whoever writes it says when. */
   sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
 }, (table) => [
   primaryKey({ name: "plan_sends_pkey", columns: [table.configurationId, table.sendKey] }),
@@ -95,9 +96,71 @@ export const planSends = pgTable("plan_sends", {
 ]);
 
 /**
- * The switches that open saving a plan as one document and sending one to its
- * venue (migration plan_format_two, and plan_sends for the last; contract
- * 8.5): one row, and the key holds it to one. Read and turned only through
+ * Guests' names and needs, kept with a plan (migration plan_guests; contract
+ * section 7): one row for each plan that has or had guests on it, which holds
+ * no name and stays when their names have gone. Whoever writes a plan's guests
+ * holds the plan's own row first, and then this one (services/plan-guests.ts).
+ */
+export const planGuests = pgTable("plan_guests", {
+  configurationId: uuid("configuration_id").primaryKey().references(() => configurations.id, { onDelete: "cascade" }),
+  /** Moves with every save that changes a guest, and never with the plan's. */
+  revision: integer("revision").notNull(),
+  /** Moves each time the platform took names away: after their day, or for somebody who asked. */
+  removals: integer("removals").notNull().default(0),
+  /** The ids of the saves that made the last revisions, one for each, the newest first (PLAN_GUEST_LIMITS.saves): by them a page whose save had no answer learns whether it was made. */
+  saveIds: uuid("save_ids").array().notNull().default(sql`'{}'`),
+  /** When somebody last changed a guest, or took one out. What the platform itself takes away does not move it: with no date for the event, their day is counted from it. */
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  /** The day on which they were last found to go, and the first day on which they may go by it: one that has become another keeps them for a week at least (services/plan-guest-day.ts). */
+  removalDay: date("removal_day"),
+  removalFrom: date("removal_from"),
+  /** The event's day as somebody has said it while the plan is with the venue, and the plan's own date that it stands for, null where that had none. */
+  saidEventDay: date("said_event_day"),
+  saidInsteadOf: date("said_instead_of"),
+  /** Which words the person was shown before the names were kept, when, and who they are; a plain reference, as plan_sends.sent_by. */
+  noticeVersion: text("notice_version").notNull(),
+  noticeAt: timestamp("notice_at", { withTimezone: true }).notNull(),
+  noticeBy: uuid("notice_by").references(() => users.id),
+}, (table) => [
+  check("plan_guests_counts_check", sql`${table.revision} >= 1 AND ${table.removals} >= 0 AND cardinality(${table.saveIds}) <= ${table.revision}`),
+  check("plan_guests_days_check", sql`(${table.removalDay} IS NULL) = (${table.removalFrom} IS NULL) AND (${table.saidEventDay} IS NOT NULL OR ${table.saidInsteadOf} IS NULL)`),
+]);
+
+/**
+ * One row for each guest: their name and needs together. Those who have a seat and those who wait for one are in the
+ * same table, so that whatever takes a plan's names away cannot forget one of the two. No index holds a name.
+ */
+export const planGuestCards = pgTable("plan_guest_cards", {
+  /** The plan, by its record: no name is kept without the row that dates it. Both go with the plan. */
+  configurationId: uuid("configuration_id").notNull().references(() => planGuests.configurationId, { onDelete: "cascade" }),
+  /** Whether this is the card of a seat. */
+  seated: boolean("seated").notNull(),
+  /** The seat's id for a card, and the id that the browser made for a guest who waits. No key to the plan's pieces: a card is kept when its chair has gone. */
+  guestKey: uuid("guest_key").notNull(),
+  /** The table of that seat; null for a guest who waits. */
+  tableId: uuid("table_id"),
+  /** The seat that a waiting guest lost, if any. */
+  wasTableId: uuid("was_table_id"),
+  wasSeatId: uuid("was_seat_id"),
+  guestName: text("guest_name").notNull(),
+  /** Whom a waiting guest came with, or "". */
+  guestParty: text("guest_party").notNull(),
+  /** PlanGuestNeeds (@omnitwin/types/plan-guests), read back as unknown and validated by whoever reads it. */
+  guestNeeds: jsonb("guest_needs").notNull(),
+  /** The order in which the plan's guests were first written down. */
+  listed: integer("listed").notNull(),
+}, (table) => [
+  primaryKey({ name: "plan_guest_cards_pkey", columns: [table.configurationId, table.seated, table.guestKey] }),
+  check("plan_guest_cards_seat_check", sql`${table.seated} = (${table.tableId} IS NOT NULL)`),
+  check("plan_guest_cards_waiting_check", sql`(${table.wasTableId} IS NULL) = (${table.wasSeatId} IS NULL) AND (NOT ${table.seated} OR (${table.wasSeatId} IS NULL AND ${table.guestParty} = ''))`),
+  check("plan_guest_cards_length_check", sql`char_length(${table.guestName}) <= 80 AND char_length(${table.guestParty}) <= 60`),
+  check("plan_guest_cards_needs_check", sql`jsonb_typeof(${table.guestNeeds}) = 'object'`),
+]);
+
+/**
+ * The switches that open saving a plan as one document, sending one to its
+ * venue, and keeping guests with one (migrations plan_format_two, plan_sends
+ * and plan_guests; contract 8.5): one row, and the key holds it to one. Read and turned only through
  * services/plan-switches.ts, which takes a missing row, and a word it does not
  * know, for closed.
  */
@@ -114,9 +177,12 @@ export const planSaveSwitches = pgTable("plan_save_switches", {
   changedBy: text("changed_by"),
   /** Whether a plan document may be sent to its venue: closed or open. Closing saving does not close it. */
   sendRoute: text("send_route").notNull().default("closed"),
+  /** Whether guests' names and needs are kept with a plan: closed or open. Closed, they are neither saved nor shown; taking them away goes on. */
+  guestsRoute: text("guests_route").notNull().default("closed"),
 }, (table) => [
   check("plan_save_switches_one_row", sql`${table.id}`),
   check("plan_save_switches_save_route_check", sql`${table.saveRoute} IN ('closed', 'open')`),
   check("plan_save_switches_adoption_check", sql`${table.adoption} IN ('closed', 'named', 'open')`),
   check("plan_save_switches_send_route_check", sql`${table.sendRoute} IN ('closed', 'open')`),
+  check("plan_save_switches_guests_route_check", sql`${table.guestsRoute} IN ('closed', 'open')`),
 ]);

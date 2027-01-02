@@ -1,0 +1,11 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+if (process.env.GITHUB_ACTIONS !== "true") throw new Error("this runs only on a hosted runner");
+const file = "src/services/plan-guests.ts", whole = readFileSync(file, "utf8"), from = "  if (!nobody) {\n    const day = guestDayOf(", to = "  {\n    const day = guestDayOf(";
+if (whole.split(from).length !== 2) throw new Error("the mistake does not fit");
+writeFileSync(file, whole.replace(from, to));
+const { stdout, status } = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "src/__tests__/plan-guests.test.ts", "--reporter=verbose"], { encoding: "utf8" });
+writeFileSync(file, whole);
+const failed = stdout.split("\n").filter((line) => /[×✗]/u.test(line));
+process.stdout.write(`vitest ${String(status)}; failed with it: ${failed.join(" | ").slice(0, 900)}\n`);
+process.exit(failed.some((line) => line.includes("everybody can be taken away at any time")) ? 0 : 1);

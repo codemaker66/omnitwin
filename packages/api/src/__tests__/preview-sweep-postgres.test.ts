@@ -5,7 +5,8 @@ import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { cleanupPreviewConfigurations, PLAN_KEPT_BY } from "../services/cleanup.js";
+import { cleanupPreviewConfigurations } from "../services/cleanup.js";
+import { PLAN_KEPT_BY } from "../services/plan-keep.js";
 
 // ---------------------------------------------------------------------------
 // The preview sweep judges inactivity, not age (release audit, batch C).

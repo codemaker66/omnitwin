@@ -3,8 +3,8 @@ import { SWITCHES_CLOSED, SwitchesUnreadable, goingByTheSwitches, type PlanSwitc
 import { readPlanSwitches } from "../services/plan-switches.js";
 
 // ---------------------------------------------------------------------------
-// The switches that open saving and sending when they cannot be read (T-926,
-// T-1052), without a database: which failures say so, and what is done then.
+// The switches that open saving, sending and keeping guests with a plan when
+// they cannot be read (T-926, T-1052), without a database: which failures say so, and what is done then.
 // What a plan's load, its state, a save and a new plan are answered when the
 // table is really not there is plan-switches-postgres.test.ts.
 // ---------------------------------------------------------------------------
@@ -18,7 +18,7 @@ const reading = (ends: () => Promise<unknown>): Transaction => ({ select: () => 
 const failure = (code?: string): Error => new Error("Failed query", { cause: Object.assign(new Error("the database's own words"), code === undefined ? {} : { code }) });
 const failing = (error: Error): Promise<unknown> => readPlanSwitches(reading(() => Promise.reject(error))).then(() => "read", (thrown: unknown) => thrown);
 
-describe("the switches that open saving and sending, when they cannot be read", () => {
+describe("the switches that open saving, sending and keeping guests, when they cannot be read", () => {
   it("open only by the word this version knows, each by its own", async () => {
     const read = (row: Readonly<Record<string, string>> | null) => readPlanSwitches(reading(() => Promise.resolve(row === null ? [] : [row])));
     expect(await read(null)).toEqual(SWITCHES_CLOSED);
@@ -29,8 +29,28 @@ describe("the switches that open saving and sending, when they cannot be read", 
         });
       }
     }
+    for (const guestsRoute of ["open", "closed", "ajar"]) {
+      expect(await read({ saveRoute: "closed", sendRoute: "closed", guestsRoute }), guestsRoute).toEqual({ ...SWITCHES_CLOSED, guestsRoute: guestsRoute === "open" ? "open" : "closed" });
+      expect((await read({ saveRoute: guestsRoute, sendRoute: guestsRoute, guestsRoute: "closed" })).guestsRoute, guestsRoute).toBe("closed");
+    }
     // Closed is what they are until somebody opens one: that is said here once, and not by the constant alone.
-    expect(SWITCHES_CLOSED).toEqual({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: new Set(), sendRoute: "closed" });
+    expect(SWITCHES_CLOSED).toEqual({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: new Set(), sendRoute: "closed", guestsRoute: "closed" });
+  });
+
+  it("adoption is read as it stands, whatever the save route says: closed, open to the plans named, or open; any other word closes it", async () => {
+    const plans = ["5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f", "0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601"];
+    for (const saveRoute of ["closed", "open"] as const) {
+      const read = async (adoption: string) => {
+        const { adoption: word, adoptionPlanIds, ...rest } = await readPlanSwitches(reading(() => Promise.resolve([{ saveRoute, adoption, adoptionPlanIds: plans }])));
+        expect(rest).toMatchObject({ saveRoute });
+        return [word, [...adoptionPlanIds]];
+      };
+      expect(await read("closed")).toEqual(["closed", []]);
+      expect(await read("named")).toEqual(["named", plans]);
+      // Open to every plan needs no list, and one left beside the word means nothing.
+      expect(await read("open")).toEqual(["open", []]);
+      for (const word of ["some", "", "OPEN", "Named"]) expect(await read(word), word).toEqual(["closed", []]);
+    }
   });
 
   it.each([["42P01", "the table is not there"], ["42703", "a column is not there"], ["42501", "it may not be read"], ["XX001", "it is damaged"]])(

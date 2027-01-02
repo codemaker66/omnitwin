@@ -396,14 +396,16 @@ export function resolveInstructions(raw: unknown): EventInstructions | null {
 }
 
 /**
- * The layout's gangway review (configurations.metadata.gangwayReview, as the
- * planner writes it), for the sheet and its frozen snapshots: null when the
- * layout has none, no pinch in it, or a value that does not read as one.
+ * The layout's gangway review (configurations.metadata.gangwayReview, from the
+ * older planner's page or from the send of a plan kept as a document), for the
+ * sheet and its frozen snapshots: null when the layout has none, no pinch in it,
+ * or a value that does not read as one. One with no pinch that says there may be
+ * more stays: nobody knows that the gangways are clear.
  */
 export function resolveGangwayReview(raw: unknown): GangwayReview | null {
   if (typeof raw !== "object" || raw === null) return null;
   const parsed = GangwayReviewSchema.safeParse((raw as Record<string, unknown>)["gangwayReview"]);
-  return parsed.success && parsed.data.items.length > 0 ? parsed.data : null;
+  return parsed.success && (parsed.data.items.length > 0 || parsed.data.hasMore === true) ? parsed.data : null;
 }
 
 /** Build a legacy stamp when its approving account can still be resolved. */

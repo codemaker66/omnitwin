@@ -606,6 +606,10 @@ describe("phase layout freeze contract", () => {
       .toEqual({ eventId: EVENT_ID, phaseId: PHASE_ID });
     expect(FreezePhaseLayoutSnapshotBodySchema.parse({ configurationId: CONFIGURATION_ID }))
       .toEqual({ configurationId: CONFIGURATION_ID });
+    // A page may say which saved version it has before it.
+    expect(FreezePhaseLayoutSnapshotBodySchema.parse({ configurationId: CONFIGURATION_ID, revision: 7 }))
+      .toEqual({ configurationId: CONFIGURATION_ID, revision: 7 });
+    expect(FreezePhaseLayoutSnapshotBodySchema.safeParse({ configurationId: CONFIGURATION_ID, revision: 0 }).success).toBe(false);
 
     const response = FreezePhaseLayoutSnapshotResponseSchema.parse({
       outcome: "created",

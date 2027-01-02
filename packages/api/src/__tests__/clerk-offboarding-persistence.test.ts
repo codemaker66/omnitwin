@@ -15,7 +15,7 @@ import { databasePersistence } from "../routes/webhooks.js";
 // ---------------------------------------------------------------------------
 
 type Step =
-  | "read email" | "begin" | "lock email" | "lock account" | "read row" | "unlink" | "layouts" | "enquiries"
+  | "read email" | "begin" | "lock email" | "lock account" | "read row" | "unlink" | "plans with guests" | "own plans" | "links they made" | "links" | "layouts" | "enquiries"
   | "invitations" | "memberships" | "allergy notes" | "recorded?" | "record" | "commit" | "rollback";
 
 const STEPS: readonly (readonly [Step, RegExp])[] = [
@@ -27,6 +27,10 @@ const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["lock email", /pg_advisory_xact_lock\(hashtext\(/],
   ["read row", /^select .+ from "users" where "users"\."clerk_id" = \$1 .*for update$/],
   ["unlink", /^update "users" set /],
+  ["plans with guests", /^select "configurations"\."id" from "configurations" inner join "plan_guests" .* where \("configurations"\."user_id" = \$1 /],
+  ["own plans", /^select "id" from "configurations" where "configurations"\."user_id" = \$1 .*for no key update$/],
+  ["links they made", /^update "configuration_view_tokens" set "revoked_at" = \$1 where \("configuration_view_tokens"\."made_by" = \$2 /],
+  ["links", /^update "configuration_view_tokens" set "revoked_at" = \$1 where /],
   ["layouts", /^update "configurations" set /],
   ["enquiries", /^update "enquiries" set /],
   ["invitations", /^update "user_invitations" set /],
@@ -50,6 +54,7 @@ interface Row {
 interface Script {
   readonly emails: readonly (string | null)[];
   readonly rows: readonly (Row | null)[];
+  readonly ownPlanIds?: readonly string[];
   readonly layoutIds?: readonly string[];
   readonly enquiryIds?: readonly string[];
   readonly invitationIds?: readonly string[];
@@ -70,6 +75,7 @@ function recordingDatabase(script: Script): { readonly db: Database; readonly se
         const row = script.rows[rowReads++] ?? null;
         return row === null ? [] : [[row.id, row.email, row.role, row.venueId, row.platformRole]];
       }
+      case "own plans": return (script.ownPlanIds ?? script.layoutIds ?? []).map((id) => [id]);
       case "layouts": return (script.layoutIds ?? []).map((id) => [id]);
       case "enquiries": return (script.enquiryIds ?? []).map((id) => [id]);
       case "invitations": return (script.invitationIds ?? []).map((id) => [id]);
@@ -128,14 +134,19 @@ describe("the user.deleted persistence", () => {
 
     await databasePersistence(db).unlinkUser("user_clerk_1", WHEN);
 
-    expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts",
-      "enquiries", "invitations", "memberships", "allergy notes", "recorded?", "record", "commit"]);
+    expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "unlink", "own plans", "links",
+      "links they made", "layouts", "enquiries", "invitations", "memberships", "allergy notes", "recorded?", "record", "commit"]);
     expect(only(sent, "lock email").params).toEqual([STAFF.email]);
     expect(only(sent, "lock account").params).toContain("clerk-account:user_clerk_1");
     expect(only(sent, "unlink").params).toEqual(expect.arrayContaining(["client", "none", STAFF.id]));
     expect(only(sent, "unlink").text).toMatch(/where "users"\."id" = \$\d+$/);
     expect(only(sent, "layouts").text).toBe('update "configurations" set "user_id" = $1 where "configurations"."user_id" = $2 returning "id"');
     expect(only(sent, "layouts").params).toEqual([null, STAFF.id]);
+    // The links to those plans stop while the plans are still known as the person's.
+    expect(only(sent, "links").params).toEqual([WHEN.toISOString(), "layout-1"]);
+    // And those they made to a venue's own plans, at every venue.
+    expect(only(sent, "links they made").text).toBe('update "configuration_view_tokens" set "revoked_at" = $1 where ("configuration_view_tokens"."made_by" = $2 and "configuration_view_tokens"."revoked_at" is null)');
+    expect(only(sent, "links they made").params).toEqual([WHEN.toISOString(), STAFF.id]);
     expect(only(sent, "enquiries").text).toBe('update "enquiries" set "user_id" = $1 where "enquiries"."user_id" = $2 returning "id"');
     expect(only(sent, "enquiries").params).toEqual([null, STAFF.id]);
     expect(only(sent, "invitations").params).toEqual(expect.arrayContaining(["revoked", STAFF.email, "pending"]));
@@ -164,10 +175,24 @@ describe("the user.deleted persistence", () => {
 
     expect(steps(sent)).not.toContain("layouts");
     expect(steps(sent)).not.toContain("enquiries");
+    expect(steps(sent)).not.toContain("links");
     // A customer is who has allergy notes remembered, and theirs end with the account too.
     expect(only(sent, "allergy notes").params).toContain(client.id);
+    // And so do the guests of their own plans; whoever had access at a venue leaves those with the venue.
+    expect(only(sent, "plans with guests").params[0]).toBe(client.id);
     expect(recordOf(sent)).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
     expect(only(sent, "record").params).toContain("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
+  });
+
+  it("stops the links to a customer's own plans, which nobody would be left to stop", async () => {
+    const client: Row = { id: "user-row-2", email: address("customer"), role: "client", venueId: null, platformRole: "none" };
+    const { db, sent } = recordingDatabase({ emails: [client.email], rows: [client], ownPlanIds: ["plan-1", "plan-2"] });
+
+    await databasePersistence(db).unlinkUser("user_clerk_2", WHEN);
+
+    expect(only(sent, "own plans").params).toEqual([client.id]);
+    expect(only(sent, "links").params).toEqual([WHEN.toISOString(), "plan-1", "plan-2"]);
+    expect(steps(sent)).not.toContain("layouts");
   });
 
   it("takes a platform administrator's platform role, layouts and enquiries even with a customer's role", async () => {
@@ -180,6 +205,7 @@ describe("the user.deleted persistence", () => {
     expect(only(sent, "unlink").params).not.toContain("admin");
     expect(steps(sent)).toContain("layouts");
     expect(steps(sent)).toContain("enquiries");
+    expect(steps(sent)).not.toContain("plans with guests");
   });
 
   it("writes nothing under a lock taken for an email the row no longer has, and starts again under the new one", async () => {
@@ -189,7 +215,7 @@ describe("the user.deleted persistence", () => {
     await databasePersistence(db).unlinkUser("user_clerk_1", WHEN);
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "commit",
-      "read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts", "enquiries", "invitations",
+      "read email", "begin", "lock email", "lock account", "read row", "unlink", "own plans", "links they made", "layouts", "enquiries", "invitations",
       "memberships", "allergy notes", "recorded?", "record", "commit"]);
     expect(sent.filter((statement) => statement.step === "lock email").map((statement) => statement.params)).toEqual([
       [STAFF.email], [renamed.email]]);

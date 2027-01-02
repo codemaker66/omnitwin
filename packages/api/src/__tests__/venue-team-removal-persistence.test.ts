@@ -19,7 +19,7 @@ import { removeVenueTeamMember } from "../services/venue-team-removal.js";
 
 type Step =
   | "begin" | "commit" | "rollback" | "lock venue" | "lock email" | "read remover" | "read person" | "read row"
-  | "count admins" | "demote" | "layouts" | "enquiries" | "invitations" | "memberships" | "record";
+  | "count admins" | "demote" | "own plans" | "links they made" | "links" | "layouts" | "enquiries" | "invitations" | "memberships" | "record";
 
 const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["begin", /^begin$/],
@@ -32,6 +32,9 @@ const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["read row", /^select "id", "email", "role", "venue_id", "platform_role" from "users" .*for (no key )?update$/],
   ["count admins", /^select count\(\*\) from "users"/],
   ["demote", /^update "users" set /],
+  ["own plans", /^select "id" from "configurations" where .*"user_id" = \$1 .*for no key update$/],
+  ["links they made", /^update "configuration_view_tokens" set "revoked_at" = \$1 where \("configuration_view_tokens"\."made_by" = \$2 /],
+  ["links", /^update "configuration_view_tokens" set /],
   ["layouts", /^update "configurations" set /],
   ["enquiries", /^update "enquiries" set /],
   ["invitations", /^update "user_invitations" set /],
@@ -57,6 +60,7 @@ interface Script {
   readonly people?: readonly (Row | null)[];
   readonly rows?: readonly (Row | null)[];
   readonly otherAdmins?: number;
+  readonly ownPlanIds?: readonly string[];
   readonly layoutIds?: readonly string[];
   readonly invitationIds?: readonly string[];
   readonly membershipIds?: readonly string[];
@@ -80,6 +84,7 @@ function recordingDatabase(script: Script): { readonly db: Database; readonly se
         return row === null ? [] : [[row.id, row.email, row.role, row.venueId, row.platformRole]];
       }
       case "count admins": return [[script.otherAdmins ?? 0]];
+      case "own plans": return (script.ownPlanIds ?? []).map((id) => [id]);
       case "layouts": return (script.layoutIds ?? []).map((id) => [id]);
       case "invitations": return (script.invitationIds ?? []).map((id) => [id]);
       case "memberships": return (script.membershipIds ?? []).map((id) => [id]);
@@ -112,6 +117,13 @@ const REQUEST = { venueId: VENUE, userId: LEAVING.id, actorUserId: "actor-1" } a
  *  (their own layout save's revision row), since the removal changes no key column. */
 const ROW_STATEMENT = 'select "id", "email", "role", "venue_id", "platform_role" from "users" where "users"."id" = $1 '
   + 'limit $2 for no key update';
+const OWN_PLANS_STATEMENT = 'select "id" from "configurations" where ("configurations"."user_id" = $1 and '
+  + '"configurations"."venue_id" = $2) order by "configurations"."id" for no key update';
+const LINKS_STATEMENT = 'update "configuration_view_tokens" set "revoked_at" = $1 where ("configuration_view_tokens"."configuration_id" in ($2, $3) and '
+  + '"configuration_view_tokens"."revoked_at" is null)';
+const LINKS_THEY_MADE_STATEMENT = 'update "configuration_view_tokens" set "revoked_at" = $1 where ("configuration_view_tokens"."made_by" = $2 and '
+  + '"configuration_view_tokens"."revoked_at" is null and "configuration_view_tokens"."configuration_id" in '
+  + '(select "id" from "configurations" where "configurations"."venue_id" = $3))';
 const LAYOUTS_STATEMENT = 'update "configurations" set "user_id" = $1 where ("configurations"."user_id" = $2 and '
   + '"configurations"."venue_id" = $3) returning "id"';
 const ENQUIRIES_STATEMENT = 'update "enquiries" set "user_id" = $1 where ("enquiries"."user_id" = $2 and '
@@ -134,19 +146,19 @@ function only(sent: readonly Sent[], step: Step): Sent {
   return statement;
 }
 
-const WRITES: readonly Step[] = ["demote", "layouts", "enquiries", "invitations", "memberships", "record"];
+const WRITES: readonly Step[] = ["demote", "links", "links they made", "layouts", "enquiries", "invitations", "memberships", "record"];
 
 describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
   it("takes the venue's lock, reads the remover again, then the email's lock and the row for no key update, and records last", async () => {
     const { db, sent } = recordingDatabase({ removers: [ADMIN], people: [LEAVING], rows: [LEAVING],
-      layoutIds: ["layout-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1"] });
+      ownPlanIds: ["layout-1", "layout-2"], layoutIds: ["layout-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1"] });
 
     const result = await removeVenueTeamMember(db, REQUEST, WHEN);
 
     expect(result).toEqual({ kind: "removed", taken: { role: "staff", layoutIds: ["layout-1"], enquiryIds: [],
       membershipIds: ["membership-1"], invitationIds: ["invitation-1"] } });
     expect(steps(sent)).toEqual(["begin", "lock venue", "read remover", "read person", "lock email", "read row", "demote",
-      "layouts", "enquiries", "invitations", "memberships", "record", "commit"]);
+      "own plans", "links", "links they made", "layouts", "enquiries", "invitations", "memberships", "record", "commit"]);
     expect(only(sent, "lock venue").params).toEqual([`venue-team:${VENUE}`]);
     expect(only(sent, "read remover").params).toEqual(["actor-1", 1]);
     expect(only(sent, "read person").params).toEqual([LEAVING.id, 1]);
@@ -156,6 +168,14 @@ describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
     expect(only(sent, "demote").text).toBe('update "users" set "role" = $1, "venue_id" = $2, "updated_at" = $3 where "users"."id" = $4');
     expect(only(sent, "demote").params).toEqual(["client", null, WHEN.toISOString(), LEAVING.id]);
     // Every statement after the demotion is kept to this venue: the work they own elsewhere stays theirs.
+    // The links to those plans stop: what the venue draws in them from now on is not for whoever was sent one.
+    expect(only(sent, "own plans").text).toBe(OWN_PLANS_STATEMENT);
+    expect(only(sent, "own plans").params).toEqual([LEAVING.id, VENUE]);
+    expect(only(sent, "links").text).toBe(LINKS_STATEMENT);
+    expect(only(sent, "links").params).toEqual([WHEN.toISOString(), "layout-1", "layout-2"]);
+    // Nor do they keep an address of the venue's own plans.
+    expect(only(sent, "links they made").text).toBe(LINKS_THEY_MADE_STATEMENT);
+    expect(only(sent, "links they made").params).toEqual([WHEN.toISOString(), LEAVING.id, VENUE]);
     expect(only(sent, "layouts").text).toBe(LAYOUTS_STATEMENT);
     expect(only(sent, "layouts").params).toEqual([null, LEAVING.id, VENUE]);
     expect(only(sent, "enquiries").text).toBe(ENQUIRIES_STATEMENT);
@@ -249,7 +269,7 @@ describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
     expect(await removeVenueTeamMember(db, REQUEST, WHEN)).toMatchObject({ kind: "removed" });
 
     expect(steps(sent)).toEqual(["begin", "lock venue", "read remover", "read person", "lock email", "read row", "commit",
-      "begin", "lock venue", "read remover", "read person", "lock email", "read row", "demote", "layouts", "enquiries",
+      "begin", "lock venue", "read remover", "read person", "lock email", "read row", "demote", "own plans", "links they made", "layouts", "enquiries",
       "invitations", "memberships", "record", "commit"]);
     expect(sent.filter((statement) => statement.step === "lock email").map((statement) => statement.params))
       .toEqual([[LEAVING.email], [renamed.email]]);

@@ -12,7 +12,9 @@ import { z } from "zod";
 // the source of truth for what is open. The planner keeps them with the layout
 // (configurations.metadata.gangwayReview, ConfigurationMetadataSchema), each
 // stored decision laid back over its item by id while it still holds
-// (withGangwayDecisions), so the venue's side and the sheet read them.
+// (withGangwayDecisions), so the venue's side and the sheet read them. For a
+// plan kept as one document the API derives them as the plan is sent, by the
+// same rule (gangway-measure.ts).
 //
 // Written with plain z.object / z.enum / z.array / z.string / z.number /
 // z.literal / z.union so it compiles under zod 3 and zod 4 alike.
@@ -100,6 +102,11 @@ export type GangwayReviewItem = z.infer<typeof GangwayReviewItemSchema>;
 /** A layout's gangway review: every pinch under the guidance, narrowest first. */
 export const GangwayReviewSchema = z.object({
   items: z.array(GangwayReviewItemSchema),
+  /**
+   * Said only where it is so: the layout is too crowded to measure or list all of it (GANGWAY_LIMITS, gangway-measure.ts).
+   * There may be more narrow places, as narrow as those listed, and where nothing is listed there may still be one.
+   */
+  hasMore: z.literal(true).optional(),
 });
 export type GangwayReview = z.infer<typeof GangwayReviewSchema>;
 

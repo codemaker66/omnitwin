@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ConfigurationReviewStatusSchema, type ConfigurationReviewStatus } from "./configuration-review.js";
 
+export { PlanSendRequestSchema, type PlanSendRequest } from "./plan-send-request.js";
+
 // ---------------------------------------------------------------------------
 // Sending a plan document to its venue (T-1052): the request, its answer and
 // its refusals. The contract is docs/engineering/studio-bridge.md, section 6.
@@ -23,25 +25,6 @@ const RevisionSchema = z.number().int().min(1);
 const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/u, "Not a digest");
 const MomentSchema = z.iso.datetime();
 
-export interface PlanSendRequest {
-  /** The version on screen: the plan's revision, an integer, 1 or more. */
-  readonly revision: number;
-  /** planDocumentDigest of the document as this sender was given it: 64 hex characters. */
-  readonly digest: string;
-  /** The count of removals that document was read at, as a save names it. */
-  readonly removals: number;
-  /** Only when the person typed another one: with none, the plan keeps the name it has. 1 to 200 characters, trimmed. */
-  readonly name?: string;
-}
-export const PlanSendRequestSchema: z.ZodType<PlanSendRequest> = z.strictObject({
-  revision: RevisionSchema,
-  digest: DigestSchema,
-  removals: z.number().int().nonnegative(),
-  // As a plan's name is taken everywhere else, and held to what the database can keep: a null character it refuses
-  // would be a failure of the server, which the sender takes for a lost answer and asks again without end.
-  name: z.string().trim().min(1).max(200).refine((name) => !name.includes("\u0000"), "The name holds a character that cannot be stored").optional(),
-});
-
 export interface PlanSendAnswer { readonly data: {
   /** The version that went. `created` is false when nothing had changed since the version before, which was sent again. */
   readonly snapshot: {
@@ -54,10 +37,16 @@ export interface PlanSendAnswer { readonly data: {
   readonly reviewStatus: ConfigurationReviewStatus;
   /** Whether this key had been answered before. */
   readonly replayed: boolean } }
-export const PlanSendAnswerSchema: z.ZodType<PlanSendAnswer> = z.strictObject({ data: z.strictObject({
+const SentPlanSchema: z.ZodType<PlanSendAnswer["data"]> = z.strictObject({
   snapshot: z.strictObject({ version: RevisionSchema, revision: RevisionSchema, contentDigest: DigestSchema, frozenAt: MomentSchema, created: z.boolean() }),
   sentAt: MomentSchema, name: z.string(), reviewStatus: ConfigurationReviewStatusSchema, replayed: z.boolean(),
-}) });
+});
+export const PlanSendAnswerSchema: z.ZodType<PlanSendAnswer> = z.strictObject({ data: SentPlanSchema });
+
+/** The answer to an enquiry that brought its plan (`plan` in GuestEnquirySchema): what was said of the plan as a send for
+ *  review says it, beside the enquiry. An answer without `plan` is of a platform that kept the enquiry and not the version. */
+export interface PlanEnquiryAnswer { readonly data: { readonly enquiryId: string; readonly message: string; readonly plan: PlanSendAnswer["data"] } }
+export const PlanEnquiryAnswerSchema: z.ZodType<PlanEnquiryAnswer> = z.strictObject({ data: z.strictObject({ enquiryId: z.uuid(), message: z.string(), plan: SentPlanSchema }) });
 
 /** What a send may be refused with. A sender reads the code, never the status alone. */
 export const PLAN_SEND_REFUSAL_CODES = [
