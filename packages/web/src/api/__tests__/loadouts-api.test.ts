@@ -29,11 +29,12 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe("the loadout create and change replies", () => {
   it("resolves a create on the row the route returns, without photos", async () => {
     fetchMock.mockResolvedValue(json({ data: row }, 201));
-    await expect(createLoadout(VENUE, SPACE, "Wedding reset")).resolves.toEqual({
+    await expect(createLoadout(VENUE, SPACE, { id: LOADOUT, name: "Wedding reset" })).resolves.toEqual({
       id: LOADOUT, spaceId: SPACE, venueId: VENUE, name: "Wedding reset", description: null,
       createdAt: row.createdAt, updatedAt: row.updatedAt,
     });
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({ id: LOADOUT, name: "Wedding reset" });
   });
 
   it("resolves a rename on the row the route returns", async () => {
@@ -44,6 +45,6 @@ describe("the loadout create and change replies", () => {
 
   it("still refuses a reply the contract does not describe", async () => {
     fetchMock.mockResolvedValue(json({ data: { ...row, name: 42 } }, 201));
-    await expect(createLoadout(VENUE, SPACE, "Wedding reset")).rejects.toMatchObject({ code: "RESPONSE_VALIDATION_ERROR" });
+    await expect(createLoadout(VENUE, SPACE, { id: LOADOUT, name: "Wedding reset" })).rejects.toMatchObject({ code: "RESPONSE_VALIDATION_ERROR" });
   });
 });

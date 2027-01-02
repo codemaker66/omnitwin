@@ -143,6 +143,8 @@ export interface AdviceInput {
   readonly bookings: readonly AdviceBooking[];
   readonly enquiries: readonly AdviceEnquiry[];
   readonly sales: readonly AdviceSale[];
+  /** Lines like them that are left out: written with VAT where the list is before it, or the reverse. */
+  readonly salesOtherVat: number;
   /** Keys a person has dismissed. */
   readonly dismissed: ReadonlySet<string>;
   /** The most suggestions returned. */
@@ -889,6 +891,7 @@ export function computePricingAdvice(input: AdviceInput): PricingAdvice {
       bookings: input.bookings.filter((booking) => booking.kind === "hold" || booking.kind === "ink").length,
       enquiries: input.enquiries.length,
       acceptedQuoteLines: input.sales.length,
+      linesOtherVat: input.salesOtherVat,
     },
     conversion: record.conversion,
     checked,
