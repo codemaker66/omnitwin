@@ -394,6 +394,7 @@ describe("OpsHandoffPage", () => {
 
     expect(await screen.findByText("Handoff pack unavailable")).toBeTruthy();
     expect(screen.getByRole("main", { name: "Operations handoff unavailable" })).toBeTruthy();
+    expect(screen.getByText("This handoff pack could not be loaded. Check the link, or make it again in the planner from the approved layout.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
@@ -442,7 +443,7 @@ describe("OpsHandoffPage", () => {
     renderPage();
 
     const overview = await screen.findByRole("region", { name: "Handoff overview" });
-    expect(within(overview).getByText("Snapshot").nextElementSibling?.textContent).toBe("v7");
+    expect(within(overview).getByText("Approved layout").nextElementSibling?.textContent).toBe("v7");
     expect(screen.getByText(`Internal · pack v${String(revision)}`)).toBeTruthy();
   });
 
@@ -452,7 +453,20 @@ describe("OpsHandoffPage", () => {
     renderPage();
 
     const overview = await screen.findByRole("region", { name: "Handoff overview" });
-    expect(within(overview).getByText("Snapshot").nextElementSibling?.textContent).toBe("Not recorded");
+    expect(within(overview).getByText("Approved layout").nextElementSibling?.textContent).toBe("Not recorded");
+  });
+
+  it("says when the pack was made, and from the approved layout, in the venue's words", async () => {
+    const bundle = fixtureBundle();
+    // What the pack itself is kept with is the pack's own record; the page's words are the page's.
+    mockGetOpsHandoffPack.mockResolvedValue({ ...bundle, pack: { ...bundle.pack, summary: "Grand Hall dinner." } });
+    renderPage();
+
+    const overview = await screen.findByRole("region", { name: "Handoff overview" });
+    expect(within(overview).getByText("Made").nextElementSibling?.textContent).toBeTruthy();
+    expect(screen.getByText(/items · approved layout$/u)).toBeTruthy();
+    expect(screen.getByText("From the approved layout.")).toBeTruthy();
+    expect(overview.textContent).not.toMatch(/compiled|snapshot/iu);
   });
 
   it("renders safe internal operations language", async () => {

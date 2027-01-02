@@ -112,6 +112,7 @@ vi.mock("../../../lib/push-worker.js", async (importOriginal) => {
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 vi.mock("../../../api/client-home.js", () => ({ getClientHome: mocks.clientHome }));
+vi.mock("../../../api/event-invitations.js", () => ({ takeUpEventInvitations: () => Promise.resolve({ takenUp: 0, worksForAVenue: false }) }));
 vi.mock("../../../lib/requests-live.js", async () => {
   const actual = await vi.importActual<typeof import("../../../lib/requests-live.js")>("../../../lib/requests-live.js");
   return { listensForFloorRequests: actual.listensForFloorRequests, subscribeRequestsLive: () => () => undefined };
