@@ -38,10 +38,6 @@ import type { PeopleTx } from "../services/people-records.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
 
-// ---------------------------------------------------------------------------
-// Zod schemas
-// ---------------------------------------------------------------------------
-
 const IdParam = z.object({ id: z.uuid() });
 
 // The day and the guest count of an enquiry somebody signed in writes are held
@@ -222,10 +218,6 @@ const ENQUIRY_EVENT_REFUSALS = {
     code: "ENQUIRY_EVENT_WAITS_ON_A_DEAL",
   },
 } as const satisfies Record<EnquiryEventRefusal, { readonly status: number; readonly error: string; readonly code: string }>;
-
-// ---------------------------------------------------------------------------
-// Plugin
-// ---------------------------------------------------------------------------
 
 export async function enquiryRoutes(
   server: FastifyInstance,

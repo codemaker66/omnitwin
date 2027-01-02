@@ -55,10 +55,6 @@ const ListQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-
-
-
-
 async function validateOpportunityLink(db: Database, opportunityId: string | null | undefined, venueId: string): Promise<"ok" | "missing" | "mismatch"> {
   if (opportunityId === undefined || opportunityId === null) return "ok";
   const [opportunity] = await db.select({ venueId: opportunities.venueId })

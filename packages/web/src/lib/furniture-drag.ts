@@ -41,8 +41,6 @@ export function holdHeight(grabY: number, cameraY: number): number {
 }
 
 export interface FurnitureDragFrame {
-  readonly targetX: number;
-  readonly targetZ: number;
   readonly dx: number;
   readonly dz: number;
   readonly guides: readonly SnapGuide[];
@@ -66,8 +64,6 @@ export function computeFluidFurnitureDragFrame(
   const targetX = floorHit.x - grabOffset.x;
   const targetZ = floorHit.z - grabOffset.z;
   return {
-    targetX,
-    targetZ,
     dx: targetX - primary.x,
     dz: targetZ - primary.z,
     guides: computeSnapGuides(

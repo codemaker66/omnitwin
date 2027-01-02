@@ -1,0 +1,14 @@
+[
+ {
+  "name": "somebody without a venue is shown an empty list and not told why",
+  "file": "src/components/dashboard/LoadoutsView.tsx",
+  "from": "  if (venueId === \"\") {\n    return (\n      <section",
+  "to": "  if (venueId === \"none\") {\n    return (\n      <section",
+  "tests": [
+   "src/components/dashboard/__tests__/LoadoutsView.test.tsx"
+  ],
+  "old": [
+   "src/__tests__/zz-before-dashboard.test.ts"
+  ]
+ }
+]

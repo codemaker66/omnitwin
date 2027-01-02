@@ -63,11 +63,8 @@ docs
 # Web package — Vercel builds and hosts this, not Railway
 packages/web/src
 packages/web/public
-packages/web/dist
 packages/web/*.html
 packages/web/vite.config.*
-packages/web/index.html
-packages/web/.vite
 
 # The code of Trades Hall Studio: no stage of the image reads it, and it is no workspace package
 packages/studio
@@ -76,4 +73,3 @@ packages/studio
 .claude
 .cursor
 .github
-ACQUISITION_CLOSEOUT.md

@@ -1,0 +1,42 @@
+[
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes drop-call: server.removeContentTypeParser(\"application/json\"); -> (removed)",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.removeContentTypeParser(\"application/json\");\n",
+  "to": "  \n",
+  "tests": [
+   "src/__tests__/proposals-routes.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes text: \"application/json\" -> \"application/json~\"",
+  "file": "src/routes/public-web-vitals.ts",
+  "from": "  server.removeContentTypeParser(\"application/json\");\n",
+  "to": "  server.removeContentTypeParser(\"application/json~\");\n",
+  "tests": [
+   "src/__tests__/proposals-routes.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/reconstruction-foundry.ts:177 adminReconstructionFoundryRoutes boolean: false -> true",
+  "file": "src/routes/reconstruction-foundry.ts",
+  "from": "  server.get(\"/releases/:releaseId/visual-evidence\", { ...platformAdmin, compress: false }, async (request, reply) => {\n",
+  "to": "  server.get(\"/releases/:releaseId/visual-evidence\", { ...platformAdmin, compress: true }, async (request, reply) => {\n",
+  "tests": [
+   "src/__tests__/proposals-routes.test.ts"
+  ],
+  "old": []
+ },
+ {
+  "name": "11n: src/routes/runtime-package-previews.ts:487 runtimePackagePreviewRoutes boolean: false -> true",
+  "file": "src/routes/runtime-package-previews.ts",
+  "from": "    { preHandler: [authenticate, authorizePlatformAdmin()], compress: false },\n",
+  "to": "    { preHandler: [authenticate, authorizePlatformAdmin()], compress: true },\n",
+  "tests": [
+   "src/__tests__/proposals-routes.test.ts"
+  ],
+  "old": []
+ }
+]

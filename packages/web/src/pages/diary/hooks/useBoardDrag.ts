@@ -68,7 +68,6 @@ export interface BoardDrag {
   readonly state: DragState;
   readonly ghost: Ghost | null;
   readonly activeBlockId: string | null;
-  readonly confirming: boolean;
   readonly announcement: string;
   readonly handlersFor: (block: DragBlockDescriptor) => BlockDragHandlers;
   readonly confirmDrop: () => void;
@@ -148,7 +147,6 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
       beginDrag({
         blockId: session.block.id,
         title: session.block.title,
-        mode: "pointer",
         originSpaceId: session.block.spaceId,
         originStartMs: session.block.startMs,
         originEndMs: session.block.endMs,
@@ -320,7 +318,6 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
               beginDrag({
                 blockId: block.id,
                 title: block.title,
-                mode: "keyboard",
                 originSpaceId: block.spaceId,
                 originStartMs: block.startMs,
                 originEndMs: block.endMs,
@@ -381,7 +378,6 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
       state,
       ghost: state.phase === "idle" ? null : state.ghost,
       activeBlockId: state.phase === "idle" ? null : state.context.blockId,
-      confirming: state.phase === "confirming",
       announcement: announceDrag(state, argsRef.current.place),
       handlersFor,
       confirmDrop,

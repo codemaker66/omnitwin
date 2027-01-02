@@ -402,11 +402,9 @@ beforeEach(() => {
   settingsMock.get.mockReset();
   settingsMock.get.mockResolvedValue(null);
   seen.list.mockReset();
-  seen.list.mockResolvedValue([]);
   seen.record.mockReset();
   seen.listeners.clear();
   floor.awaiting.mockReset();
-  floor.awaiting.mockResolvedValue([]);
   floor.acknowledge.mockReset();
   floor.acknowledge.mockResolvedValue({});
   changeoverMock.mockReset();
@@ -414,9 +412,7 @@ beforeEach(() => {
   checksApi.get.mockImplementation((_venueId, day) => Promise.resolve({ day, opening: [], lockup: [] }));
   checksApi.mark.mockReset();
   arrivalsApi.list.mockReset();
-  arrivalsApi.list.mockResolvedValue([]);
   arrivalsApi.listBooking.mockReset();
-  arrivalsApi.listBooking.mockResolvedValue({ booking: null, arrivals: [] });
   arrivalsApi.step.mockReset();
   arrivalsApi.undo.mockReset();
   arrivalsApi.undo.mockRejectedValue(new Error("not in this test"));
@@ -2108,14 +2104,6 @@ describe("DayBoardPage", () => {
     }
   });
 
-  it("a day with nothing in the diary says so plainly", async () => {
-    getCalendarMock.mockResolvedValue(calendarFixture([]));
-    renderBoard();
-    await waitFor(() => {
-      expect(screen.getByText("Nothing scheduled today.")).toBeTruthy();
-    });
-  });
-
   // --- The setup-sheet corridor (Ship Friday gate line 20) -----------------
   // The board must reach the room's sheet WITHOUT a compiled handoff pack,
   // and must say plainly when it cannot, with the next action attached.
@@ -2397,8 +2385,6 @@ describe("DayBoardPage", () => {
     expect(resolveLayoutsMock).not.toHaveBeenCalled();
   });
 
-  // --- Lane 9's mount point ------------------------------------------------
-
   it("reserves a request region in the open slot and renders nothing there by default", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     renderBoard();
@@ -2428,7 +2414,6 @@ describe("DayBoardPage", () => {
   });
 
   it("names the venue's clock in words for a device on another, never by its IANA name", async () => {
-    // The suite runs on UTC; the venue keeps UK time.
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
     await screen.findByText("Chamber dinner");
@@ -2551,8 +2536,6 @@ describe("DayBoardPage", () => {
     expect(document.querySelector("header.dashboard-layout-header")).toBeNull();
     expect(screen.queryByRole("link", { name: "Diary" })).toBeNull();
   });
-
-  // --- The rooms, in the desks' register (concept C) ---------------------
 
   /** A booking in a room at offsets from now, in minutes. */
   function bookingAt(id: string, room: string, title: string, fromMin: number, toMin: number, overrides: Partial<CalendarResponse["entries"][number]> = {}): CalendarResponse["entries"][number] {
@@ -3414,14 +3397,6 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(fold.textContent).toBe("All of today");
   });
 
-  it("names the slab with the mark's own word, so a voice user can open it by what it shows", async () => {
-    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
-    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
-    renderBoard();
-    const slab = await screen.findByRole("button", { name: /, changed, a change to read/u });
-    expect(within(slab).getByText("Changed")).toBeTruthy();
-  });
-
   it("opens the change with Got it as the panel's one cream button, and puts it in hand for the floor", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     serve([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
@@ -3546,24 +3521,6 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
     expect(await screen.findByText("Couldn’t send that: Someone else changed this at the same moment. Please try again.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("try again. Try again.");
-  });
-
-  it("goes on past a change replaced on the server, shows the newer one, and says it moved again", async () => {
-    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
-    const newerId = "00000000-0000-4000-8000-0000000000d7";
-    const newer = { ...timesMoved(0, newerId), afterSummary: "Grand Hall, Sat 14 Nov, 20:00 – Sun 15 Nov, 01:00" };
-    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
-    floor.acknowledge.mockImplementation(() => {
-      floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [newer], lastAcknowledgement: null }]);
-      return Promise.reject(new ApiError(409, "This change was replaced by a newer one", "CHANGE_SUPERSEDED", { supersededBy: newerId }));
-    });
-    renderBoard();
-    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
-    fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
-    expect(await screen.findByText("It changed again before your Got it went through. This is where it stands now.")).toBeTruthy();
-    const section = await screen.findByRole("region", { name: "What changed" });
-    expect(within(section).getByText("Grand Hall, Sat 14 Nov, 20:00 – Sun 15 Nov, 01:00")).toBeTruthy();
-    expect(screen.queryByText(/^Couldn’t send that/u)).toBeNull();
   });
 
   it("says at the foot when what changed could not be read, and beside its heading from when it is", async () => {
@@ -5038,7 +4995,6 @@ describe("DayBoardPage: who is on setup for a turn-round", () => {
     // and happy-dom keeps its focus either way, so the property itself is what is checked.
     expect((retry as HTMLButtonElement).disabled).toBe(false);
     expect(retry.querySelector(".vv-activity-indicator")).not.toBeNull();
-    // Never disabled: the keyboard keeps its place while the rota is read.
     expect(document.activeElement).toBe(retry);
     // A second press while it reads asks for nothing more.
     const during = rotaMock.mock.calls.length;

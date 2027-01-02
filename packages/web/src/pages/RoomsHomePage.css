@@ -140,11 +140,6 @@
   color: var(--copper-text);
 }
 
-.rooms__state--hero {
-  margin: 0;
-  font-size: 0.82rem;
-}
-
 /* ── the sheet: capacities by layout ──────────────────────── */
 /* .fr-rooms (fresh.css) owns the section's width, padding and arch. Numbers
  * are instruments: tabular figures, a hairline grid, no zebra. The last row is

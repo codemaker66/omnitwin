@@ -1073,14 +1073,8 @@ function buildCorners(acc: Accumulator, plans: readonly WallPlan[]): void {
   });
 }
 
-export interface WallBodyStats {
-  readonly vertices: number;
-  readonly triangles: number;
-}
-
 export interface WallBody {
   readonly geometry: BufferGeometry;
-  readonly stats: WallBodyStats;
 }
 
 /** Every wall's body and the four corner blocks, in one geometry. */
@@ -1102,7 +1096,7 @@ export function buildWallBody(): WallBody {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.name = "grand-hall-wall-body";
-  return { geometry, stats: { vertices: acc.positions.length / 3, triangles: acc.indices.length / 3 } };
+  return { geometry };
 }
 
 /**

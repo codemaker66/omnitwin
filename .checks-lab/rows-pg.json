@@ -1,0 +1,14 @@
+[
+ {
+  "name": "a release whose notice cannot be written stands, and nobody is told",
+  "file": "src/services/booking-mutations.ts",
+  "from": "promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing });",
+  "to": "promotionNotices = await tx.transaction((inner) => closeLadder(inner, { ...left, exit: holdExit, holds: ladderRows, closing })).catch(() => []);",
+  "tests": [
+   "src/__tests__/hold-promotion-postgres.test.ts"
+  ],
+  "old": [
+   "src/__tests__/zz-before-bookings-routes.test.ts"
+  ]
+ }
+]

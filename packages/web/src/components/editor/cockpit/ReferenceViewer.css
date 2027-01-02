@@ -1,7 +1,6 @@
 .cockpit-shell.reference-viewer {
   --reference-left: 260px;
   --reference-right: 248px;
-  --reference-inset: 14px;
   --cockpit-smoke: rgba(19, 18, 16, .92);
   --cockpit-hairline: rgba(220, 164, 117, .23);
   --cockpit-amber: #c98a5b;

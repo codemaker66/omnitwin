@@ -1,0 +1,27 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "server-four",
+     "dir": ".",
+     "run": "LAB_MINUTES=10 bash .checks-lab/beside.sh api rows-four.json server-four"
+    },
+    {
+     "name": "web-one",
+     "dir": ".",
+     "run": "LAB_MINUTES=8 bash .checks-lab/beside.sh web rows-web.json web-one"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "server-with-a-database",
+     "dir": ".",
+     "run": "LAB_MINUTES=12 bash .checks-lab/beside-pg.sh rows-pg.json server-with-a-database"
+    }
+   ]
+  }
+ }
+}

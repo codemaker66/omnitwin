@@ -104,9 +104,6 @@ describe.skipIf(testUrl === undefined)("web push (0092)", () => {
   afterEach(async () => {
     // The requester is a hallkeeper of the venue again, whatever a case made of them.
     await pool.query("UPDATE users SET venue_id = $2, role = 'hallkeeper' WHERE id = $1", [REQUESTER, VENUE]);
-    delete process.env["VAPID_PUBLIC_KEY"];
-    delete process.env["VAPID_PRIVATE_KEY"];
-    delete process.env["VAPID_SUBJECT"];
   });
 
   afterAll(async () => {

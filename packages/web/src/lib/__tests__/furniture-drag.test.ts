@@ -26,8 +26,6 @@ describe("computeFluidFurnitureDragFrame", () => {
       new Set([primary.id]),
     );
 
-    expect(frame.targetX).toBeCloseTo(nearAlignmentX);
-    expect(frame.targetZ).toBeCloseTo(0);
     expect(frame.dx).toBeCloseTo(nearAlignmentX - primary.x);
     expect(frame.dz).toBeCloseTo(0 - primary.z);
     expect(frame.guides.some((guide) => guide.kind === "center")).toBe(true);
@@ -46,8 +44,6 @@ describe("computeFluidFurnitureDragFrame", () => {
       new Set([primary.id]),
     );
 
-    expect(frame.targetX).toBeCloseTo(rawTargetX);
-    expect(frame.targetZ).toBeCloseTo(1.75);
     expect(frame.dx).toBeCloseTo(rawTargetX);
     expect(frame.dz).toBeCloseTo(1.75);
   });

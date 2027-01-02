@@ -1,6 +1,6 @@
 # T-1143: the furniture that the crafted models replaced, and September's trials of its light, leave the code
 
-- Status: In review, in the pull request that adds this file.
+- Status: In review, in two pull requests. The first is live (#911, live since 1 January 2027, 10:55 UTC). This is the second, the 20 supplied models: its section stands at the end.
 - Impact: 2. Effort: medium. Dependencies: none. Meant to change nothing that a visitor or the venue's staff see; no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's yes to taking out, in small steps, what it proved is not needed ("and the
   site looks and works the same"). For September's lighting trials the owner was asked by name on 27 December: "Take those out (Recommended)".
@@ -31,9 +31,9 @@
 
 - **The 20 supplied models** under `packages/web/public/models/furniture/`, with their records. They are not part of this step: the owner was told that a copy
   is put aside first and that they leave last. Their loader (`GltfFurniture.tsx`) and the page for developers that shows them beside the crafted pieces
-  (`/dev/furniture`) stay with them.
+  (`/dev/furniture`) stay with them (until the second request, below: it takes out the models, the loader and the comparing on that page).
 - The crafted models, the three table dressings and the table settings. Of their own files only the crafted models' two tests were touched.
-- The names that other code asks for: `FurnitureProxy`, `resolveFurnitureMeshKind` (two kinds instead of thirteen, or none) and `standaloneFurnitureMeshUrl`.
+- The names that other code asks for: `FurnitureProxy`, `resolveFurnitureMeshKind` (two kinds instead of thirteen, or none) and `standaloneFurnitureMeshUrl` (the last until the second request, below).
 - The right column's other panels, in the same order and with the same words.
 - The lights of the Grand Hall and of the other rooms (`HallLightRig`, `RoomLighting`), and the open sky with its shadows (`?sky=1`). The two dated
   reports on those trials (`docs/reports/furniture-reflection-experiment-2026-09-06.md` and `docs/reports/t596-planner-furniture-lighting-2026-09-06.md`).
@@ -78,7 +78,7 @@ no shadow map without the open sky, and the same lights when a room has no captu
 test.
 
 Two general rules of the old models did not come over, because the crafted models never kept or never asked them: that no part stands more than a millimetre
-free of the rest (14 of the 44 have such a part, up to 8 mm, the servery's castors), and that a model lets go of its materials (it does, and no test asks it).
+free of the rest (14 of the 44 have such a part, up to 8 mm, the servery's castors), and that a model lets go of its materials (it does, and no test asks it until the second request, below).
 
 ## Checks
 
@@ -128,11 +128,105 @@ The live database was not asked which ids it holds: a piece with an id that no v
 
 ## Seen, and left
 
-- The code that gathers a batch can still wait for a model file and still unfolds repeated parts inside a model. No piece of the catalogue needs either now. It
-  is the next step, with the comments that speak of imported models.
+- The code that gathers a batch can still wait for a model file (until T-1138 took that out) and still unfolds repeated parts inside a model. No piece of the
+  catalogue needs either now. The comments that speak of imported models are put right by the second request, below.
 - The microphone stand is drawn 95 mm narrower and 146 mm less deep than the space the catalogue gives it, and the projector screen 40 mm narrower and 20 mm lower. The
   new test holds these differences where they are.
 - A parked request (#485) has a test that opens the panel's store. Whoever takes it up again leaves that part out.
 - Goal 23's waiting T-1095 runs the tests of the trials' folder (`tools/furniture-lighting`) in CI. Whichever of the two lands second takes those lines out.
 
-To see a file again: `git show 0e673c0af27c005383ecb3abd6c4ff4eaa21e67b:<path>`. Going back is one plain revert of the request.
+To see a file again: `git show 0e673c0af27c005383ecb3abd6c4ff4eaa21e67b:<path>`. Going back: once the second request is in, that one goes back first. Then this one, by a revert that keeps T-1177: the clocks of four page tests, which travelled in the same landing. Nothing is stored.
+
+## The second request: the 20 supplied models leave too
+
+- Source: the owner's yes of 27 December 2026 to these files by name. The question said that a copy is put aside first and that they leave last. The release added
+  a condition: pieces that stand in anybody's saved layout still draw.
+- Meant to change nothing that a visitor or the venue's staff see. No migration, no setting. `package.json` files and the lockfile are not touched.
+
+### What went: 69 files, 5,026 lines fewer, 28 files whole beside the 20 models (this record not counted)
+
+| What | How much | Why it was idle |
+| --- | --- | --- |
+| The 3D models that the owner supplied for 20 pieces, under `packages/web/public/models/furniture/<piece>/v1/`: 19 `model.glb` and the Burgess Turini's `chair.glb` | 20 files, 71,153,076 bytes | since T-675 the planner draws each of the 47 pieces of the catalogue in code, or, for the three table dressings, not at all |
+| The note on where each model came from (`provenance.json`) | 20 files, 4,187 lines | it describes a file that is gone. 19 of them also say how the picture that stays was made; the copy outside the repository has them |
+| Their recipe in `packages/web/scripts/`: `prepare-furniture-batch.mjs`, `prepare-burgess-turini.mjs`, `furniture-batch-20260907.json` | 3 files, 492 lines | nothing calls them; they made the models and the notes |
+| The loader: `GltfFurniture.tsx`, `gltf-furniture-instance.ts`, the choice of an address (`standaloneFurnitureMeshUrl`), and the key of its own that a loaded material got in the batches | 147 lines in two files that go whole, 19 net in two that stay | only the comparing view of `/dev/furniture` still used it, a page of development builds. The listening for a model that comes late went before, with T-1138 |
+| The comparing view itself | 33 lines net in `FurnitureLabPage.tsx` | the comparison is done; the page shows the crafted pieces alone |
+| `meshUrl` on the web app's own form of a catalogue piece | 3 lines net in `catalogue.ts`, in a commit of its own | nobody reads it after the loader |
+
+### What stays
+
+- The 20 pictures `v1/preview.webp` (140,018 bytes) beside them. The catalogue and the API's answers name them, and the dashboard shows one where a
+  piece has no crafted picture. Today every piece that has one of them has a crafted picture as well.
+- The addresses of the models (`meshUrl`) in the shared catalogue, in the API's answers and in the database. The seed refuses a catalogue that differs from
+  the database. The field's comment says now that the file is gone and that nothing loads it. Migrations are not touched.
+- `MeshErrorBoundary`, which the walkthrough uses twice, and the harvest's way with a mesh of several materials and with repeated parts.
+- `vercel.json`. A model's old address answers 404 and is not kept by any cache, as each missing file under a versioned folder does.
+- The packages the scripts used (`@gltf-transform/*`, `meshoptimizer`, `sharp`): `tools/twin-forge` and `packages/reconstruction-foundry` use them.
+
+### How it was shown
+
+- **Nobody's plan loses a piece.** Of the shared catalogue only comments change. Each of its 47 short names is a crafted piece (44) or a table dressing
+  (3), and `FurnitureProxy.test.ts` keeps it so: with one piece taken from the list of crafted ones, tests turn red. All 47 ids and all 47 short names, one
+  unknown id and one unknown short name were looked up before and after: the same answers.
+- **What is drawn is the same.** A test outside the repository placed all 47 pieces twice, and two ids that nobody knows, in the plan's layer and in the timeline's,
+  held each piece in the hand and warmed each one, at both ends of this request. The two agree in each mesh, its order, place, layer, shadow and the content of its
+  geometry, in its material's kind, name, colour, roughness, maps by name, opacity and way with depth, in the number of batches (179 in each layer) and in the
+  number of times the models are gathered (once). What is painted inside a map was not compared; the files that paint them are not touched. In these two layers a
+  dressing and an unknown id draw nothing, before and after. The plain shape that the timeline shows for a stored piece the catalogue does not know is not touched.
+- **Nothing waits for a model.** The crafted pieces are built at once; the opening show and the previews wait for the painted maps, not for a model. With the
+  parts of a piece planted to come a moment later, the case that gathers a piece into its batch turned red for each of the 44.
+- **A page opened before the landing goes on.** Each address under `/models/furniture/` that the site before this request makes is a picture (`.webp`): one place for the
+  crafted pieces, two for the setup cards, three fixed ones on the first screen, and the catalogue's 20. None of the files that go is a picture. Studio, which
+  carries a copy of the catalogue, asks for the pictures only.
+
+### Test cases
+
+In the eleven test files that this request changes or takes out: 427 cases before, 421 after. The runner counted them at both ends; of the files that
+other changes touched since, one lost a case and another gained one, so the sums are the same.
+
+| Test file | Before | After |
+| --- | --- | --- |
+| `GltfFurniture.test.ts`, `GltfFurniture.lifecycle.test.tsx`, `gltf-furniture-instance.test.ts` (whole files) | 4 + 2 + 5 | 0 |
+| `CraftedFurniture.test.tsx` | 2 | 4 |
+| `InstancedFurnitureLayer.editable.test.tsx` | 7 | 9 |
+| `WarmPlacedVariants.test.tsx` | 13 | 14 |
+| `FurnitureProxy.test.ts` (one case out, one in) | 7 | 7 |
+| `InstancedFurnitureLayer.harvest.test.ts` (one case written anew) | 6 | 6 |
+| `crafted-furniture.test.ts`, `placement.test.ts`, `vercel-cache-headers.test.ts` | 313, 62, 6 | the same |
+
+Three rules that only the loader's tests held are asked of the crafted pieces now: on leaving, a piece lets go of its own materials and not of the geometry that its copies
+share (the last gap that this record named above); a faded piece writes no depth; a fade does not build the piece anew.
+
+Trials with planted faults showed gaps that were there before this request as well, and that touch that condition. No unit test noticed when each piece was built as
+the first of the list, when the layer's hidden copies were all built as the first kind, when a piece was drawn as its twin of the same shape (a black cloth as a white one;
+13 of the 44 have such a twin), when a batch was drawn in another colour, or when a piece in the hand did not follow the next choice. One case places the whole catalogue now,
+with an id that nobody knows among it, and compares the shape, the material and the colour of each piece's batches with its own model; one changes the piece in the hand, first
+to one of the same size. The case that already compared a batch's colour knew only ordinary materials, which none of these pieces wears; it reads theirs now. Nor did the tests of
+the layer and of the warm-up notice when a kind that came later was not gathered, when the next pool was not warmed, or when the hidden copies were shown; two cases and two
+lines ask for that now.
+
+### Checks
+
+On GitHub's machines, on one tree with every finished step of the clear-up, these five commits among them:
+
+- The whole suite of the web app: 24,589 cases in 1,258 files pass, 46 skip themselves there.
+- `scripts/check.sh`: the lint of what changed, the types, and the tests that the changes touch.
+- The lint and the types of every package, the whole suite of the shared types (4,674 cases), and the browser cases: 435 pass, 54 skip themselves there.
+- Everything runs again in the pull request's own CI, and with it the check on a real graphics card.
+
+### Seen, and left
+
+- No test ties a piece to the material it should wear: the new case compares the batches with the same model that the planner builds. With twelve
+  pieces exchanged for their twins where the models are listed, none of 413 cases in the five test files that were asked turned red, and none of 409 before this request.
+- `lib/gltf-furniture-parts.ts` still cuts a mesh with several materials into its groups, and the harvest still unfolds repeated parts and still tells ordinary
+  materials apart by their numbers and the names of three of their maps. No piece needs any of the three today. They are general, they have tests, and they are not part of
+  this request.
+- `MeshErrorBoundary` still says "falling back to procedural mesh" in the console when a model of the walkthrough does not come. The walkthrough has no such mesh.
+- `/dev/furniture` leaves the space where the second model stood, so each piece keeps its place in the row; its four views are centred on it now, not between the two.
+- `DrivenImportedOpacity` in `TimelinePreviewFurniture.tsx` fades the plain shapes of the timeline; only its name still speaks of imported models.
+- Dated reports still name what went. `docs/reports/burgess-turini-chair-import-2026-09-06.md` names the chair's model, its loader and the script that prepared it.
+
+To see a file again, in Git Bash or PowerShell 7 (Windows PowerShell 5.1 spoils the file and does not say so):
+`git show 2e479f893d463a436285a88494b3bf17d3ec1dce:packages/web/public/models/furniture/<piece>/v1/model.glb > model.glb` (the Burgess Turini's is `chair.glb`). That commit of
+master holds them all. A checked copy of them is kept outside the repository as well. Going back is one plain revert of the request.

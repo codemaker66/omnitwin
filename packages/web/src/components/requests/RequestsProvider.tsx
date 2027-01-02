@@ -678,5 +678,3 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     </SlotRequestsContext.Provider>
   );
 }
-
-export default RequestsProvider;

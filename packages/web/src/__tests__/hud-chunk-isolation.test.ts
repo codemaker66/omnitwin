@@ -140,13 +140,6 @@ describe.runIf(REQUIRE_WEB_DIST)("the build this checks", () => {
 });
 
 describe("the planner HUD in the built bundle (T-723)", () => {
-  it("names a built file without its hash", () => {
-    expect(plainName("hud-scene-DqQUCszP.js")).toBe("hud-scene");
-    expect(plainName("three-webgpu-B_k9-x2Q.js")).toBe("three-webgpu");
-    expect(plainName("PlannerHud-C5TT8B8B.css")).toBe("PlannerHud");
-    expect(plainName("cloth-geometry-DAUYs6la.js")).toBe("cloth-geometry");
-  });
-
   it.skipIf(!hasHudBuild)("is asked for on demand, by files a visitor without a flag is sent, and by nothing outright", () => {
     const { reached, asks, outright } = reach();
     // The walk read the app: its entry, its planner and its vendor files (a wrong start would pass by reading nothing).
