@@ -246,4 +246,56 @@ describe("sandbox verify.mjs", () => {
     expect(result.problems).toContain('a commit lacks the trailer "Credit-Runner-Task: t1"');
     expect(result.problems).toContain("the working tree has uncommitted changes");
   });
+
+  it("takes only a whole line for the trailer: not another task's whose id begins the same, and not a mention", async () => {
+    const lacks = 'a commit lacks the trailer "Credit-Runner-Task: t1"';
+    for (const [message, problems] of [
+      ["change\n\nCredit-Runner-Task: t10", [lacks]],
+      ["change\n\nCredit-Runner-Task: t1-more", [lacks]],
+      ["Credit-Runner-Task: t1", [lacks]],
+      ["change\n\nAs asked in Credit-Runner-Task: t1, two is two.", [lacks]],
+      [`change\n\nWhy.\n\n${TRAILER}\nSigned-off-by: Verify Test <verify-test@example.com>`, []],
+    ] as const) {
+      const { repo, base, outputs } = await repoWith(BROKEN);
+      await commit(repo, { "lib.mjs": FIXED, "__tests__/lib.test.mjs": TEST }, message);
+      const { result } = await verify(repo, base, outputs);
+      expect(result.problems, message).toEqual(problems);
+    }
+    // Five repositories and verifier runs, where the other cases have one.
+  }, 180_000);
+
+  it("does not count what the first run left behind as the tests failing without the fix", async () => {
+    // A test that writes its report once: it passes with the fix and without it, and a second run in the same folder fails on the file.
+    const once = 'import { writeFileSync } from "node:fs";\nwriteFileSync("report.txt", "done\\n", { flag: "wx" });\nconsole.log("ok");\n';
+    const { repo, base, outputs } = await repoWith(BROKEN);
+    await commit(repo, { "lib.mjs": FIXED, "__tests__/lib.test.mjs": once });
+    const { result } = await verify(repo, base, outputs);
+    expect(result.branch?.exitCode).toBe(0);
+    expect(result.base?.exitCode).toBe(0);
+    expect(result.problems).toEqual(["the acceptance command still passes without the fix, so the tests do not prove it"]);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("knows Python's unittest files as tests: they prove a fix to a Python tool, and stay while it is taken away", async () => {
+    const { repo, base, outputs } = await repoWith(BROKEN);
+    // The acceptance reads the Python files as text, so this case needs no Python: what counts is which file the verifier takes away.
+    const acceptance = `node -e "const fs = require('node:fs'); if (!fs.readFileSync('tools/survey/tests/test_rooms.py', 'utf8').includes('two')) process.exit(3); process.exit(fs.readFileSync('tools/survey/rooms.py', 'utf8').includes('return 2') ? 0 : 1)"`;
+    await commit(repo, { "tools/survey/rooms.py": "def two():\n    return 3\n", "tools/survey/tests/test_rooms.py": "# nothing yet\n" });
+    const start = git(repo, "rev-parse", "HEAD");
+    await commit(repo, { "tools/survey/rooms.py": "def two():\n    return 2\n", "tools/survey/tests/test_rooms.py": "# checks two\n", "tools/survey/walls_test.py": "# checks walls\n" });
+    const { result } = await verify(repo, start, outputs, undefined, undefined, acceptance);
+    expect(base).not.toBe(start);
+    expect(result.tests).toEqual(["tools/survey/tests/test_rooms.py", "tools/survey/walls_test.py"]);
+    expect(result.sources).toEqual(["tools/survey/rooms.py"]);
+    expect(result.base?.exitCode).toBe(1);
+    expect(result.problems).toEqual([]);
+  });
+
+  it("calls the same files tests as the review on this side does", async () => {
+    const script = await readFile(VERIFY, "utf8");
+    const source = await readFile(path.resolve(path.dirname(VERIFY), "../src/git.ts"), "utf8");
+    const rule = /^const TEST_FILE = (.+);$/mu;
+    expect(rule.exec(script)?.[1]).toBeDefined();
+    expect(rule.exec(script)?.[1]).toBe(rule.exec(source)?.[1]);
+  });
 });

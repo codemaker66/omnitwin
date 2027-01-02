@@ -30,7 +30,7 @@ export interface PatchInspection {
   /** Paths that do not exist at the base and do after the patches: new files and the targets of renames and copies. */
   readonly created: readonly string[];
   readonly deleted: readonly string[];
-  /** Old names of renamed or copied files. */
+  /** Old names of renamed or copied files, and every path of the base that the series' end lacks though no patch deletes it. */
   readonly movedAway: readonly string[];
   /**
    * Binary patch sections, whose content the patch does not show as text, and
@@ -378,9 +378,11 @@ async function installTimeProblems(
     if (blob === undefined) return null;
     const cached = texts.get(blob);
     if (cached !== undefined) return cached;
-    const text = await git(repo, ["cat-file", "blob", blob]);
-    texts.set(blob, text);
-    return text;
+    // Not by git(), which trims: a character it drops from the end (a no-break space, say) can be one that JSON, and so pnpm, refuses.
+    const answer = await gitResult(repo, ["cat-file", "blob", blob]);
+    if (answer.code !== 0) throw new Error(`a package.json could not be read: ${answer.timedOut ? stoppedAt("git cat-file") : tail(answer.stderr)}`);
+    texts.set(blob, answer.stdout);
+    return answer.stdout;
   };
   if (steps.length === 0) return [];
   const last = steps.length - 1;
@@ -536,8 +538,6 @@ export async function inspectPatches(
           }
         }
 
-        const movedAway = [...oldNames].filter((name) => !newNames.has(name));
-        const created = [...newNames].filter((name) => !atBase.has(name) && !deleted.has(name));
         // A binary patch section hides its content from the scan whatever it
         // holds; git's diff of each applied commit classifies everything else.
         // A series that does not apply is rejected already and is not applied.
@@ -555,6 +555,12 @@ export async function inspectPatches(
           ]),
         ];
         if (applies) for (const problem of await installTimeProblems(repo, manifests, baseBlobs, manifestSteps, bodyNames)) problems.push(problem);
+        // Which of the paths the index holds once every patch is applied: a file that one patch changes and a later one renames
+        // has a name in both lists of names, so only the series' end tells that it is gone.
+        const atEnd = applies ? await indexBlobs(repo, touched) : null;
+        const gone = (name: string): boolean => atEnd !== null && !atEnd.has(name) && !deleted.has(name);
+        const movedAway = touched.filter((name) => (oldNames.has(name) && !newNames.has(name)) || (atBase.has(name) && gone(name)));
+        const created = [...newNames].filter((name) => !atBase.has(name) && !deleted.has(name) && !gone(name));
         const isCreated = new Set(created);
         // Each code file's lines over the whole series, so one that only gains
         // lines is found whatever the other files lose (new files are flagged apart).
@@ -564,10 +570,10 @@ export async function inspectPatches(
           const sum = codeLines.get(entry.name) ?? { added: 0, removed: 0, binary: false };
           codeLines.set(entry.name, { added: sum.added + (entry.added ?? 0), removed: sum.removed + (entry.removed ?? 0), binary: sum.binary || entry.added === null });
         }
-        const addOnlyCode = [...codeLines].filter(([name, sum]) => !sum.binary && sum.added > 0 && sum.removed === 0 && !isCreated.has(name)).map(([name]) => name);
+        const addOnlyCode = [...codeLines].filter(([name, sum]) => !sum.binary && sum.added > 0 && sum.removed === 0 && atBase.has(name) && !gone(name)).map(([name]) => name);
         const changed = [
-          ...[...newNames].map((name) => `${isCreated.has(name) ? "A" : deleted.has(name) ? "D" : "M"} ${name}`),
-          ...movedAway.map((name) => `R ${name}`),
+          ...[...newNames].map((name) => `${isCreated.has(name) ? "A" : deleted.has(name) ? "D" : gone(name) ? "R" : "M"} ${name}`),
+          ...movedAway.filter((name) => !newNames.has(name)).map((name) => `R ${name}`),
         ];
         return {
           commits,

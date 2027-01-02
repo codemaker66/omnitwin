@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, lstat, readFile, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { promisify } from "node:util";
 
@@ -31,6 +31,19 @@ export async function keyFilePresent(file: string): Promise<boolean> {
 }
 
 /**
+ * Why the key file must not be used; null when it is a file of its own, or is
+ * not there. A link leads to a file somewhere else, whose folder nobody checked,
+ * and the permissions read here would be the link's own.
+ */
+export async function keyFileLinkProblem(file: string): Promise<string | null> {
+  const isLink = await lstat(file).then(
+    (entry) => entry.isSymbolicLink(),
+    () => false,
+  );
+  return isLink ? `${file} is a link, not a file; remove it and store the key again with setup-keys.ps1` : null;
+}
+
+/**
  * Other Anthropic credentials, named so a refusal says what was stored: an
  * Admin API key manages the whole organization, and the others are not
  * Console API keys (the client sends X-Api-Key only, so they would fail with a
@@ -45,6 +58,8 @@ const OTHER_KINDS: readonly (readonly [RegExp, string])[] = [
 
 /** Reads and shape-checks a key. Error messages never include the file's contents. */
 export async function readKey(file: string): Promise<string> {
+  const linked = await keyFileLinkProblem(file);
+  if (linked !== null) throw new Error(linked);
   const key = (await readFile(file, "utf8")).trim();
   for (const [kind, what] of OTHER_KINDS) {
     if (kind.test(key)) throw new Error(`${file} holds ${what}; store a workspace API key (sk-ant-api...) for the runner instead`);

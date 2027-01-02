@@ -1,0 +1,151 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "typecheck",
+          "dir": "tools/credit-runner",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/credit-runner lint"
+        },
+        {
+          "name": "the-whole-suite",
+          "dir": "tools/credit-runner",
+          "run": "node node_modules/vitest/vitest.mjs run --reporter=verbose"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-e",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs e"
+        },
+        {
+          "name": "planted-faults-f",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "planted-faults-b",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs b"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        }
+      ]
+    },
+    "b": {
+      "faults": {
+        "against": "against-b.txt",
+        "names": [
+          "4-a-late-booking-sets-the-first-day",
+          "l5-the-old-lane-is-not-written-down",
+          "l5-another-configs-lane-counts-as-this-ones",
+          "5-a-cost-seen-while-stopping-is-forgotten",
+          "7-the-rebuilt-review-uses-the-specs-budget",
+          "8-a-budget-under-a-cent-is-taken",
+          "24-the-command-forgets-the-config"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    },
+    "c": {
+      "faults": {
+        "against": "against-c.txt",
+        "names": [
+          "11-another-spec-is-not-noticed",
+          "11-another-base-is-not-noticed",
+          "11-an-older-sessions-verifier-is-not-asked",
+          "11-the-base-is-not-written-on-the-session",
+          "2-the-old-record-is-not-moved-aside",
+          "10-a-failed-collect-leaves-its-folder",
+          "10-what-only-the-first-launcher-saw-is-lost",
+          "l4-another-sessions-folder-is-written-into",
+          "l4-the-kickoff-is-not-asked-whose-run-it-is",
+          "23-the-first-patch-is-enough",
+          "23-the-precondition-is-not-waited-for"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    },
+    "d": {
+      "faults": {
+        "against": "against-d.txt",
+        "names": [
+          "28-half-a-write-counts-as-a-whole-one"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    },
+    "e": {
+      "faults": {
+        "against": "against-e.txt",
+        "names": [
+          "14-a-test-edited-then-renamed-away-passes",
+          "15-python-tests-are-not-tests-in-the-review",
+          "13-a-failure-without-a-reason-passes"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    },
+    "f": {
+      "faults": {
+        "against": "against-f.txt",
+        "names": [
+          "22-an-old-git-starts-a-run"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    },
+    "g": {
+      "faults": {
+        "against": "against-g.txt",
+        "names": [
+          "18-a-call-has-no-end",
+          "l3-the-stream-is-waited-for-without-end",
+          "19-the-limit-counts-from-the-answer"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    },
+    "h": {
+      "faults": {
+        "against": "against-h.txt",
+        "names": [
+          "15-python-tests-are-not-tests-in-the-verifier",
+          "17-the-first-runs-leavings-stay",
+          "30-a-mention-counts-as-the-trailer"
+        ],
+        "pkg": "../tools/credit-runner"
+      }
+    }
+  }
+}

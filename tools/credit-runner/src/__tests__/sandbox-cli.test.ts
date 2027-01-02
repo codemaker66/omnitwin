@@ -8,7 +8,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitEnv } from "../git.js";
 import { withBaseCommit } from "../sandbox/base-repo.js";
-import { ATTENDED, isInsideFolder, main, USAGE } from "../sandbox/cli.js";
+import { ATTENDED, main, USAGE } from "../sandbox/cli.js";
+import { isInsideFolder } from "../sandbox/folders.js";
 import { runSandboxJob } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
 import { boundedNumber, budgetOverride, timeoutOverride } from "../sandbox/overrides.js";
@@ -182,7 +183,8 @@ describe("status and collect --book, with a session the ledger lacks", () => {
       expect(await main(["status", "--config", config], { api })).toBe(0);
       const status = said();
       expect(status).toContain(
-        "Warning: session sesn_lost (running) was made by this lane and has no ledger line; if a launcher is still following it, let that launcher finish (it books the session when it stops); otherwise book it with pnpm --filter @omnitwin/credit-runner sandbox collect sesn_lost --book; run refuses until it is booked",
+        // With the config this was asked with, so the copied command books in the same ledger.
+        `Warning: session sesn_lost (running) was made by this lane and has no ledger line; if a launcher is still following it, let that launcher finish (it books the session when it stops); otherwise book it with pnpm --filter @omnitwin/credit-runner sandbox collect sesn_lost --book --config "${config}"; run refuses until it is booked`,
       );
       // The shift's sessions are not this lane's to book.
       expect(status).not.toContain("sesn_night");
@@ -340,7 +342,7 @@ describe("the launcher in a process of its own (launcher-child.ts, started as th
         const configFile = path.join(folder, "sandbox.config.json");
         await writeFile(configFile, JSON.stringify({ ...config, keyDir: path.join(folder, "keys"), keyFile: "pot-1.key" }));
         expect(await main(["status", "--config", configFile], { api })).toBe(0);
-        expect(said()).toContain(`Warning: ${advice}; run refuses until it is booked`);
+        expect(said()).toContain(`Warning: ${advice} --config "${configFile}"; run refuses until it is booked`);
         expect(await main(["collect", "sesn_1", "--book", "--config", configFile], { api })).toBe(0);
         expect(said()).toBe("booked session sesn_1 at $4.50 (unknown, as it has not stopped: counted at its whole budget, or the last figure if higher)\n");
         expect(await main(["collect", "sesn_1", "--book", "--config", configFile], { api })).toBe(0);

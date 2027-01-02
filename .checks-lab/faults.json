@@ -1,0 +1,147 @@
+{
+ "4-a-late-booking-sets-the-first-day": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "new Date(start.recovered ? Math.min(",
+  "to": "new Date(!start.recovered && start.at < 0 ? Math.min("
+ },
+ "l5-the-old-lane-is-not-written-down": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "    await rememberLane(config.workRoot, config.lane, config.configFile);\n",
+  "to": ""
+ },
+ "l5-another-configs-lane-counts-as-this-ones": {
+  "file": "tools/credit-runner/src/sandbox/lanes.ts",
+  "from": "((await readLanes(workRoot))[nameOf(configFile)] ?? [])",
+  "to": "Object.values(await readLanes(workRoot)).flat()"
+ },
+ "5-a-cost-seen-while-stopping-is-forgotten": {
+  "file": "tools/credit-runner/src/sandbox/session.ts",
+  "from": "        reportCost(session, onCostSeen);\n        return session.status;",
+  "to": "        return session.status;"
+ },
+ "7-the-rebuilt-review-uses-the-specs-budget": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "result.budgetUsd ?? options.budgetUsd ?? task.budgetUsd",
+  "to": "options.budgetUsd ?? task.budgetUsd"
+ },
+ "8-a-budget-under-a-cent-is-taken": {
+  "file": "tools/credit-runner/src/sandbox/overrides.ts",
+  "from": "parsed < MIN_BUDGET_USD",
+  "to": "parsed < 0"
+ },
+ "11-another-spec-is-not-noticed": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "ran.task !== task.id)",
+  "to": "ran.task === \"\")"
+ },
+ "11-another-base-is-not-noticed": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "ran.base !== baseSha)",
+  "to": "ran.base === \"\")"
+ },
+ "11-an-older-sessions-verifier-is-not-asked": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "        refuseMismatch(sessionId, { task: verify?.taskId, base: verify?.baseSha }, task, baseSha);\n",
+  "to": "        void verify;\n"
+ },
+ "11-the-base-is-not-written-on-the-session": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "task: task.id, base: options.baseSha },",
+  "to": "task: task.id },"
+ },
+ "2-the-old-record-is-not-moved-aside": {
+  "file": "tools/credit-runner/src/sandbox/record-folder.ts",
+  "from": "if (present.length > 0) {",
+  "to": "if (present.length > 99) {"
+ },
+ "10-a-failed-collect-leaves-its-folder": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "      sleep: options.sleep,\n    }).catch(staging.discard),",
+  "to": "      sleep: options.sleep,\n    }),"
+ },
+ "10-what-only-the-first-launcher-saw-is-lost": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "  if (earlier === null) return result;\n",
+  "to": "  if (earlier?.timedOut !== undefined || earlier === null) return result;\n"
+ },
+ "l4-another-sessions-folder-is-written-into": {
+  "file": "tools/credit-runner/src/sandbox/record-folder.ts",
+  "from": "return owner === sessionId ? earlier : refuse(owner);",
+  "to": "return earlier;"
+ },
+ "l4-the-kickoff-is-not-asked-whose-run-it-is": {
+  "file": "tools/credit-runner/src/sandbox/record-folder.ts",
+  "from": "run === undefined || runId === undefined || run === runId ? null",
+  "to": "run !== \"\" ? null"
+ },
+ "14-a-test-edited-then-renamed-away-passes": {
+  "file": "tools/credit-runner/src/sandbox/patches.ts",
+  "from": " || (atBase.has(name) && gone(name))",
+  "to": ""
+ },
+ "15-python-tests-are-not-tests-in-the-review": {
+  "file": "tools/credit-runner/src/git.ts",
+  "from": "|test_[^/]*\\.py$|[^/]+_test\\.py$)/u;",
+  "to": ")/u;"
+ },
+ "15-python-tests-are-not-tests-in-the-verifier": {
+  "file": "tools/credit-runner/sandbox/verify.mjs",
+  "from": "|test_[^/]*\\.py$|[^/]+_test\\.py$)/u;",
+  "to": ")/u;"
+ },
+ "23-the-first-patch-is-enough": {
+  "file": "tools/credit-runner/src/sandbox/outputs.ts",
+  "from": "patches >= Math.max(1, expected.patches ?? 1) && names.includes(\"diff.patch\")",
+  "to": "patches >= 1"
+ },
+ "23-the-precondition-is-not-waited-for": {
+  "file": "tools/credit-runner/src/sandbox/outputs.ts",
+  "from": " && (!expected.precondition || names.includes(\"precondition.json\"))",
+  "to": ""
+ },
+ "28-half-a-write-counts-as-a-whole-one": {
+  "file": "tools/credit-runner/src/sandbox/outputs.ts",
+  "from": "at += bytesWritten;",
+  "to": "at += chunk.byteLength;"
+ },
+ "17-the-first-runs-leavings-stay": {
+  "file": "tools/credit-runner/sandbox/verify.mjs",
+  "from": "which could then fail for it alone.\n  restore(head);\n",
+  "to": "which could then fail for it alone.\n"
+ },
+ "30-a-mention-counts-as-the-trailer": {
+  "file": "tools/credit-runner/sandbox/verify.mjs",
+  "from": "line.trimEnd() === `Credit-Runner-Task: ${task.id}`",
+  "to": "line.includes(`Credit-Runner-Task: ${task.id}`)"
+ },
+ "13-a-failure-without-a-reason-passes": {
+  "file": "tools/credit-runner/src/sandbox/review.ts",
+  "from": "    if (verify.problems.length === 0) reasons.push(\"verifier: it reported a failure without saying why\");\n",
+  "to": ""
+ },
+ "18-a-call-has-no-end": {
+  "file": "tools/credit-runner/src/sandbox/session.ts",
+  "from": "const api = boundedApi(options.api, callMs);",
+  "to": "const api = options.api;"
+ },
+ "l3-the-stream-is-waited-for-without-end": {
+  "file": "tools/credit-runner/src/sandbox/session.ts",
+  "from": "const followed = boundedApi(options.api, callMs, following.signal);",
+  "to": "const followed = options.api;"
+ },
+ "19-the-limit-counts-from-the-answer": {
+  "file": "tools/credit-runner/src/sandbox/session.ts",
+  "from": "Math.max(0, ms - (performance.now() - sentAt))",
+  "to": "ms"
+ },
+ "24-the-command-forgets-the-config": {
+  "file": "tools/credit-runner/src/sandbox/launcher.ts",
+  "from": "` --config \"${options.configFile}\"`",
+  "to": "\"\""
+ },
+ "22-an-old-git-starts-a-run": {
+  "file": "tools/credit-runner/src/sandbox/cli.ts",
+  "from": "  if (gitProblem !== null) throw new Error(`${gitProblem}; nothing was run`);\n",
+  "to": ""
+ }
+}

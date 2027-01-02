@@ -4,8 +4,9 @@ import type { AgentCreateParams } from "@anthropic-ai/sdk/resources/beta/agents/
 import type { BetaLimitedNetwork, EnvironmentCreateParams } from "@anthropic-ai/sdk/resources/beta/environments/environments";
 import { z } from "zod";
 import { AGENT_EFFORT, AGENT_MODEL } from "../task.js";
-import type { AgentModel, AgentRef, EnvironmentRef, SandboxApi } from "./api.js";
+import { type AgentModel, type AgentRef, type EnvironmentRef, isNotFound, type SandboxApi } from "./api.js";
 import { promptSha } from "./brief.js";
+import { boundedApi } from "./deadline.js";
 
 export const ENVIRONMENT_NAME = "venviewer-night-sandbox";
 export const AGENT_NAME = "venviewer-night-fixer";
@@ -112,9 +113,11 @@ function effortOf(effort: AgentModel["effort"]): string | null {
  * message names hashes, not the text); and anything beyond one agent toolset
  * whose only enabled tools are bash and the file tools (TOOLSET_TOOLS), with
  * one config per tool name: an MCP toolset, a custom tool, a web tool or any
- * other tool switched on, an MCP server, other agents it may start, a skill. A
- * web tool whose switch is missing takes the toolset's default, and an unknown
- * default counts as on. Empty when it matches.
+ * other tool switched on, bash switched off (the verifier could never run, so
+ * every run would be rejected after it is paid for), an MCP server, other
+ * agents it may start, a skill. A web tool or bash whose switch is missing
+ * takes the toolset's default, and an unknown default counts as on. Empty when
+ * it matches.
  */
 export function agentDifferences(agent: AgentRef, system: string): string[] {
   const differences: string[] = [];
@@ -140,9 +143,11 @@ export function agentDifferences(agent: AgentRef, system: string): string[] {
     for (const config of configs) named.set(config.name, (named.get(config.name) ?? 0) + 1);
     // Two configs for one tool leave which one the platform applies unknown.
     for (const [name, count] of named) if (count > 1) differences.push(`it has ${String(count)} configs named ${name}`);
+    const byDefault = toolset.default_config?.enabled ?? true;
     const on = new Set(configs.filter((config) => config.enabled && !TOOLSET_TOOLS.has(config.name)).map((config) => config.name));
-    for (const name of WEB_TOOLS) if (!named.has(name) && (toolset.default_config?.enabled ?? true)) on.add(name);
+    for (const name of WEB_TOOLS) if (!named.has(name) && byDefault) on.add(name);
     for (const name of on) differences.push(`${name} is on`);
+    if (!(configs.find((config) => config.name === "bash")?.enabled ?? byDefault)) differences.push("bash is off");
   }
   if (agent.mcp_servers.length > 0) differences.push(`it has MCP servers (${agent.mcp_servers.map((server) => server.name).join(", ")})`);
   if (agent.multiagent !== null) differences.push("it can start other agents (multiagent is set)");
@@ -162,13 +167,27 @@ const stateSchema = z.object({
 
 export type SandboxState = z.infer<typeof stateSchema>;
 
-export async function readState(file: string): Promise<SandboxState | null> {
+/** What the file holds from when the environment is made until the agent is: a setup that ends between the two leaves it, and the next one goes on from it. */
+const environmentOnlySchema = stateSchema.pick({ environmentId: true, environmentSha: true }).strict();
+type EnvironmentOnly = z.infer<typeof environmentOnlySchema>;
+
+/** The state file: the whole sandbox, the environment alone, or null when there is no file. */
+async function readKnown(file: string): Promise<SandboxState | EnvironmentOnly | null> {
+  let text: string;
   try {
-    return stateSchema.parse(JSON.parse(await readFile(file, "utf8")));
+    text = await readFile(file, "utf8");
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
     throw error;
   }
+  const held: unknown = JSON.parse(text);
+  return environmentOnlySchema.safeParse(held).data ?? stateSchema.parse(held);
+}
+
+/** The sandbox sessions run in; null when it is not set up, or only half. */
+export async function readState(file: string): Promise<SandboxState | null> {
+  const known = await readKnown(file);
+  return known !== null && "agentId" in known ? known : null;
 }
 
 /**
@@ -177,7 +196,7 @@ export async function readState(file: string): Promise<SandboxState | null> {
  * second stop signal before the create ends the process at once, perhaps
  * inside this write. A write that fails removes its temporary file.
  */
-async function writeState(file: string, state: SandboxState): Promise<void> {
+async function writeState(file: string, state: SandboxState | EnvironmentOnly): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${String(process.pid)}.tmp`;
   try {
@@ -202,21 +221,31 @@ function paramsSha(params: object): string {
  * sessions are pinned to are checked against what the code sets up (its
  * networking; the agent's model, effort, speed, system prompt, tools, MCP
  * servers, other agents and skills): any difference, such as an edit in the
- * Console, refuses the start and says what differs.
+ * Console, refuses the start and says what differs. An environment or an agent
+ * that the key's workspace does not have refuses it too, and says what to do.
  */
-export async function ensureSandbox(api: SandboxApi, stateFile: string, system: string, log: (line: string) => void): Promise<SandboxState> {
+export async function ensureSandbox(platform: SandboxApi, stateFile: string, system: string, log: (line: string) => void): Promise<SandboxState> {
+  const api = boundedApi(platform);
+  const orMissing =
+    (what: string) =>
+    (error: unknown): never => {
+      if (!isNotFound(error)) throw error;
+      throw new Error(`this key's workspace has no ${what}; if the key is for another workspace than before, remove ${stateFile} and run setup again`, { cause: error });
+    };
+  const agentOf = (id: string, version?: number): Promise<AgentRef> => api.retrieveAgent(id, version).catch(orMissing(`agent ${id}`));
   const environmentWanted = environmentParams();
   const environmentSha = paramsSha(environmentWanted);
   const agentWanted = agentParams(system);
   const agentSha = paramsSha(agentWanted);
-  const known = await readState(stateFile);
+  const known = await readKnown(stateFile);
+  const sandbox = known !== null && "agentId" in known ? known : null;
 
   let environment: EnvironmentRef;
   if (known === null) {
     environment = await api.createEnvironment(environmentWanted);
     log(`Created environment ${environment.id}.`);
   } else {
-    environment = await api.retrieveEnvironment(known.environmentId);
+    environment = await api.retrieveEnvironment(known.environmentId).catch(orMissing(`environment ${known.environmentId}`));
     if (environment.archived_at !== null) throw new Error(`environment ${known.environmentId} is archived; remove ${stateFile} to create a new one`);
     if (known.environmentSha !== environmentSha) {
       const { name, description, config, metadata } = environmentWanted;
@@ -224,19 +253,21 @@ export async function ensureSandbox(api: SandboxApi, stateFile: string, system: 
       log(`Updated environment ${environment.id} (its settings changed).`);
     }
   }
+  // Written down at once, so a setup that fails at the agent does not make another environment the next time.
+  if (sandbox === null) await writeState(stateFile, { environmentId: environment.id, environmentSha });
 
   let agent: { readonly id: string; readonly version: number };
-  if (known === null) {
+  if (sandbox === null) {
     agent = await api.createAgent(agentWanted);
     log(`Created agent ${agent.id} version ${String(agent.version)}.`);
-  } else if (known.agentSha !== agentSha) {
-    const current = await api.retrieveAgent(known.agentId);
+  } else if (sandbox.agentSha !== agentSha) {
+    const current = await agentOf(sandbox.agentId);
     const { name, description, model, system: prompt, tools, mcp_servers, skills, metadata } = agentWanted;
     // An update keeps whatever it omits, so every field is sent, skills emptied
     // and every metadata key of the current version cleared first: nothing set
     // on a newer version (in the Console, say) carries over.
     const cleared: Record<string, string | null> = Object.fromEntries(Object.keys(current.metadata).map((key) => [key, null]));
-    agent = await api.updateAgent(known.agentId, {
+    agent = await api.updateAgent(sandbox.agentId, {
       version: current.version,
       name,
       description,
@@ -250,13 +281,13 @@ export async function ensureSandbox(api: SandboxApi, stateFile: string, system: 
     });
     log(`Updated agent ${agent.id} to version ${String(agent.version)} (its settings changed).`);
   } else {
-    agent = { id: known.agentId, version: known.agentVersion };
+    agent = { id: sandbox.agentId, version: sandbox.agentVersion };
   }
 
   const state: SandboxState = { environmentId: environment.id, agentId: agent.id, agentVersion: agent.version, promptSha: promptSha(system), agentSha, environmentSha };
   await writeState(stateFile, state);
 
-  const differences = [...environmentDifferences(environment), ...agentDifferences(await api.retrieveAgent(agent.id, agent.version), system)];
+  const differences = [...environmentDifferences(environment), ...agentDifferences(await agentOf(agent.id, agent.version), system)];
   if (differences.length > 0) {
     throw new Error(
       `the sandbox no longer matches what this launcher sets up: ${differences.join("; ")}. Put it back in the Console, or remove ${stateFile} so that setup creates a new environment and agent.`,

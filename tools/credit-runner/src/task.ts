@@ -18,8 +18,13 @@ export const AGENT_EFFORT: Effort = "xhigh";
  */
 const toolList = z.array(z.string().regex(/^(?!-)\S/u, "a tool rule must not start with \"-\" or whitespace"));
 
-/** The ceilings a spec sets; the sandbox CLI holds its --budget and --timeout overrides to the same ones. */
+/** A command with something in it. */
+const notBlank = z.string().regex(/\S/u, "must not be blank");
+
+/** The bounds a spec obeys; the sandbox CLI holds its --budget and --timeout overrides to the same ones. */
 export const MAX_BUDGET_USD = 50;
+/** One cent, the platform's smallest amount: no session could have had a smaller budget, so none may be counted at one. */
+export const MIN_BUDGET_USD = 0.01;
 export const MAX_TIMEOUT_MINUTES = 240;
 
 const frontmatterSchema = z
@@ -31,9 +36,10 @@ const frontmatterSchema = z
     enabled: z.boolean().default(true),
     model: z.string().regex(/^[a-z0-9.\-[\]]+$/u).default(AGENT_MODEL),
     effort: z.enum(EFFORTS).default(AGENT_EFFORT),
-    budget_usd: z.number().positive().max(MAX_BUDGET_USD).default(5),
+    budget_usd: z.number().min(MIN_BUDGET_USD).max(MAX_BUDGET_USD).default(5),
     timeout_minutes: z.number().int().positive().max(MAX_TIMEOUT_MINUTES).default(60),
-    acceptance: z.string().min(1),
+    // Blank would run as a command that always succeeds (acceptance, precondition) or breaks nothing (mutation).
+    acceptance: notBlank,
     install: z.boolean().default(true),
     read_only: z.boolean().default(false),
     base: z
@@ -46,9 +52,9 @@ const frontmatterSchema = z
      * Sandbox runs: a shell command that breaks the code under test. When a
      * task only adds tests, the verifier applies it and the tests must fail.
      */
-    mutation: z.string().min(1).optional(),
+    mutation: notBlank.optional(),
     /** Sandbox runs: a cheap check, run right after checkout, that the cited code has not moved. */
-    precondition: z.string().min(1).optional(),
+    precondition: notBlank.optional(),
   })
   .strict();
 

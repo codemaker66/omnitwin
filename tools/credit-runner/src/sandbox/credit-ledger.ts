@@ -1,6 +1,8 @@
-import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync, readSync } from "node:fs";
+import { access, mkdir, readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
+import { isInsideFolder } from "./folders.js";
 
 /**
  * The credit lanes' shared ledger (the `ledgerFile` in sandbox.config.json):
@@ -27,6 +29,13 @@ const lineSchema = z.strictObject({
   runId: z.string().optional(),
   /** Present, and false, when no final cost could be read (the session may not have stopped): costUsd is then the whole budget, or the last figure if higher. */
   costKnown: z.literal(false).optional(),
+  /**
+   * Present, and true, on a line that collect --book wrote, which is dated the
+   * day of the booking and not of the run: such a line says nothing about how
+   * far back this lane's sessions go (laneStart). Lines written before this
+   * mark was kept are told by their shape.
+   */
+  recovered: z.literal(true).optional(),
 });
 
 const spendSchema = z.object({
@@ -45,12 +54,17 @@ export interface CreditLedger {
   readonly badLines: number;
 }
 
+/** There is no such file. Linux says ENOTDIR where a file stands in the place of its folder, and Windows ENOENT. */
+function notThere(error: unknown): boolean {
+  return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+}
+
 export async function readCreditLedger(file: string): Promise<CreditLedger> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return { lines: [], badLines: 0 };
+    if (notThere(error)) return { lines: [], badLines: 0 };
     throw error;
   }
   const lines: SpendLine[] = [];
@@ -68,13 +82,104 @@ export async function readCreditLedger(file: string): Promise<CreditLedger> {
   return { lines, badLines };
 }
 
+/** Another lane's odd value here must not make its spend unreadable, so nothing but laneStart reads these, and any value will do. */
+const originSchema = spendSchema.extend({
+  requests: z.unknown().optional(),
+  inputTokens: z.unknown().optional(),
+  outputTokens: z.unknown().optional(),
+  costKnown: z.unknown().optional(),
+  recovered: z.unknown().optional(),
+});
+
+/**
+ * Whether collect --book wrote the line. It counts no request, and before it
+ * marked its lines that told them from a run's: a run that read its totals
+ * counted some, and one booked without them (at once, by a second stop signal)
+ * counted no tokens either and did not know its cost. A line that could be
+ * either counts as recovered: the look back is then only longer than it need be.
+ */
+function isRecovery(line: z.infer<typeof originSchema>): boolean {
+  if (line.recovered === true) return true;
+  const count = (value: unknown): number => (typeof value === "number" ? value : 0);
+  return line.requests === 0 && (count(line.inputTokens) + count(line.outputTokens) > 0 || line.costKnown !== false);
+}
+
+/** Where a lane's own record begins, as far as a ledger's text says. */
+export interface LaneStart {
+  /** The time of the lane's earliest dated line, in milliseconds. */
+  readonly at: number;
+  /** That line was booked after the fact (collect --book): the ledger was lost or emptied, and older sessions may be missing from it. */
+  readonly recovered: boolean;
+}
+
+/** The start of `lane`'s record, or null when it has no dated line. */
+export function laneStart(text: string, lane: string): LaneStart | null {
+  let start: LaneStart | null = null;
+  for (const raw of text.split("\n")) {
+    let line: z.infer<typeof originSchema>;
+    try {
+      const parsed = originSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) continue;
+      line = parsed.data;
+    } catch {
+      continue;
+    }
+    const at = Date.parse(line.ts);
+    if (line.lane !== lane || !Number.isFinite(at)) continue;
+    const recovered = isRecovery(line);
+    if (start === null || at < start.at || (at === start.at && recovered)) start = { at, recovered };
+  }
+  return start;
+}
+
+/** The ledger's text; empty when there is no file. */
+export async function readLedgerText(file: string): Promise<string> {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if (notThere(error)) return "";
+    throw error;
+  }
+}
+
+/**
+ * Why a line could not be written to the ledger, and what to do; null when it
+ * can. A ledger in a missing folder reads as an empty one, so without this a
+ * run would spend first and then fail to book. A folder inside `workRoot` is
+ * no problem: the launcher makes that one itself (makeLedgerFolder).
+ */
+export async function ledgerProblem(ledgerFile: string, workRoot: string): Promise<string | null> {
+  const folder = path.dirname(ledgerFile);
+  const remedy = "create it, or correct ledgerFile in the config";
+  const codeOf = (error: unknown): string => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : String(error));
+  try {
+    if (!(await stat(folder)).isDirectory()) return `the credit ledger's folder ${folder} is not a folder; ${remedy}`;
+  } catch (error) {
+    if (codeOf(error) !== "ENOENT" && codeOf(error) !== "ENOTDIR") return `the credit ledger's folder ${folder} cannot be read (${codeOf(error)}); ${remedy}`;
+    return isInsideFolder(folder, workRoot) ? null : `the credit ledger's folder ${folder} does not exist; ${remedy}`;
+  }
+  try {
+    if (!(await stat(ledgerFile)).isFile()) return `the credit ledger ${ledgerFile} is not a file; correct ledgerFile in the config`;
+    await access(ledgerFile, constants.R_OK | constants.W_OK);
+  } catch (error) {
+    if (codeOf(error) !== "ENOENT") return `the credit ledger ${ledgerFile} cannot be written to (${codeOf(error)}); change its permissions, or correct ledgerFile in the config`;
+  }
+  return null;
+}
+
+/** Makes the ledger's folder when it lies in `workRoot`; anywhere else it is the operator's to make (ledgerProblem). */
+export async function makeLedgerFolder(ledgerFile: string, workRoot: string): Promise<void> {
+  const folder = path.dirname(ledgerFile);
+  if (isInsideFolder(folder, workRoot)) await mkdir(folder, { recursive: true });
+}
+
 /** Whether the file exists, is not empty and does not end in a newline (a line torn by a hard kill, or saved by hand without one). */
 function endsMidLine(file: string): boolean {
   let fd: number;
   try {
     fd = openSync(file, "r");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    if (notThere(error)) return false;
     throw error;
   }
   try {
@@ -138,18 +243,13 @@ export function readLedgerBookingsSync(file: string): LedgerBookings {
   try {
     return bookingsIn(readFileSync(file, "utf8"));
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return bookingsIn("");
+    if (notThere(error)) return bookingsIn("");
     throw error;
   }
 }
 
 export async function readLedgerBookings(file: string): Promise<LedgerBookings> {
-  try {
-    return bookingsIn(await readFile(file, "utf8"));
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return bookingsIn("");
-    throw error;
-  }
+  return bookingsIn(await readLedgerText(file));
 }
 
 /**

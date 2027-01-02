@@ -4,8 +4,6 @@ import { deletedTests, isTestFile, pathForMatching, protectedPathViolations } fr
 import { inspectPatches, patchCommit, type PatchInspection } from "./patches.js";
 import type { SessionRunResult } from "./session.js";
 
-export { patchCommit } from "./patches.js";
-
 export type Verdict = "ready-for-review" | "rejected";
 
 export interface Review {
@@ -47,6 +45,9 @@ const SECRET_SHAPES: readonly { readonly pattern: RegExp; readonly label: string
   { pattern: /sk-ant-[A-Za-z0-9_-]{20,}/u, label: "Anthropic key" },
   { pattern: /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}/u, label: "GitHub token" },
   { pattern: /AKIA[0-9A-Z]{16}/u, label: "AWS key" },
+  // Both services use the same form; a publishable key (pk_) is public by design.
+  { pattern: /(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/u, label: "Stripe or Clerk secret key" },
+  { pattern: /(?<![A-Za-z0-9])whsec_[A-Za-z0-9+/=]{16,}/u, label: "webhook signing secret" },
   { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/u, label: "private key" },
   { pattern: /postgres(?:ql)?:\/\/[^\s:@/]+:[^\s@/]+@(?!127\.0\.0\.1|localhost)/u, label: "database URL with a password" },
 ];
@@ -137,6 +138,8 @@ export async function reviewRun(result: SessionRunResult, options: ReviewOptions
         : "no readable verifier result: the verifier was never run as a call of its own, so nothing proves the change",
     );
   } else if (!verify.ok) {
+    // A failure is a failure, whether or not it gives a reason.
+    if (verify.problems.length === 0) reasons.push("verifier: it reported a failure without saying why");
     appendAll(reasons, verify.problems.map((problem) => `verifier: ${problem}`));
   }
   if (verify !== null) {

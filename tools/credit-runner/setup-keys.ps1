@@ -3,10 +3,13 @@
   Stores Console API keys for the credit runner, readable only by you.
 
 .DESCRIPTION
-  Creates the key folder, removes inherited permissions so only your account can
-  open it, and saves one key per credit pot as <pot>.key. Each key is typed at a
-  hidden prompt: it is never shown, logged, kept in shell history, or set as an
-  environment variable. The runner hands it to the SDK client in-process only.
+  Asks for one key per credit pot at a hidden prompt: a key is never shown,
+  logged, kept in shell history, or set as an environment variable. Once the
+  first is typed, creates the key folder and removes inherited permissions so
+  only your account can open it, and saves each key as <pot>.key. A key is
+  written to a new file that is already private, which then takes the place of
+  an older one. If every prompt is skipped, nothing is created or changed. The
+  runner hands a key to the SDK client in-process only.
 
   Run it yourself in your own PowerShell window, from the repo root:
     .\tools\credit-runner\setup-keys.ps1                   # pot-1
@@ -14,11 +17,13 @@
     .\tools\credit-runner\setup-keys.ps1 -KeyDir <folder>   # another folder
 
   The key folder is the `keyDir` of your sandbox.config.json; keep the two equal.
-  Refused, before anything is created: a folder inside the repository or inside
-  any git work tree (a .git in it or a folder above it, found through junctions
-  and symlinks), and a -KeyDir starting with \ or / (a network, device,
-  long-path or drive-root spelling). Finding where the folder really is needs
-  node, which the runner needs anyway.
+  Refused, before anything is created or changed: a folder inside the repository
+  or inside any git work tree (a .git in it or a folder above it, found through
+  junctions and symlinks), one that holds anything but key files (the folder is
+  closed to everybody else, so it must be for keys alone), a key file that is a
+  link, and a -KeyDir starting with \ or / (a network, device, long-path or
+  drive-root spelling). Finding where the folder really is needs node, which the
+  runner needs anyway.
 #>
 param(
   [ValidatePattern('^[a-z][a-z0-9-]*$')]
@@ -88,6 +93,19 @@ if ($verdict -eq 'repository') {
 if ($verdict -eq 'git') {
   throw "The key folder '$KeyDir' is inside a git work tree (a .git in it or a folder above it); choose one outside every repository (the default is under your profile)."
 }
+
+# The folder's permissions are replaced below, so it must be for keys alone: a
+# shared folder, or one with other work in it, would be closed to everybody else.
+if (Test-Path -LiteralPath $dir -PathType Leaf) { throw "The key folder '$KeyDir' is a file; choose a folder. Nothing was changed." }
+$entries = @(if (Test-Path -LiteralPath $dir) { Get-ChildItem -LiteralPath $dir -Force })
+if (@($entries | Where-Object { $_.PSIsContainer -or $_.Extension -ne '.key' }).Count -gt 0) {
+  throw "The key folder '$KeyDir' holds other files than keys, and only your account could open it afterwards; choose a new or an empty folder. Nothing was changed."
+}
+# A key written through a link would land in whatever it leads to.
+foreach ($name in $Pot) {
+  $link = $entries | Where-Object { $_.Name -eq "$name.key" -and ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) }
+  if ($null -ne $link) { throw "$name.key is a link, not a file, in '$KeyDir'; remove it and run this again. Nothing was changed." }
+}
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $me = $identity.Name
 $mySid = $identity.User.Value
@@ -112,9 +130,7 @@ function Lock-ToOwner([string] $Path, [string] $Rights) {
   if ($left.Count -gt 0) { throw "$Path is still open to $($left -join ', ')" }
 }
 
-New-Item -ItemType Directory -Force -Path $dir | Out-Null
-Lock-ToOwner $dir '(OI)(CI)F'
-
+$folderReady = $false
 foreach ($name in $Pot) {
   $secure = Read-Host -AsSecureString "Paste the API key for $name (hidden; press Enter alone to skip)"
   $plain = [System.Net.NetworkCredential]::new('', $secure).Password.Trim()
@@ -128,9 +144,24 @@ foreach ($name in $Pot) {
       Write-Warning "$problem Skipped $name."
       continue
     }
+    if (-not $folderReady) {
+      [System.IO.Directory]::CreateDirectory($dir) | Out-Null
+      Lock-ToOwner $dir '(OI)(CI)F'
+      $folderReady = $true
+    }
     $path = Join-Path $dir "$name.key"
-    [System.IO.File]::WriteAllText($path, $plain)
-    Lock-ToOwner $path 'F'
+    # Private before it holds the key, and never the older file, whose permissions may be open.
+    $new = Join-Path $dir "new-$([guid]::NewGuid().ToString('N')).key"
+    try {
+      [System.IO.File]::Open($new, [System.IO.FileMode]::CreateNew).Dispose()
+      Lock-ToOwner $new 'F'
+      [System.IO.File]::WriteAllText($new, $plain)
+      [System.IO.File]::Delete($path)
+      [System.IO.File]::Move($new, $path)
+    }
+    finally {
+      [System.IO.File]::Delete($new)
+    }
     Write-Host "Saved $name to $path, readable only by $me."
   }
   finally {
