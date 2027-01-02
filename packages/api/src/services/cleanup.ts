@@ -33,7 +33,8 @@ import { NIGHT_PHOTO_CONTEXT, releaseLapsedNightPhotos } from "./night-photos.js
  * Every foreign key into configurations is either here or one of the plan's
  * own pieces, which go with it: placed_objects,
  * configuration_layout_revisions, layout_aliases,
- * configuration_claim_secrets, review_sessions, action_log and
+ * configuration_claim_secrets, review_sessions, action_log,
+ * hallkeeper_unticks (a tick keeps a plan; one taken off does not) and
  * configuration_view_tokens (only a working link keeps a plan, below).
  * remembered_dietary_notes outlives the layout it was saved from by design.
  * preview-sweep-kept-postgres.test.ts reads the keys from the catalogue and

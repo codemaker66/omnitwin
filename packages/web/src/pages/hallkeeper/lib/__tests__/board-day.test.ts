@@ -3,12 +3,12 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
 import { msToWallInput } from "../../../diary/lib/board-time.js";
 import { nextTickMs } from "../use-board-clock.js";
-import { boardDayAnchorMs, boardDayRange, BOUNDARY_WAIT_MS, nextBoardRolloverMs, soonerOf, useDayBoundary, useDayBoundaryHour } from "../board-day.js";
+import { BOUNDARY_ANSWER_MS, boardDayAnchorMs, boardDayRange, boardDayStands, BOUNDARY_WAIT_MS, nextBoardRolloverMs, soonerOf, useDayBoundary, useDayBoundaryHour } from "../board-day.js";
 import { firstBoundaryHour, forgetBoundaryHours, noteBoundaryHour } from "../boundary-hours.js";
 
 const settings = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("../../../../api/operating-settings.js", () => ({
-  getOperatingSettings: (venueId: string) => settings.get(venueId) as Promise<unknown>,
+  getOperatingSettings: (venueId: string, signal?: AbortSignal) => settings.get(venueId, signal) as Promise<unknown>,
   updateOperatingSettings: () => Promise.reject(new Error("not in this test")),
 }));
 
@@ -17,7 +17,7 @@ const FIRST = OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
 /** An hour that a venue has chosen for itself. */
 const OWN = FIRST + 2;
 
-afterEach(() => { cleanup(); vi.useRealTimers(); settings.get.mockReset(); forgetBoundaryHours(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); settings.get.mockReset(); forgetBoundaryHours(); window.localStorage.clear(); });
 
 // The board's day (goal 19 S8 item 14, people matrix §6): a wall left on
 // all night still shows yesterday's board at 03:59 when the venue's day
@@ -112,6 +112,53 @@ describe("the board's day", () => {
     expect(hook.result.current).toEqual({ hour: FIRST, state: "reading", placesTheDay: false });
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(hook.result.current).toEqual({ hour: FIRST, state: "reading", placesTheDay: true });
+  });
+
+  it("goes by the hour this device last read while the venue's cannot be read", async () => {
+    vi.useFakeTimers();
+    settings.get.mockResolvedValueOnce({ dayBoundaryHour: 5 });
+    const before = renderHook(() => useDayBoundary("venue-1"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(before.result.current).toEqual({ hour: 5, state: "known", placesTheDay: true });
+    before.unmount();
+    // A new tab, which has not read it itself.
+    forgetBoundaryHours();
+
+    settings.get.mockRejectedValueOnce(new Error("network down")).mockResolvedValueOnce({ dayBoundaryHour: 4 });
+    const after = renderHook(() => useDayBoundary("venue-1"));
+    // It may have been changed since, so the day is asked for and waits for the venue's word.
+    expect(after.result.current).toEqual({ hour: 5, state: "reading", placesTheDay: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(after.result.current).toEqual({ hour: 5, state: "retrying", placesTheDay: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(after.result.current).toEqual({ hour: 4, state: "known", placesTheDay: true });
+  });
+
+  it("gives up a read that nobody answers, and asks again", async () => {
+    vi.useFakeTimers();
+    settings.get.mockImplementationOnce((_venueId: string, signal: AbortSignal) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => { reject(new Error("given up")); });
+    })).mockResolvedValueOnce({ dayBoundaryHour: 4 });
+    const hook = renderHook(() => useDayBoundary("venue-1"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(BOUNDARY_ANSWER_MS - 1); });
+    expect(hook.result.current.state).toBe("reading");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(hook.result.current.state).toBe("retrying");
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(hook.result.current).toEqual({ hour: 4, state: "known", placesTheDay: true });
+  });
+
+  it("does not take the hours after midnight for a new day while nobody has said when the venue's day turns", () => {
+    const [night, morning, noon] = ["2026-01-21T00:40:00.000Z", "2026-01-21T11:59:00.000Z", "2026-01-21T12:00:00.000Z"].map((at) => Date.parse(at));
+    const stands = (state: "reading" | "retrying" | "known", nowMs = Number.NaN): boolean => boardDayStands("venue-1", { hour: FIRST, state, placesTheDay: true }, nowMs, "Europe/London");
+    expect([stands("known", night), stands("reading", noon)]).toEqual([true, false]);
+    expect([stands("retrying", night), stands("retrying", morning), stands("retrying", noon)]).toEqual([false, false, true]);
+    window.localStorage.setItem("venviewer:board-day-hour:venue-1", "4");
+    expect([stands("retrying", night), boardDayStands("venue-2", { hour: FIRST, state: "retrying", placesTheDay: true }, Number(night), "Europe/London")]).toEqual([true, false]);
+    window.localStorage.setItem("venviewer:board-day-hour:venue-1", "undefined");
+    expect(stands("retrying", night)).toBe(false);
+    noteBoundaryHour("venue-1", 4);
+    expect(stands("retrying", night)).toBe(true);
   });
 
   it("soonerOf takes the earlier instant and tolerates no slot boundary", () => {
