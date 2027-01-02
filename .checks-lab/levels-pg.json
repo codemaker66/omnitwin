@@ -1,0 +1,13 @@
+{
+ "now": [
+  [
+   "src/__tests__/proposals-desk-postgres.test.ts",
+   "src/__tests__/test-venue-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts"
+  ]
+ ],
+ "before": [
+  []
+ ]
+}

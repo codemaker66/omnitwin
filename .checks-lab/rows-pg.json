@@ -1,0 +1,189 @@
+[
+ {
+  "name": "src/routes/proposals.ts:112 CreateProposalBody drop .optional: z.uuid().nullable().optional() -> z.uuid().nullable()",
+  "file": "packages/api/src/routes/proposals.ts",
+  "now": [
+   "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable().optional(),\n  enquiryId: z.uuid().nullable().optional(),\n",
+   "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable(),\n  enquiryId: z.uuid().nullable().optional(),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/proposal-next-version-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/proposals.ts:113 CreateProposalBody drop .optional: z.uuid().nullable().optional() -> z.uuid().nullable()",
+  "file": "packages/api/src/routes/proposals.ts",
+  "now": [
+   "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable().optional(),\n  enquiryId: z.uuid().nullable().optional(),\n  configurationId: z.uuid().nullable().optional(),\n  title: z.string().trim().min(1).max(200),\n",
+   "  venueId: z.uuid(),\n  opportunityId: z.uuid().nullable().optional(),\n  enquiryId: z.uuid().nullable(),\n  configurationId: z.uuid().nullable().optional(),\n  title: z.string().trim().min(1).max(200),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/proposal-next-version-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/proposals.ts:114 CreateProposalBody drop .optional: z.uuid().nullable().optional() -> z.uuid().nullable()",
+  "file": "packages/api/src/routes/proposals.ts",
+  "now": [
+   "  enquiryId: z.uuid().nullable().optional(),\n  configurationId: z.uuid().nullable().optional(),\n  title: z.string().trim().min(1).max(200),\n",
+   "  enquiryId: z.uuid().nullable().optional(),\n  configurationId: z.uuid().nullable(),\n  title: z.string().trim().min(1).max(200),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/proposal-next-version-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/proposals.ts:160 VersionBasisQuery drop .optional: z.string().regex(/^\\d{1,9}$/u).transform(Number).optional() -> z.string().regex(/^\\d{1,9",
+  "file": "packages/api/src/routes/proposals.ts",
+  "now": [
+   "  basedOn: z.string().regex(/^\\d{1,9}$/u).transform(Number).optional(),\n",
+   "  basedOn: z.string().regex(/^\\d{1,9}$/u).transform(Number),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/proposal-next-version-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/proposals.ts:161 VersionBasisQuery drop .optional: z.string().regex(/^[0-9a-f]{64}$/u).optional() -> z.string().regex(/^[0-9a-f]{64}$/u)",
+  "file": "packages/api/src/routes/proposals.ts",
+  "now": [
+   "  basis: z.string().regex(/^[0-9a-f]{64}$/u).optional(),\n",
+   "  basis: z.string().regex(/^[0-9a-f]{64}$/u),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/proposal-next-version-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/placed-objects.ts:102 BatchBody number up: 1 -> 1 + 1",
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "now": [
+   "  expectedRevision: z.number().int().min(1),\n",
+   "  expectedRevision: z.number().int().min(1 + 1),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/placed-object-batch-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/placed-objects.ts:113 BatchBody drop .optional: z.boolean().optional() -> z.boolean()",
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "now": [
+   "  // is taken as sent, said or not.\n  notesIncluded: z.boolean().optional(),\n});\n",
+   "  // is taken as sent, said or not.\n  notesIncluded: z.boolean(),\n});\n"
+  ],
+  "first": {
+   "now": "src/__tests__/placed-object-batch-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/venues.ts:26 CreateVenueBody drop .optional: z.url().nullable().optional() -> z.url().nullable()",
+  "file": "packages/api/src/routes/venues.ts",
+  "now": [
+   "  address: z.string().trim().min(1).max(500),\n  logoUrl: z.url().nullable().optional(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),\n",
+   "  address: z.string().trim().min(1).max(500),\n  logoUrl: z.url().nullable(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/rooms-and-venues-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/venues.ts:27 CreateVenueBody drop .optional: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional() -> z.string().regex(/^#[0-9a-fA-F]",
+  "file": "packages/api/src/routes/venues.ts",
+  "now": [
+   "  logoUrl: z.url().nullable().optional(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),\n  // Given, this makes a test venue, and is the one address its email goes to\n",
+   "  logoUrl: z.url().nullable().optional(),\n  brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable(),\n  // Given, this makes a test venue, and is the one address its email goes to\n"
+  ],
+  "first": {
+   "now": "src/__tests__/rooms-and-venues-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/venues.ts:30 CreateVenueBody drop .optional: z.email().max(254).nullable().optional() -> z.email().max(254).nullable()",
+  "file": "packages/api/src/routes/venues.ts",
+  "now": [
+   "  testMailTo: z.email().max(254).nullable().optional(),\n",
+   "  testMailTo: z.email().max(254).nullable(),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/rooms-and-venues-postgres.test.ts"
+  }
+ },
+ {
+  "name": "types src/booking.ts:846 CalendarQuerySchema drop .optional: z.array(z.uuid()).min(1).max(200).optional() -> z.array(z.uuid()).min(1).max(200)",
+  "file": "packages/types/src/booking.ts",
+  "now": [
+   "    spaceIds: z.array(z.uuid()).min(1).max(200).optional(),\n",
+   "    spaceIds: z.array(z.uuid()).min(1).max(200),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/calendar-untitled-booking-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:79 publicWebVitalsRoutes text: \"onClose\" -> \"onClose~\"",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.addHook(\"onClose\", async () => {\n",
+   "  server.addHook(\"onClose~\", async () => {\n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes drop-call: server.removeContentTypeParser(\"application/json\"); -> (removed)",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.removeContentTypeParser(\"application/json\");\n",
+   "  \n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes text: \"application/json\" -> \"application/json~\"",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.removeContentTypeParser(\"application/json\");\n",
+   "  server.removeContentTypeParser(\"application/json~\");\n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:88 publicWebVitalsRoutes text: \"string\" -> \"string~\"",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.addContentTypeParser(\"application/json\", { parseAs: \"string\" }, (_request, text, done) => {\n",
+   "  server.addContentTypeParser(\"application/json\", { parseAs: \"string~\" }, (_request, text, done) => {\n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/services/jobs/kinds/selftest.ts:12 selfTestJob text: \"jobs.selftest\" -> \"jobs.selftest~\"",
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "now": [
+   "  kind: \"jobs.selftest\",\n",
+   "  kind: \"jobs.selftest~\",\n"
+  ],
+  "first": {
+   "now": "src/__tests__/jobs-runtime-postgres.test.ts"
+  }
+ },
+ {
+  "name": "src/services/jobs/kinds/selftest.ts:13 selfTestJob number down: 1 -> 1 - 1",
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "now": [
+   "  version: 1,\n",
+   "  version: 1 - 1,\n"
+  ],
+  "first": {
+   "now": "src/__tests__/jobs-runtime-postgres.test.ts"
+  }
+ }
+]

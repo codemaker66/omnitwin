@@ -59,59 +59,28 @@ const validCreateConfiguration = {
   layoutStyle: "ceremony" as const,
 };
 
-// ---------------------------------------------------------------------------
-// ConfigurationIdSchema
-// ---------------------------------------------------------------------------
-
 describe("ConfigurationIdSchema", () => {
-  it("accepts a valid UUID", () => {
-    expect(ConfigurationIdSchema.safeParse(VALID_UUID).success).toBe(true);
-  });
-
-  it("rejects a non-UUID string", () => {
-    expect(ConfigurationIdSchema.safeParse("not-a-uuid").success).toBe(false);
-  });
-
-  it("rejects an empty string", () => {
-    expect(ConfigurationIdSchema.safeParse("").success).toBe(false);
+  it.each([
+    ["accepts a valid UUID", VALID_UUID, true],
+    ["rejects a non-UUID string", "not-a-uuid", false],
+    ["rejects an empty string", "", false],
+  ] as const)("%s", (_case, value, taken) => {
+    expect(ConfigurationIdSchema.safeParse(value).success).toBe(taken);
   });
 });
 
-// ---------------------------------------------------------------------------
-// ConfigurationStatusSchema
-// ---------------------------------------------------------------------------
-
 describe("ConfigurationStatusSchema", () => {
-  it("accepts 'draft'", () => {
-    expect(ConfigurationStatusSchema.safeParse("draft").success).toBe(true);
-  });
-
-  it("accepts 'published'", () => {
-    expect(ConfigurationStatusSchema.safeParse("published").success).toBe(true);
-  });
-
-  it("rejects 'archived' (not a valid status)", () => {
-    expect(ConfigurationStatusSchema.safeParse("archived").success).toBe(false);
-  });
-
-  it("rejects 'Draft' (case sensitive)", () => {
-    expect(ConfigurationStatusSchema.safeParse("Draft").success).toBe(false);
-  });
-
-  it("rejects 'PUBLISHED' (case sensitive)", () => {
-    expect(ConfigurationStatusSchema.safeParse("PUBLISHED").success).toBe(false);
-  });
-
-  it("rejects empty string", () => {
-    expect(ConfigurationStatusSchema.safeParse("").success).toBe(false);
-  });
-
-  it("rejects a number", () => {
-    expect(ConfigurationStatusSchema.safeParse(0).success).toBe(false);
-  });
-
-  it("rejects null", () => {
-    expect(ConfigurationStatusSchema.safeParse(null).success).toBe(false);
+  it.each([
+    ["accepts 'draft'", "draft", true],
+    ["accepts 'published'", "published", true],
+    ["rejects 'archived' (not a valid status)", "archived", false],
+    ["rejects 'Draft' (case sensitive)", "Draft", false],
+    ["rejects 'PUBLISHED' (case sensitive)", "PUBLISHED", false],
+    ["rejects empty string", "", false],
+    ["rejects a number", 0, false],
+    ["rejects null", null, false],
+  ] as const)("%s", (_case, value, taken) => {
+    expect(ConfigurationStatusSchema.safeParse(value).success).toBe(taken);
   });
 
   it("has exactly 2 valid statuses", () => {
@@ -122,10 +91,6 @@ describe("ConfigurationStatusSchema", () => {
     expect(CONFIGURATION_STATUSES).toEqual(["draft", "published"]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// LayoutStyleSchema
-// ---------------------------------------------------------------------------
 
 describe("LayoutStyleSchema", () => {
   it.each(LAYOUT_STYLES)("accepts '%s'", (style) => {
@@ -149,164 +114,61 @@ describe("LayoutStyleSchema", () => {
     ]);
   });
 
-  it("rejects 'wedding' (not a valid style)", () => {
-    expect(LayoutStyleSchema.safeParse("wedding").success).toBe(false);
-  });
-
-  it("rejects 'Ceremony' (case sensitive)", () => {
-    expect(LayoutStyleSchema.safeParse("Ceremony").success).toBe(false);
-  });
-
-  it("rejects empty string", () => {
-    expect(LayoutStyleSchema.safeParse("").success).toBe(false);
-  });
-
-  it("rejects null", () => {
-    expect(LayoutStyleSchema.safeParse(null).success).toBe(false);
-  });
-
-  it("rejects a number", () => {
-    expect(LayoutStyleSchema.safeParse(1).success).toBe(false);
+  it.each([
+    ["rejects 'wedding' (not a valid style)", "wedding"],
+    ["rejects 'Ceremony' (case sensitive)", "Ceremony"],
+    ["rejects empty string", ""],
+    ["rejects null", null],
+    ["rejects a number", 1],
+  ] as const)("%s", (_case, value) => {
+    expect(LayoutStyleSchema.safeParse(value).success).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Vec3Schema
-// ---------------------------------------------------------------------------
 
 describe("Vec3Schema", () => {
-  it("accepts valid coordinates", () => {
-    expect(Vec3Schema.safeParse({ x: 1, y: 2, z: 3 }).success).toBe(true);
-  });
-
-  it("accepts zero vector", () => {
-    expect(Vec3Schema.safeParse({ x: 0, y: 0, z: 0 }).success).toBe(true);
-  });
-
-  it("accepts negative values", () => {
-    expect(Vec3Schema.safeParse({ x: -10.5, y: -20.3, z: -0.001 }).success).toBe(true);
-  });
-
-  it("rejects Infinity for x", () => {
-    expect(Vec3Schema.safeParse({ x: Infinity, y: 0, z: 0 }).success).toBe(false);
-  });
-
-  it("rejects -Infinity for y", () => {
-    expect(Vec3Schema.safeParse({ x: 0, y: -Infinity, z: 0 }).success).toBe(false);
-  });
-
-  it("rejects NaN for z", () => {
-    expect(Vec3Schema.safeParse({ x: 0, y: 0, z: NaN }).success).toBe(false);
-  });
-
-  it("rejects missing x", () => {
-    expect(Vec3Schema.safeParse({ y: 0, z: 0 }).success).toBe(false);
-  });
-
-  it("rejects missing y", () => {
-    expect(Vec3Schema.safeParse({ x: 0, z: 0 }).success).toBe(false);
-  });
-
-  it("rejects missing z", () => {
-    expect(Vec3Schema.safeParse({ x: 0, y: 0 }).success).toBe(false);
-  });
-
-  it("rejects string values", () => {
-    expect(Vec3Schema.safeParse({ x: "1", y: "2", z: "3" }).success).toBe(false);
+  it.each([
+    ["accepts valid coordinates", { x: 1, y: 2, z: 3 }, true],
+    ["accepts zero vector", { x: 0, y: 0, z: 0 }, true],
+    ["accepts negative values", { x: -10.5, y: -20.3, z: -0.001 }, true],
+    ["rejects Infinity for x", { x: Infinity, y: 0, z: 0 }, false],
+    ["rejects -Infinity for y", { x: 0, y: -Infinity, z: 0 }, false],
+    ["rejects NaN for z", { x: 0, y: 0, z: NaN }, false],
+    ["rejects missing x", { y: 0, z: 0 }, false],
+    ["rejects missing y", { x: 0, z: 0 }, false],
+    ["rejects missing z", { x: 0, y: 0 }, false],
+    ["rejects string values", { x: "1", y: "2", z: "3" }, false],
+  ] as const)("%s", (_case, value, taken) => {
+    expect(Vec3Schema.safeParse(value).success).toBe(taken);
   });
 });
 
-// ---------------------------------------------------------------------------
-// PlacedObjectSchema — flat DB shape
-// ---------------------------------------------------------------------------
-
+// The flat shape of a stored row.
 describe("PlacedObjectSchema", () => {
   it("accepts a valid placed object", () => {
     const result = PlacedObjectSchema.safeParse(validPlacedObject);
     expect(result.success).toBe(true);
   });
 
-  it("rejects missing id", () => {
-    const { id: _, ...noId } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noId).success).toBe(false);
-  });
+  it.each(["id", "configurationId", "assetDefinitionId", "positionX", "positionY", "positionZ", "rotationX", "scale", "sortOrder"] as const)(
+    "rejects missing %s",
+    (field) => {
+      const { [field]: _, ...rest } = validPlacedObject;
+      expect(PlacedObjectSchema.safeParse(rest).success).toBe(false);
+    },
+  );
 
-  it("rejects missing configurationId", () => {
-    const { configurationId: _, ...noConfigId } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noConfigId).success).toBe(false);
-  });
-
-  it("rejects missing assetDefinitionId", () => {
-    const { assetDefinitionId: _, ...noAssetId } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noAssetId).success).toBe(false);
-  });
-
-  it("rejects missing positionX", () => {
-    const { positionX: _, ...noPos } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noPos).success).toBe(false);
-  });
-
-  it("rejects missing positionY", () => {
-    const { positionY: _, ...noPos } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noPos).success).toBe(false);
-  });
-
-  it("rejects missing positionZ", () => {
-    const { positionZ: _, ...noPos } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noPos).success).toBe(false);
-  });
-
-  it("rejects missing rotationX", () => {
-    const { rotationX: _, ...noRot } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noRot).success).toBe(false);
-  });
-
-  it("rejects missing scale", () => {
-    const { scale: _, ...noScale } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noScale).success).toBe(false);
-  });
-
-  it("rejects missing sortOrder", () => {
-    const { sortOrder: _, ...noSort } = validPlacedObject;
-    expect(PlacedObjectSchema.safeParse(noSort).success).toBe(false);
-  });
-
-  it("rejects invalid UUID for id", () => {
-    expect(PlacedObjectSchema.safeParse({ ...validPlacedObject, id: "bad" }).success).toBe(false);
-  });
-
-  it("rejects invalid UUID for assetDefinitionId", () => {
-    expect(PlacedObjectSchema.safeParse({ ...validPlacedObject, assetDefinitionId: "bad" }).success).toBe(false);
-  });
-
-  it("rejects negative sortOrder", () => {
-    expect(PlacedObjectSchema.safeParse({ ...validPlacedObject, sortOrder: -1 }).success).toBe(false);
-  });
-
-  it("rejects float sortOrder", () => {
-    expect(PlacedObjectSchema.safeParse({ ...validPlacedObject, sortOrder: 1.5 }).success).toBe(false);
-  });
-
-  it("accepts metadata as null", () => {
-    expect(PlacedObjectSchema.safeParse({ ...validPlacedObject, metadata: null }).success).toBe(true);
-  });
-
-  it("accepts metadata as a record of unknown values", () => {
-    expect(
-      PlacedObjectSchema.safeParse({ ...validPlacedObject, metadata: { note: "front row", priority: 1 } }).success,
-    ).toBe(true);
-  });
-
-  it("accepts numeric string for positionX", () => {
-    expect(
-      PlacedObjectSchema.safeParse({ ...validPlacedObject, positionX: "-5.123" }).success,
-    ).toBe(true);
+  it.each([
+    ["rejects invalid UUID for id", { id: "bad" }, false],
+    ["rejects invalid UUID for assetDefinitionId", { assetDefinitionId: "bad" }, false],
+    ["rejects negative sortOrder", { sortOrder: -1 }, false],
+    ["rejects float sortOrder", { sortOrder: 1.5 }, false],
+    ["accepts metadata as null", { metadata: null }, true],
+    ["accepts metadata as a record of unknown values", { metadata: { note: "front row", priority: 1 } }, true],
+    ["accepts numeric string for positionX", { positionX: "-5.123" }, true],
+  ] as const)("%s", (_case, change, taken) => {
+    expect(PlacedObjectSchema.safeParse({ ...validPlacedObject, ...change }).success).toBe(taken);
   });
 });
-
-// ---------------------------------------------------------------------------
-// ConfigurationSchema — full entity
-// ---------------------------------------------------------------------------
 
 describe("ConfigurationSchema", () => {
   it("accepts a fully valid draft configuration", () => {
@@ -351,16 +213,6 @@ describe("ConfigurationSchema", () => {
     }
   });
 
-  it("accepts isPublicPreview true", () => {
-    const result = ConfigurationSchema.safeParse({ ...validConfiguration, isPublicPreview: true });
-    expect(result.success).toBe(true);
-  });
-
-  it("accepts isTemplate true", () => {
-    const result = ConfigurationSchema.safeParse({ ...validConfiguration, isTemplate: true });
-    expect(result.success).toBe(true);
-  });
-
   it("accepts all visibility values", () => {
     for (const vis of ["private", "staff", "public"] as const) {
       const result = ConfigurationSchema.safeParse({ ...validConfiguration, visibility: vis });
@@ -376,104 +228,6 @@ describe("ConfigurationSchema", () => {
     }
   });
 
-  it("rejects whitespace-only name", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, name: "   " }).success).toBe(false);
-  });
-
-  it("rejects empty string name", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, name: "" }).success).toBe(false);
-  });
-
-  it("rejects name exceeding 200 characters", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, name: "A".repeat(201) }).success).toBe(false);
-  });
-
-  it("accepts name of exactly 200 characters", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, name: "A".repeat(200) }).success).toBe(true);
-  });
-
-  it("rejects missing id", () => {
-    const { id: _, ...noId } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noId).success).toBe(false);
-  });
-
-  it("rejects missing venueId", () => {
-    const { venueId: _, ...noVenueId } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noVenueId).success).toBe(false);
-  });
-
-  it("rejects missing spaceId", () => {
-    const { spaceId: _, ...noSpaceId } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noSpaceId).success).toBe(false);
-  });
-
-  it("rejects missing name", () => {
-    const { name: _, ...noName } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noName).success).toBe(false);
-  });
-
-  it("rejects missing state", () => {
-    const { state: _, ...noState } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noState).success).toBe(false);
-  });
-
-  it("rejects missing layoutStyle", () => {
-    const { layoutStyle: _, ...noLayout } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noLayout).success).toBe(false);
-  });
-
-  it("rejects missing lightmapUrl (required but nullable)", () => {
-    const { lightmapUrl: _, ...noLightmap } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noLightmap).success).toBe(false);
-  });
-
-  it("rejects missing publishedAt (required but nullable)", () => {
-    const { publishedAt: _, ...noPublishedAt } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noPublishedAt).success).toBe(false);
-  });
-
-  it("rejects missing createdAt", () => {
-    const { createdAt: _, ...noCreatedAt } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noCreatedAt).success).toBe(false);
-  });
-
-  it("rejects missing updatedAt", () => {
-    const { updatedAt: _, ...noUpdatedAt } = validConfiguration;
-    expect(ConfigurationSchema.safeParse(noUpdatedAt).success).toBe(false);
-  });
-
-  it("rejects invalid UUID for id", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, id: "bad" }).success).toBe(false);
-  });
-
-  it("rejects invalid UUID for venueId", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, venueId: "bad" }).success).toBe(false);
-  });
-
-  it("rejects invalid UUID for spaceId", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, spaceId: "bad" }).success).toBe(false);
-  });
-
-  it("rejects invalid state value", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, state: "pending" }).success).toBe(false);
-  });
-
-  it("rejects invalid layoutStyle value", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, layoutStyle: "wedding" }).success).toBe(false);
-  });
-
-  it("rejects invalid URL for lightmapUrl", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, lightmapUrl: "not-a-url" }).success).toBe(false);
-  });
-
-  it("rejects invalid datetime for publishedAt", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, publishedAt: "not-a-date" }).success).toBe(false);
-  });
-
-  it("rejects invalid datetime for createdAt", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, createdAt: "nope" }).success).toBe(false);
-  });
-
   it("accepts all layout styles in a configuration", () => {
     for (const style of LAYOUT_STYLES) {
       const result = ConfigurationSchema.safeParse({ ...validConfiguration, layoutStyle: style });
@@ -481,18 +235,43 @@ describe("ConfigurationSchema", () => {
     }
   });
 
-  it("rejects negative guestCount", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, guestCount: -1 }).success).toBe(false);
+  it.each([
+    ["rejects missing id", "id"],
+    ["rejects missing venueId", "venueId"],
+    ["rejects missing spaceId", "spaceId"],
+    ["rejects missing name", "name"],
+    ["rejects missing state", "state"],
+    ["rejects missing layoutStyle", "layoutStyle"],
+    ["rejects missing lightmapUrl (required but nullable)", "lightmapUrl"],
+    ["rejects missing publishedAt (required but nullable)", "publishedAt"],
+    ["rejects missing createdAt", "createdAt"],
+    ["rejects missing updatedAt", "updatedAt"],
+  ] as const)("%s", (_case, field) => {
+    const { [field]: _, ...rest } = validConfiguration;
+    expect(ConfigurationSchema.safeParse(rest).success).toBe(false);
   });
 
-  it("accepts guestCount of 0", () => {
-    expect(ConfigurationSchema.safeParse({ ...validConfiguration, guestCount: 0 }).success).toBe(true);
+  it.each([
+    ["accepts isPublicPreview true", { isPublicPreview: true }, true],
+    ["accepts isTemplate true", { isTemplate: true }, true],
+    ["rejects whitespace-only name", { name: "   " }, false],
+    ["rejects empty string name", { name: "" }, false],
+    ["rejects name exceeding 200 characters", { name: "A".repeat(201) }, false],
+    ["accepts name of exactly 200 characters", { name: "A".repeat(200) }, true],
+    ["rejects invalid UUID for id", { id: "bad" }, false],
+    ["rejects invalid UUID for venueId", { venueId: "bad" }, false],
+    ["rejects invalid UUID for spaceId", { spaceId: "bad" }, false],
+    ["rejects invalid state value", { state: "pending" }, false],
+    ["rejects invalid layoutStyle value", { layoutStyle: "wedding" }, false],
+    ["rejects invalid URL for lightmapUrl", { lightmapUrl: "not-a-url" }, false],
+    ["rejects invalid datetime for publishedAt", { publishedAt: "not-a-date" }, false],
+    ["rejects invalid datetime for createdAt", { createdAt: "nope" }, false],
+    ["rejects negative guestCount", { guestCount: -1 }, false],
+    ["accepts guestCount of 0", { guestCount: 0 }, true],
+  ] as const)("%s", (_case, change, taken) => {
+    expect(ConfigurationSchema.safeParse({ ...validConfiguration, ...change }).success).toBe(taken);
   });
 });
-
-// ---------------------------------------------------------------------------
-// CreateConfigurationSchema — creation payload
-// ---------------------------------------------------------------------------
 
 describe("CreateConfigurationSchema", () => {
   it("accepts a valid create configuration payload", () => {
@@ -500,85 +279,25 @@ describe("CreateConfigurationSchema", () => {
     expect(result.success).toBe(true);
   });
 
-  it("defaults guestCount to 0 when omitted", () => {
-    const result = CreateConfigurationSchema.safeParse(validCreateConfiguration);
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.guestCount).toBe(0);
-    }
+  it.each([
+    ["defaults guestCount to 0 when omitted", "guestCount", 0],
+    ["defaults isTemplate to false when omitted", "isTemplate", false],
+    ["defaults visibility to 'private' when omitted", "visibility", "private"],
+  ] as const)("%s", (_case, field, value) => {
+    expect(CreateConfigurationSchema.parse(validCreateConfiguration)[field]).toBe(value);
   });
 
-  it("defaults isTemplate to false when omitted", () => {
-    const result = CreateConfigurationSchema.safeParse(validCreateConfiguration);
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.isTemplate).toBe(false);
-    }
+  it.each(["venueId", "spaceId", "name", "layoutStyle"] as const)("rejects missing %s", (field) => {
+    const { [field]: _, ...rest } = validCreateConfiguration;
+    expect(CreateConfigurationSchema.safeParse(rest).success).toBe(false);
   });
 
-  it("defaults visibility to 'private' when omitted", () => {
-    const result = CreateConfigurationSchema.safeParse(validCreateConfiguration);
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.visibility).toBe("private");
-    }
-  });
-
-  it("rejects missing venueId", () => {
-    const { venueId: _, ...noVenueId } = validCreateConfiguration;
-    expect(CreateConfigurationSchema.safeParse(noVenueId).success).toBe(false);
-  });
-
-  it("rejects missing spaceId", () => {
-    const { spaceId: _, ...noSpaceId } = validCreateConfiguration;
-    expect(CreateConfigurationSchema.safeParse(noSpaceId).success).toBe(false);
-  });
-
-  it("rejects missing name", () => {
-    const { name: _, ...noName } = validCreateConfiguration;
-    expect(CreateConfigurationSchema.safeParse(noName).success).toBe(false);
-  });
-
-  it("rejects missing layoutStyle", () => {
-    const { layoutStyle: _, ...noLayout } = validCreateConfiguration;
-    expect(CreateConfigurationSchema.safeParse(noLayout).success).toBe(false);
-  });
-
-  it("does not accept id field (strips extra keys)", () => {
-    const result = CreateConfigurationSchema.safeParse({ ...validCreateConfiguration, id: VALID_UUID });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect("id" in result.data).toBe(false);
-    }
-  });
-
-  it("does not accept state field (strips extra keys)", () => {
-    const result = CreateConfigurationSchema.safeParse({ ...validCreateConfiguration, state: "draft" });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect("state" in result.data).toBe(false);
-    }
-  });
-
-  it("does not accept lightmapUrl field (strips extra keys)", () => {
-    const result = CreateConfigurationSchema.safeParse({
-      ...validCreateConfiguration,
-      lightmapUrl: "https://example.com/lightmap.exr",
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect("lightmapUrl" in result.data).toBe(false);
-    }
-  });
-
-  it("does not accept publishedAt field (strips extra keys)", () => {
-    const result = CreateConfigurationSchema.safeParse({
-      ...validCreateConfiguration,
-      publishedAt: VALID_DATETIME,
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect("publishedAt" in result.data).toBe(false);
-    }
+  it.each([
+    ["id", VALID_UUID],
+    ["state", "draft"],
+    ["lightmapUrl", "https://example.com/lightmap.exr"],
+    ["publishedAt", VALID_DATETIME],
+  ] as const)("does not accept %s field (strips extra keys)", (field, value) => {
+    expect(field in CreateConfigurationSchema.parse({ ...validCreateConfiguration, [field]: value })).toBe(false);
   });
 });

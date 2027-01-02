@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HallkeeperFloorPlan } from "@omnitwin/types";
 import {
-  VISITOR_PLAN_PROVENANCE,
   formatVisitorPlanTime,
   generateVisitorPlanPdf,
   summariseVisitorPlanItems,
@@ -66,7 +65,6 @@ describe("visitor plan PDF", () => {
   it("says who drew it and when it last changed, in the venue's clock", async () => {
     const text = pdfPages(await generateVisitorPlanPdf(PLAN)).join("\n");
     expect(text).toContain("Drawn by a visitor; not reviewed by the venue.");
-    expect(VISITOR_PLAN_PROVENANCE).toBe("Drawn by a visitor; not reviewed by the venue.");
     expect(text).toContain("Last changed 17 October 2026, 14:02.");
   });
 

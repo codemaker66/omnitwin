@@ -1,0 +1,486 @@
+[
+ {
+  "name": "src/routes/public-mcp.ts:68 MCP_MAX_BODY_BYTES op /: 64 * 1024 -> (64) / (1024)",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "export const MCP_MAX_BODY_BYTES = 64 * 1024;\n",
+   "export const MCP_MAX_BODY_BYTES = (64) / (1024);\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:427 publicMcpRoutes cond-true: opts.db === undefined -> true",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "  const store = opts.store ?? (opts.db === undefined ? undefined : drizzlePublicDiscoveryStore(opts.db));\n",
+   "  const store = opts.store ?? (true ? undefined : drizzlePublicDiscoveryStore(opts.db));\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:427 publicMcpRoutes op !==: opts.db === undefined -> (opts.db) !== (undefined)",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "  const store = opts.store ?? (opts.db === undefined ? undefined : drizzlePublicDiscoveryStore(opts.db));\n",
+   "  const store = opts.store ?? ((opts.db) !== (undefined) ? undefined : drizzlePublicDiscoveryStore(opts.db));\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:428 publicMcpRoutes if-true: store === undefined -> true",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "  if (store === undefined) throw new Error(\"publicMcpRoutes needs a database or a store\");\n",
+   "  if (true) throw new Error(\"publicMcpRoutes needs a database or a store\");\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:428 publicMcpRoutes op !==: store === undefined -> (store) !== (undefined)",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "  if (store === undefined) throw new Error(\"publicMcpRoutes needs a database or a store\");\n",
+   "  if ((store) !== (undefined)) throw new Error(\"publicMcpRoutes needs a database or a store\");\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:460 publicMcpRoutes text: \"onClose\" -> \"onClose~\"",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "  server.addHook(\"onClose\", async () => {\n",
+   "  server.addHook(\"onClose~\", async () => {\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:467 publicMcpRoutes text: \"GET\" -> \"GET~\"",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "    method: [\"GET\", \"POST\", \"DELETE\"],\n",
+   "    method: [\"GET~\", \"POST\", \"DELETE\"],\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:467 publicMcpRoutes text: \"POST\" -> \"POST~\"",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "    method: [\"GET\", \"POST\", \"DELETE\"],\n",
+   "    method: [\"GET\", \"POST~\", \"DELETE\"],\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:467 publicMcpRoutes text: \"DELETE\" -> \"DELETE~\"",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "    method: [\"GET\", \"POST\", \"DELETE\"],\n",
+   "    method: [\"GET\", \"POST\", \"DELETE~\"],\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-mcp.ts:468 publicMcpRoutes value gone: url: MCP_PATH -> url: undefined",
+  "file": "packages/api/src/routes/public-mcp.ts",
+  "now": [
+   "    url: MCP_PATH,\n",
+   "    url: undefined,\n"
+  ],
+  "first": {
+   "now": "src/__tests__/public-mcp.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:79 publicWebVitalsRoutes text: \"onClose\" -> \"onClose~\"",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.addHook(\"onClose\", async () => {\n",
+   "  server.addHook(\"onClose~\", async () => {\n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-tracing.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes drop-call: server.removeContentTypeParser(\"application/json\"); -> (removed)",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.removeContentTypeParser(\"application/json\");\n",
+   "  \n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-tracing.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:87 publicWebVitalsRoutes text: \"application/json\" -> \"application/json~\"",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.removeContentTypeParser(\"application/json\");\n",
+   "  server.removeContentTypeParser(\"application/json~\");\n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-tracing.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/public-web-vitals.ts:88 publicWebVitalsRoutes text: \"string\" -> \"string~\"",
+  "file": "packages/api/src/routes/public-web-vitals.ts",
+  "now": [
+   "  server.addContentTypeParser(\"application/json\", { parseAs: \"string\" }, (_request, text, done) => {\n",
+   "  server.addContentTypeParser(\"application/json\", { parseAs: \"string~\" }, (_request, text, done) => {\n"
+  ],
+  "first": {
+   "now": "src/__tests__/web-vitals-tracing.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/reconstruction-foundry.ts:177 adminReconstructionFoundryRoutes boolean: false -> true",
+  "file": "packages/api/src/routes/reconstruction-foundry.ts",
+  "now": [
+   "  server.get(\"/releases/:releaseId/visual-evidence\", { ...platformAdmin, compress: false }, async (request, reply) => {\n",
+   "  server.get(\"/releases/:releaseId/visual-evidence\", { ...platformAdmin, compress: true }, async (request, reply) => {\n"
+  ],
+  "first": {
+   "now": "src/__tests__/reconstruction-foundry-routes.test.ts"
+  }
+ },
+ {
+  "name": "src/routes/runtime-package-previews.ts:487 runtimePackagePreviewRoutes boolean: false -> true",
+  "file": "packages/api/src/routes/runtime-package-previews.ts",
+  "now": [
+   "    { preHandler: [authenticate, authorizePlatformAdmin()], compress: false },\n",
+   "    { preHandler: [authenticate, authorizePlatformAdmin()], compress: true },\n"
+  ],
+  "first": {
+   "now": "src/__tests__/runtime-package-previews-route.test.ts"
+  }
+ },
+ {
+  "name": "src/services/escalation-scheduler.ts:545 EscalationScheduler text: \"plan\" -> \"plan~\"",
+  "file": "packages/api/src/services/escalation-scheduler.ts",
+  "now": [
+   "      this.#failed(\"plan\", error, \"escalation scheduler could not plan\");\n",
+   "      this.#failed(\"plan~\", error, \"escalation scheduler could not plan\");\n"
+  ],
+  "first": {
+   "now": "src/__tests__/escalation-scheduler.test.ts"
+  }
+ },
+ {
+  "name": "src/services/jobs/kinds/selftest.ts:12 selfTestJob text: \"jobs.selftest\" -> \"jobs.selftest~\"",
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "now": [
+   "  kind: \"jobs.selftest\",\n",
+   "  kind: \"jobs.selftest~\",\n"
+  ],
+  "first": {
+   "now": "src/__tests__/jobs-alerts.test.ts"
+  }
+ },
+ {
+  "name": "src/services/jobs/kinds/selftest.ts:13 selfTestJob number down: 1 -> 1 - 1",
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "now": [
+   "  version: 1,\n",
+   "  version: 1 - 1,\n"
+  ],
+  "first": {
+   "now": "src/__tests__/jobs-alerts.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:49 SkyNormalsFileSchema number up: 1 -> 1 + 1",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "  schemaVersion: z.literal(1),\n",
+   "  schemaVersion: z.literal(1 + 1),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:49 SkyNormalsFileSchema number down: 1 -> 1 - 1",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "  schemaVersion: z.literal(1),\n",
+   "  schemaVersion: z.literal(1 - 1),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:51 SkyNormalsFileSchema text: \"HadUK-Grid\" -> \"HadUK-Grid~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    name: z.literal(\"HadUK-Grid\"),\n",
+   "    name: z.literal(\"HadUK-Grid~\"),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:53 SkyNormalsFileSchema text: \"1991-2020\" -> \"1991-2020~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    period: z.literal(\"1991-2020\"),\n",
+   "    period: z.literal(\"1991-2020~\"),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:55 SkyNormalsFileSchema text: \"Open Government Licence v3.0\" -> \"Open Government Licence v3.0~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    licence: z.literal(\"Open Government Licence v3.0\"),\n",
+   "    licence: z.literal(\"Open Government Licence v3.0~\"),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema text: \"raindays1mm\" -> \"raindays1mm~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm~\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema text: \"snowLying\" -> \"snowLying~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying~\", \"sun\", \"tas\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema text: \"sun\" -> \"sun~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun~\", \"tas\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema text: \"tas\" -> \"tas~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas~\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema text: \"sfcWind\" -> \"sfcWind~\"",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind~\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema drop-element: \"raindays1mm\" -> (removed)",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([, \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema drop-element: \"snowLying\" -> (removed)",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", , \"sun\", \"tas\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema drop-element: \"sun\" -> (removed)",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", , \"tas\", \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema drop-element: \"tas\" -> (removed)",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", , \"sfcWind\"]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:64 SkyNormalsFileSchema drop-element: \"sfcWind\" -> (removed)",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", \"sfcWind\"]),\n",
+   "    variable: z.enum([\"raindays1mm\", \"snowLying\", \"sun\", \"tas\", ]),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:86 SkyNormalsFileSchema number up: 12 -> 12 + 1",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "  months: z.array(SkyNormalsMonthSchema).length(12),\n",
+   "  months: z.array(SkyNormalsMonthSchema).length(12 + 1),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "src/services/sky/normals.ts:86 SkyNormalsFileSchema number down: 12 -> 12 - 1",
+  "file": "packages/api/src/services/sky/normals.ts",
+  "now": [
+   "  months: z.array(SkyNormalsMonthSchema).length(12),\n",
+   "  months: z.array(SkyNormalsMonthSchema).length(12 - 1),\n"
+  ],
+  "first": {
+   "now": "src/__tests__/sky-normals.test.ts"
+  }
+ },
+ {
+  "name": "types src/conversations.ts:113 CreateThreadSchema text: \"subject\" -> \"subject~\"",
+  "file": "packages/types/src/conversations.ts",
+  "now": [
+   "export const CreateThreadSchema = z.discriminatedUnion(\"subject\", [\n",
+   "export const CreateThreadSchema = z.discriminatedUnion(\"subject~\", [\n"
+  ],
+  "first": {
+   "now": "src/__tests__/venues.test.ts"
+  }
+ },
+ {
+  "name": "types src/deposits.ts:36 RequestDepositSchema text: \"basis\" -> \"basis~\"",
+  "file": "packages/types/src/deposits.ts",
+  "now": [
+   "export const RequestDepositSchema = z.discriminatedUnion(\"basis\", [\n",
+   "export const RequestDepositSchema = z.discriminatedUnion(\"basis~\", [\n"
+  ],
+  "first": {
+   "now": "src/__tests__/venues.test.ts"
+  }
+ },
+ {
+  "name": "types src/people.ts:125 ContactPointInputSchema text: \"kind\" -> \"kind~\"",
+  "file": "packages/types/src/people.ts",
+  "now": [
+   "export const ContactPointInputSchema = z.discriminatedUnion(\"kind\", [\n",
+   "export const ContactPointInputSchema = z.discriminatedUnion(\"kind~\", [\n"
+  ],
+  "first": {
+   "now": "src/__tests__/venues.test.ts"
+  }
+ },
+ {
+  "name": "types src/requests.ts:338 RequestTransitionSchema text: \"to\" -> \"to~\"",
+  "file": "packages/types/src/requests.ts",
+  "now": [
+   "export const RequestTransitionSchema = z.discriminatedUnion(\"to\", [\n",
+   "export const RequestTransitionSchema = z.discriminatedUnion(\"to~\", [\n"
+  ],
+  "first": {
+   "now": "src/__tests__/venues.test.ts"
+  }
+ },
+ {
+  "name": "env.ts:225 a live sign-in key in test mode: the other way round",
+  "file": "packages/api/src/env.ts",
+  "now": [
+   "if (env.CLERK_SECRET_KEY?.startsWith(\"sk_live_\") === true) refuse(",
+   "if (env.CLERK_SECRET_KEY?.startsWith(\"sk_live_\") !== true) refuse("
+  ],
+  "first": {
+   "now": "src/__tests__/env.test.ts"
+  }
+ },
+ {
+  "name": "env.ts:226 on a deployed server: what stands in for \"no name\" is another word",
+  "file": "packages/api/src/env.ts",
+  "now": [
+   "process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse(",
+   "process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"~\") !== \"\") refuse("
+  ],
+  "first": {
+   "now": "src/__tests__/env.test.ts"
+  }
+ },
+ {
+  "name": "env.ts:226 on a deployed server: the word it is held against is another",
+  "file": "packages/api/src/env.ts",
+  "now": [
+   "process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse(",
+   "process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"~\") refuse("
+  ],
+  "first": {
+   "now": "src/__tests__/env.test.ts"
+  }
+ },
+ {
+  "name": "services/ai-assistant.ts:67 why it is switched off is gone",
+  "file": "packages/api/src/services/ai-assistant.ts",
+  "now": [
+   "      disabledReason: reason,\n",
+   "      disabledReason: undefined as never,\n"
+  ],
+  "first": {
+   "now": "src/__tests__/ai-assistant.test.ts"
+  }
+ }
+]

@@ -1,9 +1,8 @@
+import { CANONICAL_ASSETS } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
 import {
   type FurnitureMeshKind,
-  normalizedFurniturePresentationScale,
   resolveFurnitureMeshKind,
-  standaloneFurnitureMeshUrl,
 } from "../FurnitureProxy.js";
 import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { CRAFTED_FURNITURE_SLUGS, CRAFTED_PREVIEW_VERSION } from "../../lib/crafted-furniture.js";
@@ -22,13 +21,13 @@ const EXPECTED_MESH_BY_SLUG: Readonly<Record<string, FurnitureMeshKind>> = Objec
 );
 
 describe("furniture mesh dispatch", () => {
-  it("draws every supplied design as its crafted model, downloading no GLB", () => {
-    const supplied = CATALOGUE_ITEMS.filter((item) => item.meshUrl !== null);
+  it("draws every supplied design as its crafted model", () => {
+    const slugs = CANONICAL_ASSETS.filter((asset) => asset.meshUrl !== undefined).map((asset) => asset.slug);
+    const supplied = CATALOGUE_ITEMS.filter((item) => slugs.includes(item.slug));
     expect(supplied).toHaveLength(20);
     for (const item of supplied) expect(CRAFTED_FURNITURE_SLUGS, item.slug).toContain(item.slug);
     for (const item of supplied) {
       expect(resolveFurnitureMeshKind(item), item.slug).toBe("crafted");
-      expect(standaloneFurnitureMeshUrl(item), item.slug).toBeNull();
       // The picker shows the crafted render, not the supplied model's.
       expect(item.thumbnailUrl, item.slug).toBe(`/models/furniture/${item.slug}/${CRAFTED_PREVIEW_VERSION}/preview.webp`);
     }
@@ -41,6 +40,10 @@ describe("furniture mesh dispatch", () => {
       expect(resolveFurnitureMeshKind(item), `slug "${item.slug}"`)
         .toBe(expected);
     }
+  });
+
+  it("draws nothing for a slug that no list knows", () => {
+    expect(resolveFurnitureMeshKind({ slug: "a-piece-nobody-knows" })).toBeNull();
   });
 
   it("covers the whole catalogue, so a new asset cannot land unrouted", () => {
@@ -96,32 +99,5 @@ describe("furniture mesh dispatch", () => {
       expect(item.id).not.toBe(slug);
       expect(resolveFurnitureMeshKind(item)).toBe("applicator");
     }
-  });
-
-  it("blocks an applicator GLB escape even when malformed metadata supplies a mesh URL", () => {
-    const cloth = getCatalogueItemBySlug("black-table-cloth");
-    const lectern = getCatalogueItemBySlug("lectern");
-    const platform = getCatalogueItemBySlug("platform");
-    expect(cloth).toBeDefined();
-    expect(lectern).toBeDefined();
-    expect(platform).toBeDefined();
-    if (cloth === undefined || lectern === undefined || platform === undefined) return;
-
-    expect(standaloneFurnitureMeshUrl({ ...cloth, meshUrl: "/unexpected-cloth.glb" }))
-      .toBeNull();
-    // A crafted piece draws in code whatever its catalogue row supplies.
-    expect(standaloneFurnitureMeshUrl({ ...lectern, meshUrl: "/lectern.glb" }))
-      .toBeNull();
-    expect(standaloneFurnitureMeshUrl({ ...platform, meshUrl: "/platform.glb" }))
-      .toBeNull();
-  });
-});
-
-describe("furniture item scale", () => {
-  it("preserves valid persisted scale and safely defaults invalid values", () => {
-    expect(normalizedFurniturePresentationScale(1.25)).toBe(1.25);
-    expect(normalizedFurniturePresentationScale(undefined)).toBe(1);
-    expect(normalizedFurniturePresentationScale(0)).toBe(1);
-    expect(normalizedFurniturePresentationScale(Number.NaN)).toBe(1);
   });
 });

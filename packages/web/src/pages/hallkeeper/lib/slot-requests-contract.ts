@@ -27,8 +27,6 @@ export interface SlotRequestsProps {
   readonly eventId: string | null;
   readonly roomId: string;
   readonly roomName: string;
-  readonly startsAtMs: number;
-  readonly endsAtMs: number;
   /** When the venue's requests were read (device clock), once the board says
    *  that they are old; null while they are current. */
   readonly asReadAtMs?: number | null;

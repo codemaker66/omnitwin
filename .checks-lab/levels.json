@@ -1,0 +1,21 @@
+{
+ "now": [
+  [
+   "src/__tests__/venues.test.ts",
+   "src/__tests__/public-config.test.ts",
+   "src/__tests__/guest-enquiry.test.ts",
+   "src/__tests__/spaces.test.ts"
+  ],
+  [
+   "src/__tests__/sky-service.test.ts",
+   "src/__tests__/venue-sky-route.test.ts",
+   "src/__tests__/public-mcp-budget.test.ts",
+   "src/__tests__/public-discovery.test.ts",
+   "src/__tests__/ai-usage.test.ts",
+   "src/__tests__/escalation-sweep-failure.test.ts"
+  ]
+ ],
+ "before": [
+  []
+ ]
+}

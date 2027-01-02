@@ -341,20 +341,6 @@ describe("the detail layer", () => {
     expect(calm.layer.fadeOf(ahead)).toBe(1);
   });
 
-  it("holds its resident tiles at a fade for measuring, and lets them run on", async () => {
-    const h = harness(64, full);
-    frameAt(h, BOARDS);
-    await settle();
-    h.layer.holdFade(5 / 13);
-    frameAt(h, BOARDS);
-    expect(h.layer.fadeOf(ahead)).toBeCloseTo(5 / 13, 6);
-    frameAt(h, BOARDS);
-    expect(h.layer.fadeOf(ahead)).toBeCloseTo(5 / 13, 6);
-    h.layer.holdFade(null);
-    frameAt(h, BOARDS);
-    expect(h.layer.fadeOf(ahead)).toBeCloseTo(6 / 13, 6);
-  });
-
   it("lets every tile and the slots' array go when the device runs out of memory, and fetches no more", async () => {
     const h = harness(16, full);
     frameAt(h, BOARDS);

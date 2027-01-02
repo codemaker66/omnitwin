@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { z } from "zod";
 
-// ---------------------------------------------------------------------------
-// API client tests — Clerk-based token retrieval via auth-bridge module
-// ---------------------------------------------------------------------------
-
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
 
@@ -523,19 +519,6 @@ describe("graceful getToken errors", () => {
     expect(result).toEqual({ id: 1 });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Schema validation — punch list #8
-//
-// Every api.get/post/patch can now take a Zod schema. When present, the
-// response is parsed and a RESPONSE_VALIDATION_ERROR is thrown if it
-// doesn't match. When absent, the legacy unsafe-cast path runs (and
-// emits a dev-mode console.warn so migration progress is visible).
-//
-// These tests pin the contract: valid responses parse, malformed
-// responses throw with a clear error code, and the legacy path still
-// works for unmigrated modules.
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Auth bridge module — punch list #9
