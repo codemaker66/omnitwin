@@ -6,6 +6,7 @@ import {
   EventNumbersReadingSchema,
   eventNumbersOf,
   type CarriedNumber,
+  type DepartmentsLastTold,
   type EventNumbersCarried,
   type EventNumbersReading,
 } from "@omnitwin/types";
@@ -20,7 +21,9 @@ import {
   proposalVersions,
   proposals,
 } from "../db/schema.js";
+import type { Database } from "../db/client.js";
 import type { BindConn } from "./event-binding.js";
+import { departmentsOfEvent, isOver } from "./numbers-seen.js";
 
 // ---------------------------------------------------------------------------
 // Where an event's expected number goes with it (T-1079)
@@ -138,7 +141,7 @@ function frozenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
 }
 
-/** The event's numbers, what a new expected number will take with it, and what keeps the number it holds. */
+/** The event's numbers, what a new expected number will take with it, what keeps the number it holds, and who has to be told. */
 export async function readEventNumbers(db: BindConn, event: typeof events.$inferSelect): Promise<EventNumbersReading> {
   const numbers = eventNumbersOf(event);
   const [deal] = await db.select({ id: opportunities.id, name: opportunities.title, guests: opportunities.guestCount })
@@ -150,8 +153,9 @@ export async function readEventNumbers(db: BindConn, event: typeof events.$infer
   const follows = (part: { readonly guests: number | null }): boolean => part.guests === null || part.guests === numbers.headcountExpected;
 
   const sent = await db.select({
-    id: proposals.id, name: proposals.title, version: proposalVersions.version,
+    id: proposals.id, name: proposals.title, version: proposalVersions.version, status: proposals.status,
     guests: sql<unknown>`${proposalVersions.payload} #> '{facts,guestCount}'`,
+    guestsGuaranteed: sql<unknown>`${proposalVersions.payload} #> '{facts,guestsGuaranteed}'`,
   }).from(proposals)
     .innerJoin(proposalVersions, and(eq(proposalVersions.proposalId, proposals.id), eq(proposalVersions.version, proposals.sentVersion)))
     .where(and(eq(proposals.eventId, event.id), isNull(proposals.deletedAt), inArray(proposals.status, [...SENT_PROPOSAL_STATUSES])))
@@ -176,8 +180,19 @@ export async function readEventNumbers(db: BindConn, event: typeof events.$infer
     follows: { deal: deal ?? null, enquiries: asked, phases: parts.filter(follows) },
     keeps: {
       phases: parts.filter((part) => !follows(part)),
-      proposals: sent.map((row) => ({ ...row, guests: frozenCount(row.guests) })),
+      proposals: sent.map((row) => ({
+        ...row, guests: frozenCount(row.guests), guestsGuaranteed: frozenCount(row.guestsGuaranteed) ?? undefined, ...(row.status === "accepted" ? { accepted: true } : {}),
+      })),
       layouts: approved.map((row) => ({ ...row, guests: frozenCount(row.guests) })),
     },
+    departments: await departmentsLastTold(db, event),
   });
+}
+
+/** The departments the venue tells, each with what it was last told of this event. Once the event is over there is nobody to tell. */
+export async function departmentsLastTold(
+  db: Pick<Database, "select">, event: Pick<typeof events.$inferSelect, "id" | "venueId" | "status" | "startsAt" | "endsAt">,
+): Promise<DepartmentsLastTold> {
+  if (isOver(event, Date.now())) return [];
+  return (await departmentsOfEvent(db, event)).map(({ name, last }) => ({ name, last: last?.numbers ?? null }));
 }
