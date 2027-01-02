@@ -229,7 +229,6 @@ export type RoomRuntimeControlEvidenceChainStatus = z.infer<
 export const TRADES_HALL_RUNTIME_ROOMS = [
   {
     slug: "grand-hall",
-    roomSlug: "grand-hall",
     displayName: "Grand Hall",
     roomGroup: "principal-room",
     defaultStatus: "needs_processing",
@@ -244,7 +243,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
   },
   {
     slug: "reception-room",
-    roomSlug: "reception-room",
     displayName: "Reception Room",
     roomGroup: "support-room",
     defaultStatus: "needs_registration",
@@ -259,7 +257,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
   },
   {
     slug: "robert-adam-room",
-    roomSlug: "robert-adam-room",
     displayName: "Robert Adam Room",
     roomGroup: "support-room",
     defaultStatus: "needs_processing",
@@ -274,7 +271,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
   },
   {
     slug: "saloon",
-    roomSlug: "saloon",
     displayName: "Saloon",
     roomGroup: "support-room",
     defaultStatus: "needs_processing",
@@ -289,7 +285,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
   },
   {
     slug: "lady-convenors-room",
-    roomSlug: "lady-convenors-room",
     displayName: "Lady Convenor's Room",
     roomGroup: "support-room",
     defaultStatus: "needs_registration",
@@ -308,7 +303,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
     // office is spelled Convener, and the older slug is left unchanged
     // deliberately because renaming a live slug would orphan saved rows.
     slug: "deacon-conveners-room",
-    roomSlug: "deacon-conveners-room",
     displayName: "Deacon Convener's Room",
     roomGroup: "support-room",
     defaultStatus: "needs_registration",
@@ -323,7 +317,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
   },
   {
     slug: "north-gallery",
-    roomSlug: "north-gallery",
     displayName: "North Gallery",
     roomGroup: "gallery",
     defaultStatus: "needs_registration",
@@ -338,7 +331,6 @@ export const TRADES_HALL_RUNTIME_ROOMS = [
   },
   {
     slug: "south-gallery",
-    roomSlug: "south-gallery",
     displayName: "South Gallery",
     roomGroup: "gallery",
     defaultStatus: "needs_registration",
