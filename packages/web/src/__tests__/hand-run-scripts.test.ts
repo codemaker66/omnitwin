@@ -51,6 +51,14 @@ describe("the scripts that are run by hand", () => {
     expect(source).toMatch(/^\s*hardFault, gestures:/mu);
   });
 
+  it("ends with an error where the check found one, or could not take a step", () => {
+    const visual = code("visual-check.mjs");
+    expect(visual).toMatch(/report\.ok = report\.errors\.length === 0 && !report\.steps\.some\(\(step\) => step\.startsWith\("SKIP "\)\);/u);
+    // A run that broke off never came to `ok`, and ends the same way.
+    expect(visual).toMatch(/if \(!report\.ok\) process\.exitCode = 1;\s*$/u);
+    expect(code("arrival-budget.mjs")).toMatch(/if \(worst > GAP_MS\) process\.exitCode = 1;\s*$/u);
+  });
+
   it("names every picture of a room with the tested function", () => {
     const source = code("surveyed-room-lab.mjs");
     expect(source).toContain("join(OUT, roomCaptureName(PROFILE, pose))");

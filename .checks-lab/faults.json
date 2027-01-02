@@ -1,0 +1,27 @@
+{
+ "a-chosen-port-takes-what-stands-there": {
+  "file": "packages/web/playwright.config.ts",
+  "from": "reuseExistingServer: !IS_CI && DEV_PORT === undefined,",
+  "to": "reuseExistingServer: !IS_CI,"
+ },
+ "no-run-ever-takes-a-server-that-stands-there": {
+  "file": "packages/web/playwright.config.ts",
+  "from": "reuseExistingServer: !IS_CI && DEV_PORT === undefined,",
+  "to": "reuseExistingServer: false,"
+ },
+ "the-picture-check-ends-well-with-a-fault": {
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": "if (!report.ok) process.exitCode = 1;",
+  "to": ""
+ },
+ "a-skipped-picture-counts-as-looked-at": {
+  "file": "packages/web/scripts/visual-check.mjs",
+  "from": " && !report.steps.some((step) => step.startsWith(\"SKIP \"))",
+  "to": ""
+ },
+ "the-arrival-check-ends-well-over-its-limit": {
+  "file": "packages/web/scripts/arrival-budget.mjs",
+  "from": "if (worst > GAP_MS) process.exitCode = 1;",
+  "to": ""
+ }
+}

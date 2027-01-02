@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readRoomManifest, writeRoomManifest, type RoomManifestEntry } from "../stage.js";
 
 // `measure` is the dry run people decide by, and `stage` is the run that
 // builds the room. Both are run here as real commands on a capture made up in a
@@ -167,6 +168,53 @@ describe("lcc2 measure", () => {
     expect(extent?.slice(1).map((metres) => Number(metres).toFixed(2))).toEqual(["13.40", "3.69", "11.20"]);
     expect(written).toContain('"alignmentConfidence": "confident"');
   });
+
+  it("stages one room into the list and leaves the other rooms in it, and the whole list where it cannot", async () => {
+    const other = (roomSlug: string): RoomManifestEntry => ({
+      roomSlug, captureDir: "made-up", splatType: ".sog", totalSplats: 1, totalLevels: 1, splatsByLevel: [1], finestLevel: 1, finestLevelSplats: 1,
+      tiles: [], totalBytes: 0, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 }, extentM: [1, 1, 1], spawn: null, bounds: null,
+      eyeHeightM: null, alignmentConfidence: "confident", alignmentNote: "stood before",
+    });
+    const rooms = join(scans, "rooms.ts");
+    const staged = join(scans, "staged");
+    const stage = (room: string): ReturnType<typeof runCli> =>
+      runCli(["stage", "--scans", scans, "--room", room, "--out", staged, "--manifest", rooms]);
+    writeRoomManifest(rooms, [other("saloon"), other("reception-room"), other("north-gallery")]);
+    const before = await readFile(rooms, "utf8");
+
+    // The capture has no room mesh yet: the room cannot be staged.
+    const failed = await stage("reception-room");
+    expect(failed.code).toBe(1);
+    expect(failed.stdout).toContain("reception-room: UNREADABLE");
+    expect(failed.stderr).toContain("No room was staged");
+    expect(await readFile(rooms, "utf8")).toBe(before);
+
+    const unknown = await stage("reception");
+    expect(unknown.code).toBe(1);
+    expect(unknown.stderr).toContain('No capture is for a room "reception". The rooms: ');
+    expect(await readFile(rooms, "utf8")).toBe(before);
+
+    await writeFile(join(captureDir, "mesh-files", "Reception_Room.obj"), roomObj(4.2));
+    await mkdir(join(captureDir, "lcc2-result", "data", "3dgs"), { recursive: true });
+    for (const file of MINI_MANIFEST.root.splatFiles) await writeFile(join(captureDir, "lcc2-result", file), `made up ${file}`);
+    const done = await stage("reception-room");
+    expect(done.stderr).toBe("");
+    expect(done.code).toBe(0);
+    expect(done.stdout).toContain("as before: saloon, north-gallery");
+    const list = readRoomManifest(rooms);
+    expect(list.map((room) => room.roomSlug)).toEqual(["saloon", "reception-room", "north-gallery"]);
+    expect(list[0]).toEqual(other("saloon"));
+    expect(list[1]?.tiles.length).toBe(4);
+    expect(list[2]).toEqual(other("north-gallery"));
+
+    await writeFile(rooms, "export const rooms = [];\n");
+    await rm(staged, { recursive: true });
+    const unread = await stage("reception-room");
+    expect(unread.code).toBe(1);
+    expect(unread.stderr).toContain("nothing was staged and the file stays as it is");
+    expect(await readFile(rooms, "utf8")).toBe("export const rooms = [];\n");
+    await expect(readFile(join(staged, "trades-hall", "reception-room", "0_0.sog"))).rejects.toThrow();
+  }, 60_000);
 
   // The south gallery's own crop: x -6.5 to 2.2, y -12 to 1.6, z -2.3 to 2.2.
   it.each<[string, Point, Point]>([

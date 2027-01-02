@@ -119,7 +119,10 @@ export default defineConfig({
   webServer: START_SERVER ? {
     command: webServerCommand(),
     url: BASE_URL,
-    reuseExistingServer: !IS_CI,
+    // On a port that was chosen, a server that answers already could be another
+    // checkout's: the run stops there and says so. A run that is to use one of
+    // its own says so with E2E_START_SERVER=false.
+    reuseExistingServer: !IS_CI && DEV_PORT === undefined,
     // 120s: a cold vite boot on a loaded machine can exceed 30s, and a boot
     // timeout reads as a mysterious run failure rather than what it is.
     timeout: IS_PREVIEW_MODE ? 60_000 : 120_000,

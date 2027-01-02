@@ -56,7 +56,7 @@ Share only the ordinary selection URL.
 
 `node scripts/verify-poster-review.mjs` (part of the web test command) checks every published collection's twenty
 IDs and images, that `designs.json` holds only client-facing fields, that no in-the-sign view is published, and that
-no configured server secret appears in public text. `node --test server/poster-review.test.mjs` covers the HTTP handler.
+no secret of the server appears in public text, known to the machine or not. `node --test server/poster-review.test.mjs` covers the HTTP handler.
 `CARD_REVIEW_TEST_DATABASE_URL=… node --test server/poster-review-postgres.test.mjs` covers real Neon persistence,
 the collections' separation, concurrent first saves and edits, rate counting and the database's own ID checks; it
 refuses every database but the review test database and removes its own fixtures.

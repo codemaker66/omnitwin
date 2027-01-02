@@ -34,6 +34,13 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   bookViewing: viewingMock,
 }));
 
+// What a confirmed booking was confirmed on is read by its own suite
+// (BookingDrawer.confirm-rule.test.tsx).
+vi.mock("../../../../api/confirm-rule.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/confirm-rule.js")>(),
+  getBookingReadiness: () => new Promise(() => undefined),
+}));
+
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-0000000000aa";
 const HALL = "00000000-0000-4000-8000-0000000000a1";

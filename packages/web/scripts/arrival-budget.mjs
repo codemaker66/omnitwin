@@ -287,3 +287,4 @@ try {
 writeFileSync(join(OUT, `${LABEL}.json`), `${JSON.stringify(result, null, 2)}\n`);
 const worst = Math.max(result.cold?.longestGapMs ?? 0, result.warm?.longestGapMs ?? 0);
 console.log(`verdict ${worst <= GAP_MS ? "pass" : "fail"}  (${join(OUT, `${LABEL}.json`)})`);
+if (worst > GAP_MS) process.exitCode = 1;

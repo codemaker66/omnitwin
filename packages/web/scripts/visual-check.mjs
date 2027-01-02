@@ -38,10 +38,10 @@ const E2E_SPACE = {
   lengthM: "31",
   heightM: "10",
   floorPlanOutline: [
-    { x: -10.5, z: -15.5 },
-    { x: 10.5, z: -15.5 },
-    { x: 10.5, z: 15.5 },
-    { x: -10.5, z: 15.5 },
+    { x: -10.5, y: -15.5 },
+    { x: 10.5, y: -15.5 },
+    { x: 10.5, y: 15.5 },
+    { x: -10.5, y: 15.5 },
   ],
   loadoutCount: 0,
 };
@@ -573,7 +573,8 @@ try {
     }
   }
 
-  report.ok = report.errors.length === 0;
+  // A step that was skipped is a picture that is not there.
+  report.ok = report.errors.length === 0 && !report.steps.some((step) => step.startsWith("SKIP "));
 } catch (e) {
   report.fatal = String(e).slice(0, 400);
 } finally {
@@ -584,3 +585,4 @@ try {
   await browser.close();
 }
 console.log(JSON.stringify(report, null, 2));
+if (!report.ok) process.exitCode = 1;

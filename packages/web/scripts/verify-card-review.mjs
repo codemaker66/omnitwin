@@ -1,7 +1,8 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESIGN_IDS } from '../server/card-review-core.mjs';
+import { inspectPublicText } from './public-words.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../public/trades-hall/cards');
 function fail(message) { throw new Error(`Card review release check: ${message}`); }
@@ -23,18 +24,5 @@ for (const design of designs) {
   file(design.image); file(design.proof);
 }
 for (const path of ['./index.html','./review.js','./review.css','./api.js','./activity.js','./activity.css','./results.html','./results.js','./results.css']) file(path);
-const secrets = ['CARD_REVIEW_DATABASE_URL','CARD_REVIEW_OWNER_TOKEN','CARD_REVIEW_RATE_SECRET']
-  .map(key => process.env[key]).filter(value => value && value !== '[SENSITIVE]');
-function inspect(directory) {
-  for (const entry of readdirSync(directory, {withFileTypes:true})) {
-    const path = resolve(directory, entry.name);
-    if (entry.isDirectory()) { inspect(path); continue; }
-    if (entry.isSymbolicLink()) fail('symbolic links are not public collection assets');
-    if (['.html','.js','.json','.css','.md','.txt','.svg'].includes(extname(path))) {
-      const source = readFileSync(path, 'utf8');
-      if (secrets.some(secret => source.includes(secret))) fail(`private data found in ${relative(root,path)}`);
-    }
-  }
-}
-inspect(root);
+inspectPublicText(root, root, fail);
 console.log(`Card review release check passed: ${designs.length} selections, image/proof assets, form and protected results page.`);

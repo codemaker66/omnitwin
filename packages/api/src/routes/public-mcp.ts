@@ -70,9 +70,11 @@ export const MCP_MAX_BODY_BYTES = 64 * 1024;
  *  read: AI assistants call from shared cloud egress addresses, and the reads
  *  behind it are cached, so the limit guards CPU rather than the database. */
 export const MCP_RATE_LIMIT_PER_MINUTE = 120;
-/** Browser origins of AI assistants that may relay connector calls. Origin
- *  validation exists to stop DNS rebinding against private servers; this one
- *  is public and read-only, so admitting these costs nothing. */
+/** The sites of AI assistants. Their connectors call from a server, and a call
+ *  that names its site as Origin is not refused for it. Origin validation
+ *  exists to stop DNS rebinding against private servers; this one is public
+ *  and read-only, so admitting these costs nothing. It does not let a page
+ *  open at those sites read an answer: CORS (index.ts) names our own alone. */
 export const AI_ASSISTANT_ORIGIN_HOSTS: readonly string[] = ["claude.ai", "claude.com", "chatgpt.com"];
 
 const SERVER_VERSION = "1.0.0";

@@ -123,6 +123,13 @@ function stored(configurationId: string, sent: configApi.BatchObjectInput, id: s
 }
 
 const server = new Map<string, Configuration>();
+/** A save as the API takes it: its answer is what the next read gives back, one version on. */
+function taken(id: string, batch: readonly configApi.BatchObjectInput[], expected: number): { readonly revision: number; readonly objects: PlacedObject[] } {
+  const saved = { revision: expected + 1, objects: batch.map((piece, index) => stored(id, piece, piece.id ?? `stored-${String(index)}`)) };
+  const held = server.get(id);
+  if (held !== undefined) server.set(id, { ...held, ...saved });
+  return saved;
+}
 const saves = (): number => vi.mocked(configApi.authBatchSave).mock.calls.length;
 const reads = (): number => vi.mocked(configApi.getConfig).mock.calls.length;
 /** Every review written, and to which layout. */
@@ -176,9 +183,7 @@ beforeEach(() => {
     if (held !== undefined) server.set(id, { ...held, metadata: { ...(held.metadata as Record<string, unknown> | null), ...metadata } });
     return Promise.resolve({ id });
   });
-  vi.mocked(configApi.authBatchSave).mockReset().mockImplementation((id, batch, expected) => Promise.resolve({
-    revision: expected + 1, objects: batch.map((piece, index) => stored(id, piece, piece.id ?? `stored-${String(index)}`)),
-  }));
+  vi.mocked(configApi.authBatchSave).mockReset().mockImplementation((id, batch, expected) => Promise.resolve(taken(id, batch, expected)));
   useAuthStore.getState().setUser(ME);
   useEditorStore.getState().reset();
   useRoomDimensionsStore.setState({ dimensions: GRAND_HALL_RENDER_DIMENSIONS, roomId: null });
@@ -356,7 +361,7 @@ describe("the gangway review after a change the store saves", () => {
     vi.mocked(configApi.getConfig).mockClear();
     let land: () => void = () => undefined;
     vi.mocked(configApi.authBatchSave).mockImplementationOnce((id, batch, expected) => new Promise((resolve) => {
-      land = () => { resolve({ revision: expected + 1, objects: batch.map((piece, index) => stored(id, piece, piece.id ?? `stored-${String(index)}`)) }); };
+      land = () => { resolve(taken(id, batch, expected)); };
     }));
     nudge();
     await wait(PAUSE_MS);
